@@ -1883,7 +1883,12 @@ in turn (v0.7.4); the message under the button names the model that wrote it.</p
 compact tile view (the default) and the original table view. Tiles use small
 icon actions for <strong>▶ Run</strong>, <strong>Pause/Resume</strong>, <strong>Edit</strong>, <strong>🗑 Delete</strong> and
 <strong>✦ AI Ask</strong>; deletion is refused while a run is active.</p>
-<p><strong>✦ AI Ask</strong> analyses the job, latest selected run, Medic workflow review and
+<p>Jobs that 2 or more agents work on show a row of small agent avatars before
+the agent name, in both views. The count includes the planned team, subtask
+jobs, a Doctor plan waiting for approval, and every agent that has already run
+the job or one of its steps. Hover over the avatars to see which agents are
+planned and which already ran the job.
+<strong>✦ AI Ask</strong> analyses the job, latest selected run, Medic workflow review and
 bounded tool evidence, then recommends the best available agent for the task.
 It can also propose prompt, timeout, retry or tool-step changes, but changes
 nothing automatically. Click <strong>Use @agent</strong> to apply the suggested agent.
