@@ -256,17 +256,19 @@ class BackupAppFolder(Step):
     def run(self, ctx: Context) -> None:
         folder = ctx.current_dir
         mode = ctx.opts.app_backup
-        need = app_backup.folder_size(folder, mode) // 2 + 200_000_000  # compressed estimate + margin
+        inv = app_backup.inventory(folder, mode)  # one walk: size check, archive and later comparison
+        need = app_backup.folder_size(folder, inv=inv) // 2 + 200_000_000  # compressed estimate + margin
         free = shutil.disk_usage(ctx.layout.base).free
         if mode == "full" and free < need + MIN_FREE_BYTES:
             mode = "code"
+            inv = app_backup.for_mode(inv, mode)
             ctx.note("Not enough free disk space for a full program-folder backup including venv/; "
                      "backed up everything except venv/ instead.")
-            need = app_backup.folder_size(folder, mode) // 2 + 200_000_000
+            need = app_backup.folder_size(folder, inv=inv) // 2 + 200_000_000
         if free < need + MIN_FREE_BYTES // 3:
             raise UpdateError(f"Not enough free disk space to back up {folder} "
                               f"(need about {(need + MIN_FREE_BYTES // 3) // 1_000_000} MB).")
-        app_backup.snapshot(folder, ctx.backup_dir, mode)
+        app_backup.snapshot(folder, ctx.backup_dir, mode, inv=inv)
         ctx.extra["app_folder"] = str(folder)
         ctx.extra["app_backup_mode"] = mode
         _add_to_manifest(ctx.backup_dir, {"app_folder": str(folder), "app_backup_mode": mode})
@@ -353,8 +355,8 @@ class BuildRelease(Step):
         pip = [vpy, "-m", "pip", "--disable-pip-version-check"]
         sh(pip + ["install", "--quiet", "--upgrade", "pip", "setuptools", "wheel"])
         log.info("  installing Python packages (can take a few minutes)…")
-        sh(pip + ["install", "--quiet", "-r", new / "requirements.txt"], timeout=3600)
-        sh(pip + ["install", "--quiet", "-e", new], timeout=1800)
+        # One pip run: requirements and the package resolve together (one resolver pass).
+        sh(pip + ["install", "--quiet", "-r", new / "requirements.txt", "-e", new], timeout=3600)
         self._keep_optional_packages(ctx, pip)
         if not ctx.opts.skip_webui:
             self._build_webui(ctx)
@@ -644,6 +646,12 @@ def prune(layout, state, keep_releases: int, keep_backups: int) -> List[str]:
         if p.name not in keep:
             shutil.rmtree(p, ignore_errors=True)
             removed.append(f"releases/{p.name}")
+    # Leftovers of a backup that was interrupted (killed, power loss): never usable.
+    # Safe here: prune runs under the update lock, so no backup is being written.
+    for p in layout.backups.iterdir():
+        if p.is_dir() and p.name.endswith(".partial"):
+            shutil.rmtree(p, ignore_errors=True)
+            removed.append(f"backups/{p.name}")
     # Only backups made by updates are pruned (v0.7.1): manual ones and
     # "before-restore" safety copies are kept until you delete them.
     backups = sorted((p for p in layout.backups.iterdir() if p.is_dir() and _is_update_backup(p)),

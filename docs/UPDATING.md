@@ -202,6 +202,19 @@ compressed), so they are kept for the last two updates; data backups follow
 `--keep-backups` (default 5). Backups you make yourself (`update.sh backup`,
 `zensynora backup`, the Web UI) are never pruned automatically.
 
+**How the data backup works (updater protocol 7).** ZenSynora may still be
+running while step 4 copies `~/.myclaw`, so databases are copied with
+SQLite's online-backup API (a consistent copy that already includes the
+`-wal` file) and files that change or disappear meanwhile don't stop the
+update. Only the regenerable folders at the top of `~/.myclaw` (`logs`,
+`task_logs`, `semantic_cache`, `sandbox`, `benchmarks`) are left out; a
+folder with one of those names inside your knowledge base is backed up. The
+backup is written to `<name>.partial` and renamed only after it has been
+verified, so a failed or interrupted backup never looks usable; the next
+update removes such leftovers. The data is compressed faster (gzip level 3)
+and its checksum is computed while writing, which makes this step several
+times faster on large knowledge bases.
+
 ## Requirements checked by the update (2026-10-21)
 
 | Needed | If it is missing |

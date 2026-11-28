@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
+import io
 import json
 import logging
 import os
 import shutil
+import sqlite3
 import tarfile
 import time
 from pathlib import Path
@@ -16,8 +19,20 @@ from .layout import Layout, timestamp
 
 log = logging.getLogger("zensynora.updater")
 
-# Regenerable or bulky folders that do not need to survive an update.
+# Regenerable or bulky folders that do not need to survive an update. Only
+# skipped at the top of the data folder: a restore replaces the whole folder,
+# so a user's own "logs" folder inside knowledge/ must stay in the backup.
 EXCLUDE_DIRS = {"semantic_cache", "task_logs", "logs", "sandbox", "__pycache__", "benchmarks"}
+_SKIP_EVERYWHERE = {"__pycache__"}
+# SQLite side files: the database is copied with SQLite's online-backup API
+# (a consistent copy that already contains them).
+_SQLITE_SIDE = ("-wal", "-shm", "-journal")
+# Files up to this size are read into memory before archiving, so a file the
+# running server rewrites meanwhile is still stored consistently.
+_READ_WHOLE = 64 * 1024 * 1024
+# gzip level 3: several times faster than the default 9, archives ~10% larger.
+COMPRESS_LEVEL = 3
+PARTIAL = ".partial"
 
 # Files inside a release directory that belong to the user, not to the code.
 RELEASE_USER_FILES = [".env", "data"]
@@ -31,11 +46,146 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _tar_filter(info: tarfile.TarInfo) -> Optional[tarfile.TarInfo]:
-    parts = Path(info.name).parts
-    if any(p in EXCLUDE_DIRS for p in parts[1:]):
-        return None
-    return info
+class _HashingWriter:
+    """File wrapper that hashes what is written (no second read for the checksum)."""
+
+    def __init__(self, f):
+        self._f = f
+        self.sha = hashlib.sha256()
+        self.size = 0
+
+    def write(self, data) -> int:
+        self.sha.update(data)
+        self.size += len(data)
+        return self._f.write(data)
+
+    def flush(self) -> None:
+        self._f.flush()
+
+
+def _is_sqlite(path: Path) -> bool:
+    try:
+        with open(path, "rb") as f:
+            return f.read(16) == b"SQLite format 3\x00"
+    except OSError:
+        return False
+
+
+def _snapshot_sqlite(src: Path, dst: Path) -> None:
+    s = sqlite3.connect(f"{src.resolve().as_uri()}?mode=ro", uri=True, timeout=10)
+    try:
+        d = sqlite3.connect(dst)
+        try:
+            s.backup(d)
+        finally:
+            d.close()
+    finally:
+        s.close()
+
+
+class _Archiver:
+    """Writes one tree into a tar, tolerating a live data folder."""
+
+    def __init__(self, tar: tarfile.TarFile, scratch: Path):
+        self.tar = tar
+        self.scratch = scratch
+        self.files = 0
+        self.vanished = 0
+
+    def add_tree(self, root: Path, arc_root: str, top_level_skip: frozenset = frozenset()) -> None:
+        self.add_path(root, arc_root)
+        for dirpath, dirnames, filenames in os.walk(root):
+            here = Path(dirpath)
+            rel = here.relative_to(root)
+            keep = []
+            for d in sorted(dirnames):
+                if d in _SKIP_EVERYWHERE or (not rel.parts and d in top_level_skip):
+                    continue
+                full = here / d
+                self.add_path(full, f"{arc_root}/{(rel / d).as_posix()}")
+                if not full.is_symlink():
+                    keep.append(d)
+            dirnames[:] = keep
+            snapshotted = set()
+            for name in sorted(n for n in filenames if not n.endswith(_SQLITE_SIDE)):
+                if name.endswith((".pyc", ".pyo")):
+                    continue
+                full = here / name
+                arc = f"{arc_root}/{(rel / name).as_posix()}"
+                if not full.is_symlink() and _is_sqlite(full) and self._add_sqlite(full, arc):
+                    snapshotted.add(name)
+                else:
+                    self.add_path(full, arc)
+            for name in sorted(n for n in filenames if n.endswith(_SQLITE_SIDE)):
+                if name[:name.rindex("-")] not in snapshotted:
+                    self.add_path(here / name, f"{arc_root}/{(rel / name).as_posix()}")
+
+    def add_path(self, path: Path, arcname: str) -> None:
+        try:
+            info = self.tar.gettarinfo(str(path), arcname)
+        except FileNotFoundError:
+            self.vanished += 1  # deleted by the running server meanwhile (temp file)
+            return
+        if info is None:  # socket / unsupported type
+            return
+        if not info.isreg():
+            self.tar.addfile(info)
+            return
+        try:
+            with open(path, "rb") as f:
+                if info.size <= _READ_WHOLE:
+                    data = f.read()
+                    info.size = len(data)
+                    self.tar.addfile(info, io.BytesIO(data))
+                else:
+                    self.tar.addfile(info, f)
+        except FileNotFoundError:
+            self.vanished += 1
+            return
+        self.files += 1
+
+    def _add_sqlite(self, path: Path, arcname: str) -> bool:
+        snap = self.scratch / f"db-{self.files}.sqlite"
+        try:
+            _snapshot_sqlite(path, snap)
+            st = path.stat()
+        except (sqlite3.Error, OSError) as e:
+            log.debug("  %s: consistent SQLite copy failed (%s); archiving the raw file", path, e)
+            snap.unlink(missing_ok=True)
+            return False
+        try:
+            info = self.tar.gettarinfo(str(snap), arcname)
+            info.mode, info.mtime = st.st_mode & 0o7777, st.st_mtime
+            info.uid, info.gid = st.st_uid, st.st_gid
+            with open(snap, "rb") as f:
+                self.tar.addfile(info, f)
+        finally:
+            snap.unlink(missing_ok=True)
+        self.files += 1
+        return True
+
+
+def _write_archive(archive: Path, scratch: Path, fill) -> Dict:
+    """Write ``archive`` via ``fill(_Archiver)``; returns sha256/bytes of the file."""
+    with open(archive, "wb") as raw:
+        out = _HashingWriter(raw)
+        with tarfile.open(fileobj=out, mode="w:gz", compresslevel=COMPRESS_LEVEL) as tar:
+            arch = _Archiver(tar, scratch)
+            fill(arch)
+        raw.flush()
+        os.fsync(raw.fileno())
+    os.chmod(archive, 0o600)
+    if arch.vanished:
+        log.info("  %d file(s) disappeared while backing up (temporary files) — skipped", arch.vanished)
+    return {"sha256": out.sha.hexdigest(), "bytes": out.size, "entries": arch.files}
+
+
+def _unique_dir(parent: Path, name: str) -> Path:
+    target, n = parent / name, 1
+    while target.exists() or (parent / (target.name + PARTIAL)).exists():
+        n += 1
+        target = parent / f"{name}-{n}"
+    return target
 
 
 def create_backup(
@@ -44,10 +194,16 @@ def create_backup(
     release_dir: Optional[Path] = None,
     extra_manifest: Optional[Dict] = None,
 ) -> Path:
-    """Snapshot user data (+ user files of the active release). Returns the backup dir."""
+    """Snapshot user data (+ user files of the active release). Returns the backup dir.
+
+    Written into ``<name>.partial`` and renamed when complete and verified, so
+    a failed or interrupted backup never looks like a usable one.
+    """
     layout.ensure_dirs()
-    bdir = layout.backups / f"{timestamp()}-{label}"
-    bdir.mkdir(mode=0o700)
+    bdir = _unique_dir(layout.backups, f"{timestamp()}-{label}")
+    work = bdir.with_name(bdir.name + PARTIAL)
+    work.mkdir(mode=0o700)
+    started = time.monotonic()
     manifest: Dict = {
         "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "label": label,
@@ -56,36 +212,68 @@ def create_backup(
     }
     if extra_manifest:
         manifest.update(extra_manifest)
+    scratch = work / ".scratch"
+    scratch.mkdir()
+    try:
+        if layout.data_dir.exists():
+            name = "user-data.tar.gz"
+            info = _write_archive(work / name, scratch, lambda a: a.add_tree(
+                layout.data_dir, layout.data_dir.name, frozenset(EXCLUDE_DIRS)))
+            _verify_archive(work / name, info["sha256"])
+            manifest["files"][name] = info
+        else:
+            log.info("  no user data at %s yet — nothing to back up", layout.data_dir)
 
-    if layout.data_dir.exists():
-        archive = bdir / "user-data.tar.gz"
-        with tarfile.open(archive, "w:gz") as tar:
-            tar.add(layout.data_dir, arcname=layout.data_dir.name, filter=_tar_filter)
-        os.chmod(archive, 0o600)
-        manifest["files"]["user-data.tar.gz"] = {"sha256": _sha256(archive), "bytes": archive.stat().st_size}
-        _verify_archive(archive)
-    else:
-        log.info("  no user data at %s yet — nothing to back up", layout.data_dir)
+        if release_dir is not None:
+            present = [n for n in RELEASE_USER_FILES if (release_dir / n).exists()]
+            if present:
+                name = "release-files.tar.gz"
 
-    if release_dir is not None:
-        present = [n for n in RELEASE_USER_FILES if (release_dir / n).exists()]
-        if present:
-            archive = bdir / "release-files.tar.gz"
-            with tarfile.open(archive, "w:gz") as tar:
-                for name in present:
-                    tar.add(release_dir / name, arcname=name)
-            os.chmod(archive, 0o600)
-            manifest["files"]["release-files.tar.gz"] = {"sha256": _sha256(archive), "items": present}
+                def fill(a: _Archiver) -> None:
+                    for item in present:
+                        if (release_dir / item).is_dir() and not (release_dir / item).is_symlink():
+                            a.add_tree(release_dir / item, item)
+                        else:
+                            a.add_path(release_dir / item, item)
 
-    (bdir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    log.info("  backup written: %s", bdir)
+                info = _write_archive(work / name, scratch, fill)
+                manifest["files"][name] = {**info, "items": present}
+
+        shutil.rmtree(scratch)
+        (work / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        os.rename(work, bdir)
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    size = sum(f.get("bytes", 0) for f in manifest["files"].values())
+    log.info("  backup written: %s (%d MB, %.1fs)", bdir, size // 1_000_000, time.monotonic() - started)
     return bdir
 
 
-def _verify_archive(archive: Path) -> None:
-    with tarfile.open(archive, "r:gz") as tar:
-        for _ in tar:
-            pass
+def _verify_archive(archive: Path, expected_sha256: Optional[str] = None) -> None:
+    """Read the archive once: gzip CRC/length check and (optionally) the checksum."""
+    h = hashlib.sha256()
+
+    class _Reader(io.RawIOBase):
+        def __init__(self, f):
+            self._f = f
+
+        def readable(self) -> bool:
+            return True
+
+        def readinto(self, b) -> int:
+            n = self._f.readinto(b)
+            if n:
+                h.update(memoryview(b)[:n])
+            return n
+
+    with open(archive, "rb") as f:
+        with gzip.GzipFile(fileobj=io.BufferedReader(_Reader(f), 1 << 20), mode="rb") as gz:
+            while gz.read(1 << 20):
+                pass
+        h.update(f.read())  # anything after the gzip stream
+    if expected_sha256 and h.hexdigest() != expected_sha256:
+        raise RuntimeError(f"Backup archive {archive} failed verification (checksum mismatch)")
 
 
 def _safe_extract(tar: tarfile.TarFile, dest: Path) -> None:
@@ -131,7 +319,12 @@ def restore_backup(layout: Layout, backup_dir: Path, take_safety_copy: bool = Tr
         old = parent / f".{layout.data_dir.name}.old-{timestamp()}"
         if layout.data_dir.exists():
             os.rename(layout.data_dir, old)
-        os.rename(restored, layout.data_dir)
+        try:
+            os.rename(restored, layout.data_dir)
+        except OSError:
+            if old.exists() and not layout.data_dir.exists():
+                os.rename(old, layout.data_dir)  # never leave the user without a data folder
+            raise
         # Regenerable folders were excluded from the backup; keep the current ones.
         if old.exists():
             for name in EXCLUDE_DIRS:

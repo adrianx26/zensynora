@@ -172,6 +172,68 @@ def test_restore_refuses_corrupted_backup(tmp_path):
     assert (lay.data_dir / "x").read_text() == "1"
 
 
+def test_backup_of_live_data_keeps_sqlite_and_nested_user_folders(tmp_path):
+    import sqlite3
+
+    lay = _layout(tmp_path)
+    (lay.data_dir / "knowledge" / "notes" / "logs").mkdir(parents=True)
+    (lay.data_dir / "knowledge" / "notes" / "logs" / "trip.md").write_text("my note")
+    (lay.data_dir / "logs").mkdir()
+    (lay.data_dir / "logs" / "zensynora.log").write_text("regenerable")
+    db = sqlite3.connect(lay.data_dir / "jobs.db")  # stays open: rows only in the -wal file
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA wal_autocheckpoint=0")
+    db.execute("CREATE TABLE t (v TEXT)")
+    db.execute("INSERT INTO t VALUES ('kept')")
+    db.commit()
+    assert (lay.data_dir / "jobs.db-wal").stat().st_size > 0
+
+    bdir = create_backup(lay, "t")
+    db.close()
+    with tarfile.open(bdir / "user-data.tar.gz") as tar:
+        names = tar.getnames()
+    assert ".myclaw/knowledge/notes/logs/trip.md" in names
+    assert ".myclaw/logs/zensynora.log" not in names
+    assert not any(n.endswith(("-wal", "-shm")) for n in names)
+
+    shutil.rmtree(lay.data_dir / "knowledge")
+    (lay.data_dir / "jobs.db").unlink()
+    for side in ("jobs.db-wal", "jobs.db-shm"):
+        (lay.data_dir / side).unlink(missing_ok=True)
+    restore_backup(lay, bdir, take_safety_copy=False)
+    assert (lay.data_dir / "knowledge" / "notes" / "logs" / "trip.md").read_text() == "my note"
+    with sqlite3.connect(lay.data_dir / "jobs.db") as check:
+        assert check.execute("SELECT v FROM t").fetchall() == [("kept",)]
+
+
+def test_failed_backup_leaves_nothing_and_names_never_collide(tmp_path, monkeypatch):
+    import updater.backup as backup
+
+    lay = _layout(tmp_path)
+    lay.data_dir.mkdir(parents=True)
+    (lay.data_dir / "config.json").write_text("{}")
+    monkeypatch.setattr(backup, "timestamp", lambda: "20260101T000000")
+    first, second = create_backup(lay, "t"), create_backup(lay, "t")
+    assert first != second and (second / "manifest.json").exists()
+
+    def broken(*a, **k):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(backup, "_verify_archive", broken)
+    with pytest.raises(OSError, match="No space"):
+        create_backup(lay, "t")
+    assert sorted(p.name for p in lay.backups.iterdir()) == sorted([first.name, second.name])
+
+
+def test_prune_removes_interrupted_backups(tmp_path):
+    lay = _layout(tmp_path)
+    stale = lay.backups / "20260101T000000-0.5.0-to-0.6.0.partial"
+    stale.mkdir()
+    (stale / "user-data.tar.gz").write_bytes(b"half")
+    removed = steps.prune(lay, State.load(lay.state_file), keep_releases=3, keep_backups=5)
+    assert f"backups/{stale.name}" in removed and not stale.exists()
+
+
 # ── migrations ───────────────────────────────────────────────────────────────
 def test_migrations_run_once_and_are_recorded(tmp_path):
     from updater.migrations import pending, read_ledger, run_pending

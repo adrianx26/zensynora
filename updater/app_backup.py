@@ -76,18 +76,26 @@ def inventory(folder: Path, mode: str = "full") -> dict[str, dict]:
     return out
 
 
-def folder_size(folder: Path, mode: str = "full") -> int:
-    return sum(m.get("size", 0) for m in inventory(folder, mode).values())
+def folder_size(folder: Path, mode: str = "full", inv: dict | None = None) -> int:
+    inv = inventory(folder, mode) if inv is None else inv
+    return sum(m.get("size", 0) for m in inv.values())
 
 
-def snapshot(folder: Path, backup_dir: Path, mode: str = "full") -> Path | None:
+def for_mode(inv: dict[str, dict], mode: str) -> dict[str, dict]:
+    """A ``full`` inventory narrowed to *mode* (no second walk of the folder)."""
+    if mode != "code":
+        return inv
+    return {rel: meta for rel, meta in inv.items() if rel.split("/", 1)[0] != "venv"}
+
+
+def snapshot(folder: Path, backup_dir: Path, mode: str = "full", inv: dict | None = None) -> Path | None:
     """Archive *folder* into ``backup_dir/app-folder.tar.gz`` + inventory."""
     if mode == "none":
         return None
     if mode not in MODES:
         raise ValueError(f"app backup mode must be one of {', '.join(MODES)}")
     started = time.monotonic()
-    inv = inventory(folder, mode)
+    inv = inventory(folder, mode) if inv is None else inv
     archive = backup_dir / ARCHIVE
     partial = backup_dir / (ARCHIVE + ".partial")
 
@@ -95,10 +103,14 @@ def snapshot(folder: Path, backup_dir: Path, mode: str = "full") -> Path | None:
         parts = Path(info.name).parts[1:]  # strip the top-level "app/"
         return None if parts and _skip(parts, mode) else info
 
-    with tarfile.open(partial, "w:gz", compresslevel=3) as tar:  # level 3: much faster, ~same size
-        tar.add(folder, arcname="app", filter=_filter)
-    os.chmod(partial, 0o600)
-    os.replace(partial, archive)
+    try:
+        with tarfile.open(partial, "w:gz", compresslevel=3) as tar:  # level 3: much faster, ~same size
+            tar.add(folder, arcname="app", filter=_filter)
+        os.chmod(partial, 0o600)
+        os.replace(partial, archive)
+    except BaseException:
+        partial.unlink(missing_ok=True)  # e.g. disk full: don't leave hundreds of MB behind
+        raise
     (backup_dir / INVENTORY).write_text(json.dumps({
         "folder": str(folder), "mode": mode, "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "files": inv,

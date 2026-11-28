@@ -15,6 +15,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Ordinary updates, Doctor and Web UI defaults retain their backup safeguards.
 - Updater protocol 6 carries the no-backup option across updater handoffs.
 
+### Fixed
+
+- Update data backups (updater protocol 7): live SQLite databases are copied
+  consistently (online-backup API, no stray `-wal`/`-shm` files); files that
+  change or disappear while ZenSynora runs no longer abort or corrupt the backup;
+  user folders named `logs`, `sandbox` etc. inside `~/.myclaw` subfolders are
+  no longer left out (a restore after a failed migration lost them); backups are
+  written to `.partial` and renamed when verified, failed ones are removed and
+  interrupted ones pruned; two backups in the same second get distinct names;
+  a restore that cannot swap folders puts the current data back.
+- Faster updates: the data backup compresses at gzip level 3 and hashes while
+  writing (about 6× faster on a 100 MB data folder), the program-folder backup
+  walks the folder once instead of up to three times, and requirements plus the
+  package install in one pip run.
+
 ## [0.8.5] - 2026-11-27
 
 ### Added

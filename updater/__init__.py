@@ -29,7 +29,11 @@ itself, so a failure at any point leaves the previous working release active.
 #   version range of the new release's extras (pyproject), e.g. fastembed.
 # 5: detailed step outcomes and opt-in user decisions for optional steps.
 # 6: explicit force-required, CLI-only no-backup mode with honest recovery outcomes.
-UPDATER_PROTOCOL = 6
+# 7: consistent data backups of a running install (SQLite online backup, files
+#   that change or vanish), written atomically (.partial) and pruned when
+#   interrupted; user folders named like caches kept; faster (gzip 3, one read);
+#   one program-folder walk; one pip run for requirements + package.
+UPDATER_PROTOCOL = 7
 
 DEFAULT_REPO = "adrianx26/zensynora"
 DEFAULT_REF = "main"
