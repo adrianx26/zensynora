@@ -200,7 +200,7 @@ export interface Job {
   last_run: number | null;
   last_status: string;
   running?: boolean;
-  stats?: { runs: number; success_rate: number | null; avg_score: number | null; avg_ms: number | null };
+  stats?: { runs: number; success_rate: number | null; avg_score: number | null; avg_ms: number | null; agents?: string[] };
 }
 
 export interface JobRun {

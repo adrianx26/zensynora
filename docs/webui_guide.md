@@ -290,6 +290,11 @@ compact tile view (the default) and the original table view. Tiles use small
 icon actions for **▶ Run**, **Pause/Resume**, **Edit**, **🗑 Delete** and
 **✦ AI Ask**; deletion is refused while a run is active.
 
+Jobs that 2 or more agents work on show a row of small agent avatars before
+the agent name, in both views. The count includes the planned team, subtask
+jobs, a Doctor plan waiting for approval, and every agent that has already run
+the job or one of its steps. Hover over the avatars to see which agents are
+planned and which already ran the job.
 **✦ AI Ask** analyses the job, latest selected run, Medic workflow review and
 bounded tool evidence, then recommends the best available agent for the task.
 It can also propose prompt, timeout, retry or tool-step changes, but changes

@@ -786,3 +786,17 @@ def test_workflow_context_failure_finishes_the_run_with_an_actionable_error(env,
     result = store.get_run(run)
     assert result["status"] == "error" and "invalid saved lesson" in result["error"]
     assert "Review the job" in result["error"]
+
+def test_job_list_reports_every_agent_that_ran_the_job(env, monkeypatch):
+    store, _, _, runner = env
+    solo = store.create_job({"name": "Solo", "prompt": "Say hi"})
+    team = store.create_job({"name": "Team", "prompt": "Prepare report", "team_agents": ["Reviewer"]})
+
+    async def completion(*args, **kwargs):
+        return '{"agent":"default","team_agents":["Reviewer"]}', "test", "test"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", completion)
+    asyncio.run(runner.run_job(solo["id"]))
+    asyncio.run(runner.run_job(team["id"]))
+    agents = {j["name"]: j["stats"]["agents"] for j in store.list_jobs()}
+    assert agents == {"Solo": ["default"], "Team": ["Reviewer", "default"]}

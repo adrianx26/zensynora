@@ -6,6 +6,7 @@
 // prompt on several models side by side.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAutoClear } from '../notice';
+import { agentColor } from '../colors';
 import {
   ago, api, fmtTime, type AgentInfo, type Channel, type Diagnosis, type Job, type JobRun, type ModelChoice, type ModelsOverview,
 } from '../api';
@@ -46,6 +47,45 @@ function insightTitle(j: Partial<Job>): string {
   const notes = j.insight_notes ? 'Knowledge-base notes are saved automatically. ' : '';
   const profile = j.insight_profile ? 'Profile proposals require your review. ' : '';
   return `${notes}${profile}${ask}`;
+}
+
+/** Agents planned for a job (team, subtask jobs, Doctor's proposal) and those that already ran it. */
+function jobAgents(job: Job, jobs: Job[]): { planned: string[]; ran: string[]; all: string[] } {
+  const planned: string[] = [];
+  const seen = new Set<string>();
+  const visit = (j: Job) => {
+    if (seen.has(j.id)) return;
+    seen.add(j.id);
+    planned.push(j.agent, ...(j.team_agents || []));
+    jobs.filter(c => c.parent_job_id === j.id).forEach(visit);
+  };
+  visit(job);
+  if (job.doctor_plan && job.planning_state === 'needs_approval') {
+    planned.push(job.doctor_plan.agent || '', ...(job.doctor_plan.team_agents || []));
+    job.doctor_plan.subtasks?.forEach(s => planned.push(...s.agents));
+  }
+  const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))];
+  const p = uniq(planned);
+  const r = uniq(job.stats?.agents || []);
+  return { planned: p, ran: r, all: uniq([...p, ...r]) };
+}
+
+/** Overlapping agent avatars, shown only when 2 or more agents work on the job. */
+function TeamMark({ job, jobs }: { job: Job; jobs: Job[] }) {
+  const { planned, ran, all } = jobAgents(job, jobs);
+  if (all.length < 2) return null;
+  const parts = [planned.length ? `Planned: ${planned.map(a => `@${a}`).join(', ')}` : '',
+    ran.length ? `Ran: ${ran.map(a => `@${a}`).join(', ')}` : ''].filter(Boolean);
+  const shown = all.slice(0, 3);
+  return (
+    <span className="team-mark" title={`${all.length} agents · ${parts.join(' · ')}`}
+      aria-label={`${all.length} agents: ${all.join(', ')}`}>
+      {shown.map(a => (
+        <span key={a} className="team-avatar" style={{ background: agentColor(a) }}>{a.charAt(0).toUpperCase()}</span>
+      ))}
+      {all.length > shown.length && <span className="team-avatar more">+{all.length - shown.length}</span>}
+    </span>
+  );
 }
 
 const TEMPLATES: { label: string; job: Draft }[] = [
@@ -457,7 +497,7 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
                   <div className="job-tile-head">
                     <div>
                       <b title={j.name}>{j.name}</b>
-                      <div className="job-tile-sub">{j.agent ? `@${j.agent}` : `Doctor: ${j.planning_state || 'pending'}`} · {scheduleText(j)}</div>
+                      <div className="job-tile-sub"><TeamMark job={j} jobs={jobs} />{j.agent ? `@${j.agent}` : `Doctor: ${j.planning_state || 'pending'}`} · {scheduleText(j)}</div>
                     </div>
                     <span className="job-tile-status" title={j.running ? 'Running' : j.last_status || 'Not run'}>
                       {j.running ? '⏳' : STATUS_ICON[j.last_status] || '○'}
@@ -503,7 +543,7 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
                 {jobs.map(j => (
                   <tr key={j.id} className={selected === j.id ? 'selected' : ''} onClick={() => setSelected(j.id)}>
                     <td><b>{j.name}</b>{!j.enabled && <span className="badge">paused</span>}{j.created_by !== 'you' && <span className="badge">by {j.created_by}</span>}</td>
-                    <td>{j.agent ? `@${j.agent}` : `Doctor: ${j.planning_state || 'pending'}`}</td>
+                    <td><TeamMark job={j} jobs={jobs} />{j.agent ? `@${j.agent}` : `Doctor: ${j.planning_state || 'pending'}`}</td>
                     <td>{scheduleText(j)}</td>
                     <td>{j.running ? '⏳ running' : <>{STATUS_ICON[j.last_status] || ''} {ago(j.last_run)}</>}</td>
                     <td>{j.enabled && j.next_run ? ago(j.next_run) : '—'}</td>

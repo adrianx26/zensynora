@@ -629,6 +629,15 @@ def list_jobs() -> list[dict[str, Any]]:
         stats = {r["job_id"]: dict(r) for r in c.execute(
             "SELECT job_id, COUNT(*) AS runs, SUM(status = 'ok') AS ok, AVG(ms) AS avg_ms, "
             "AVG(score) AS avg_score FROM runs WHERE kind = 'run' GROUP BY job_id").fetchall()}
+        # Agents that actually worked on each job: its own runs plus every linked
+        # workflow step / subtask run below them (parent_run_id chain).
+        used: dict[str, list[str]] = {}
+        for r in c.execute(
+                "WITH RECURSIVE tree(root, id, agent) AS ("
+                " SELECT job_id, id, agent FROM runs"
+                " UNION SELECT tree.root, runs.id, runs.agent FROM runs JOIN tree ON runs.parent_run_id = tree.id)"
+                " SELECT DISTINCT root, agent FROM tree WHERE agent != '' ORDER BY root, agent").fetchall():
+            used.setdefault(r["root"], []).append(r["agent"])
     out = []
     for r in rows:
         j = _job(r)
@@ -639,6 +648,7 @@ def list_jobs() -> list[dict[str, Any]]:
             "success_rate": round((st.get("ok") or 0) / runs, 3) if runs else None,
             "avg_ms": int(st["avg_ms"]) if st.get("avg_ms") else None,
             "avg_score": round(st["avg_score"], 1) if st.get("avg_score") is not None else None,
+            "agents": used.get(j["id"], []),
         }
         out.append(j)
     return out
