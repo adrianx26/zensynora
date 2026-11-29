@@ -4,7 +4,7 @@ The Markdown files stay the source of truth; vectors are derived data kept in
 the base's index database and can always be rebuilt (``backfill_embeddings``).
 
 * **Embedder** — :class:`FastEmbedEmbedder` (fastembed / ONNX, local, CPU,
-  ``threads=1``, model cache in ``~/.myclaw/models``) or the deterministic
+  a few threads, model cache in ``~/.myclaw/models``) or the deterministic
   :class:`HashEmbedder` used by the tests. fastembed is a core dependency on
   supported platforms and is imported lazily; if unavailable, the status
   explains how to restore the required semantic stream. Inference never runs
@@ -298,7 +298,7 @@ def _normalise(mat: np.ndarray) -> np.ndarray:
 
 
 class FastEmbedEmbedder:
-    """fastembed (ONNX Runtime, CPU). Imported lazily; one intra-op thread.
+    """fastembed (ONNX Runtime, CPU). Imported lazily; a few intra-op threads.
 
     The first load downloads the model from Hugging Face into
     ``~/.myclaw/models`` (bge-small-en-v1.5: 67 MB); later loads are offline.
@@ -404,10 +404,30 @@ def library_installed() -> bool:
         return False
 
 
+def _embed_threads() -> int:
+    """How many CPU threads the embedding model may use (2026-11-29).
+
+    It used to be pinned to one, so a large import or distillation kept a
+    single core at 100 % while the rest of the machine was idle. The default
+    is now "leave one core for the Web UI", capped at 4; ``MYCLAW_EMBED_THREADS``
+    overrides it (1 restores the old behaviour).
+    """
+    import os
+
+    raw = os.environ.get("MYCLAW_EMBED_THREADS", "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        return max(1, min(int(raw), 16))
+    try:
+        cpus = os.cpu_count() or 1
+    except Exception:
+        cpus = 1
+    return max(1, min(4, cpus - 1))
+
+
 def _create_embedder(model: str) -> Embedder:
     if _factory is not None:
         return _factory(model)
-    return FastEmbedEmbedder(model)
+    return FastEmbedEmbedder(model, threads=_embed_threads())
 
 
 class _Holder:

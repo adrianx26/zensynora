@@ -17,6 +17,9 @@ export interface KnowledgeImportProps {
   /** Which tab to show when the dialog opens (2026-11-29: the page has a
    *  dedicated Assimilation button, so it opens straight on that tab). */
   initialTab?: Tab;
+  /** Called when an assimilation job starts, so the page can show its progress
+   *  while the panel is closed (2026-11-29). */
+  onStarted?: (jobId: string, items: number) => void;
 }
 
 interface ImportNote { permalink: string; title: string; action: 'created' | 'updated' | 'unchanged' | 'kept' }
@@ -76,14 +79,21 @@ const KINDS: { value: string; label: string; hint: string }[] = [
 const MAX_UPLOAD_MB = 200;
 const LISTED = 30;
 
+// 2026-11-29: the dialog is a floating panel, not a modal. It used to cover
+// the whole page with a dark overlay and refuse to close while a job ran, so
+// the Web UI was blocked until the run finished. Now the page stays usable:
+// the panel can be moved out of the way and closed at any time, and the job
+// keeps running on the server.
 const overlay: React.CSSProperties = {
-  position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.45)', zIndex: 1000,
-  display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+  position: 'fixed', right: 24, bottom: 24, zIndex: 1000,
+  display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end', padding: 0,
+  pointerEvents: 'none',
 };
 const dialog: React.CSSProperties = {
-  width: 'min(640px, 100%)', maxHeight: 'calc(100vh - 32px)', overflowY: 'auto',
+  width: 'min(640px, calc(100vw - 48px))', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto',
   background: 'var(--bg-color)', border: '1px solid var(--panel-border)', borderRadius: 12,
-  padding: 20, display: 'flex', flexDirection: 'column', gap: 12, boxShadow: '0 12px 40px rgba(0,0,0,0.35)',
+  padding: 20, display: 'flex', flexDirection: 'column', gap: 12,
+  boxShadow: '0 12px 40px rgba(0,0,0,0.45)', pointerEvents: 'auto',
 };
 const row: React.CSSProperties = { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' };
 const pre: React.CSSProperties = {
@@ -142,13 +152,14 @@ const AssimilationSummary: React.FC<{
   </div>
 );
 
-const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, onDone, onOpenNote, initialTab = 'link' }) => {
+const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, onDone, onOpenNote, initialTab = 'link', onStarted }) => {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [source, setSource] = useState('');
   const [maxNotes, setMaxNotes] = useState(40);
   const [request, setRequest] = useState('');
   const [maxQuestions, setMaxQuestions] = useState(4);
   const [maxPages, setMaxPages] = useState(8);
+  const [rounds, setRounds] = useState(2);
   const [kind, setKind] = useState('auto');
   const [file, setFile] = useState<File | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -159,6 +170,8 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
   const doneRef = useRef<string | null>(null);
 
   const running = starting || job?.status === 'running';
+  // 2026-11-29: one request per line runs as a batch.
+  const batchCount = request.split('\n').map(l => l.trim()).filter(Boolean).length;
 
   // Poll the job while it runs.
   useEffect(() => {
@@ -187,19 +200,38 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
   }, [jobId, onDone]);
 
   const close = useCallback(() => {
-    if (running) return; // the job keeps running on the server; keep the dialog until it ends
+    // 2026-11-29: closing never waits for the job. The job runs on the server
+    // and its result is shown in the Knowledge page's job list, so the dialog
+    // can always be dismissed (it used to refuse while a run was active, which
+    // blocked the whole page).
     setJob(null); setJobId(null); setError(''); setFile(null);
+    setSource(''); setRequest('');   // a new open starts empty (it used to keep the last URL)
     if (fileRef.current) fileRef.current.value = '';
     onClose();
-  }, [running, onClose]);
+  }, [onClose]);
+  // The page passes a new onClose on every render, so `close` changes on every
+  // render. Effects must not depend on it: doing so re-ran the reset below on
+  // each keystroke and wiped what the user was typing.
+  const closeRef = useRef(close);
+  closeRef.current = close;
+
+  // Reset once per open (not on every render).
+  useEffect(() => {
+    if (!open) return;
+    setJob(null); setJobId(null); setError(''); setFile(null);
+    setSource(''); setRequest('');
+    if (fileRef.current) fileRef.current.value = '';
+  }, [open]);
+
+  // The page's Import / Assimilation buttons pick the tab.
+  useEffect(() => { if (open) setTab(initialTab); }, [open, initialTab]);
 
   useEffect(() => {
     if (!open) return;
-    setTab(initialTab);   // 2026-11-29: the page's Assimilation button opens that tab
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, close, initialTab]);
+  }, [open]);
 
   const startAssimilate = async () => {
     const s = source.trim();
@@ -222,11 +254,16 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
     if (!r) { setError('Give a topic, a question, a web address or a file to assimilate.'); return; }
     setError(''); setJob(null); setStarting(true);
     try {
-      const res = await api<{ job_id: string }>('/api/knowledge/assimilation', {
+      const res = await api<{ job_id: string; items: number }>('/api/knowledge/assimilation', {
         method: 'POST',
-        body: JSON.stringify({ base, request: r, max_questions: maxQuestions, max_pages: maxPages }),
+        body: JSON.stringify({ base, request: r, max_questions: maxQuestions, max_pages: maxPages, rounds }),
       });
       setJobId(res.job_id);
+      // 2026-11-29: the job runs on the server, so the panel closes at once and
+      // the page stays usable. Progress and the result are in the job list.
+      onStarted?.(res.job_id, res.items || 1);
+      setRequest('');
+      onClose();
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -272,47 +309,59 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
   );
 
   return (
-    <div style={overlay} onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
-      <div style={dialog} role="dialog" aria-modal="true" aria-label="Import into the knowledge base">
+    <div style={overlay}>
+      <div style={dialog} role="dialog" aria-modal="false"
+        aria-label={tab === 'assimilate' ? 'Assimilation (deep research)' : 'Import into the knowledge base'}>
         <div style={{ ...row, justifyContent: 'space-between' }}>
-          <h3 style={{ margin: 0 }}>Import into “{base}”</h3>
-          <button type="button" className="ghost-btn" onClick={close} disabled={running} aria-label="Close">✕</button>
+          <h3 style={{ margin: 0 }}>{tab === 'assimilate' ? 'Assimilation (deep research)' : 'Import'} into “{base}”</h3>
+          <button type="button" className="ghost-btn" onClick={close} aria-label="Close"
+            title="Close — a running job keeps going on the server">✕</button>
         </div>
 
         <div className="kb-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'link'} disabled={running}
+          <button type="button" role="tab" aria-selected={tab === 'link'}
             className={`settings-tab${tab === 'link' ? ' active' : ''}`} onClick={() => setTab('link')}>From a link or folder</button>
-          <button type="button" role="tab" aria-selected={tab === 'upload'} disabled={running}
+          <button type="button" role="tab" aria-selected={tab === 'upload'}
             className={`settings-tab${tab === 'upload' ? ' active' : ''}`} onClick={() => setTab('upload')}>Upload a file</button>
-          <button type="button" role="tab" aria-selected={tab === 'assimilate'} disabled={running}
+          <button type="button" role="tab" aria-selected={tab === 'assimilate'}
             className={`settings-tab${tab === 'assimilate' ? ' active' : ''}`} onClick={() => setTab('assimilate')}>Assimilation (deep research)</button>
         </div>
 
         {tab === 'assimilate' ? (
           <>
             <p className="muted small" style={{ margin: 0 }}>
-              Give a topic, a question, a web address or a file. ZenSynora plans the sub-questions, searches the
-              web, reads the pages it finds and writes one overview note that links every source note. A URL or a
-              file you name is read first, then researched. Reading the same page again updates its notes instead
-              of adding a copy.
+              Give a topic, a question, a web address or a file — <b>one per line</b> to run a batch. ZenSynora
+              plans the sub-questions, searches the web, reads the pages it finds, asks the model whether the
+              result is enough (researching again when it is not) and writes one overview note that links every
+              source. A URL or file you name is read first, then researched. Reading the same page again updates
+              its notes instead of adding a copy.
             </p>
-            <textarea className="field-input" rows={3} placeholder="e.g. How does Rust ownership and borrowing work?"
-              value={request} disabled={running} onChange={e => setRequest(e.target.value)} />
+            <textarea className="field-input" rows={4}
+              placeholder={'e.g. How does Rust ownership and borrowing work?\nhttps://example.com/article\n~/Documents/report.pdf'}
+              value={request} onChange={e => setRequest(e.target.value)} />
             <div style={row}>
               <label className="muted small" htmlFor="kb-assim-q">At most</label>
               <input id="kb-assim-q" className="field-input" type="number" min={1} max={6} style={{ width: 70 }}
-                value={maxQuestions} disabled={running}
+                value={maxQuestions}
                 onChange={e => setMaxQuestions(Math.max(1, Math.min(6, Number(e.target.value) || 4)))} />
               <span className="muted small">questions ·</span>
               <input className="field-input" type="number" min={1} max={12} style={{ width: 70 }}
-                value={maxPages} disabled={running} aria-label="At most pages"
+                value={maxPages} aria-label="At most pages"
                 onChange={e => setMaxPages(Math.max(1, Math.min(12, Number(e.target.value) || 8)))} />
-              <span className="muted small">pages</span>
+              <span className="muted small">pages ·</span>
+              <input className="field-input" type="number" min={1} max={3} style={{ width: 60 }}
+                value={rounds} aria-label="Research rounds" title="How many times the AI may research again when the result is not enough"
+                onChange={e => setRounds(Math.max(1, Math.min(3, Number(e.target.value) || 2)))} />
+              <span className="muted small">rounds</span>
               <span style={{ flex: 1 }} />
-              <button type="button" className="primary-btn" disabled={running || !request.trim()} onClick={startAssimilation}>
-                {starting ? 'Starting…' : 'Assimilate'}
+              <button type="button" className="primary-btn" disabled={starting || !request.trim()} onClick={startAssimilation}>
+                {starting ? 'Starting…' : `Assimilate${batchCount > 1 ? ` (${batchCount})` : ''}`}
               </button>
             </div>
+            <p className="muted small" style={{ margin: 0 }}>
+              The run continues on the server after this panel closes; its progress and result appear in the
+              Knowledge page's job list.
+            </p>
           </>
         ) : tab === 'link' ? (
           <>

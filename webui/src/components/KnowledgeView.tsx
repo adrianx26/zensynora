@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api';
 import KnowledgeGraph, { type GEdge, type GNode, type GraphHandle, type GraphSpacing, type GraphStyle, type LabelMode } from './KnowledgeGraph';
 import KnowledgeImport from './KnowledgeImport';
+import KnowledgeJobs, { type KnowledgeJob } from './KnowledgeJobs';
 import KnowledgeDistilled from './KnowledgeDistilled';
 import KnowledgeHealth from './KnowledgeHealth';
 import KnowledgeUsage, { NoteUsageLine } from './KnowledgeUsage';
@@ -95,6 +96,7 @@ const KnowledgeView: React.FC = () => {
   const [selected, setSelected] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);  // KB phase 5: import dialog
   const [importTab, setImportTab] = useState<'link' | 'upload' | 'assimilate'>('link');  // 2026-11-29
+  const [jobs, setJobs] = useState<KnowledgeJob[]>([]);  // 2026-11-29: background import/assimilation jobs
   const [detail, setDetail] = useState<NoteDetail | null>(null);
   const [detailErr, setDetailErr] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -799,7 +801,9 @@ const KnowledgeView: React.FC = () => {
         )}
       </div>
       <KnowledgeImport base={base} open={importOpen} onClose={() => setImportOpen(false)} initialTab={importTab}
+        onStarted={(id, items) => setJobs(prev => [{ id, kind: 'assimilation', source: items > 1 ? `${items} requests` : 'assimilation', base, status: 'running', progress: 'starting', error: '', elapsed: 0, result: null }, ...prev])}
         onDone={load} onOpenNote={(p) => { setImportOpen(false); setSide(null); setCreating(null); setSelected(p); }} />
+      <KnowledgeJobs base={base} jobs={jobs} setJobs={setJobs} onDone={load} />
     </div>
   );
 };

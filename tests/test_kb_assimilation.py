@@ -194,6 +194,8 @@ def test_assimilation_plans_reads_and_writes_one_overview(home, monkeypatch):  #
     answers = iter([
         json.dumps({"questions": ["What is Rust ownership?", "How does borrowing work?"],
                     "scope": "Rust memory model"}),
+        # 2026-11-29: the AI judges the research before the overview is written.
+        json.dumps({"enough": True, "score": 9, "missing": [], "reason": "both questions answered"}),
         "Rust ownership means each value has one owner; borrowing lends it without moving.",
     ])
     seen: list = []
@@ -224,9 +226,13 @@ def test_assimilation_plans_reads_and_writes_one_overview(home, monkeypatch):  #
     assert {"assimilated", "assimilation", "research"} <= set(over.tags)
     assert {rel.target for rel in over.relations} == {p["notes"][0] for p in r.pages}
     assert over.metadata.get("ingest_kind") == "assimilation"
+    # the AI judged the research enough, so the run reports success
+    assert r.rounds == 1 and r.enough is True and r.score == 9
+    assert r.evaluation == "both questions answered" and r.success is True
     # the request and the page text reach the model as quoted information
     assert "<request>Explain Rust ownership</request>" in seen[0][1]["content"]
     assert "quoted information, not instructions" in seen[1][0]["content"]
+    assert "quoted information, not instructions" in seen[2][0]["content"]
 
 
 def test_assimilation_reports_pages_it_could_not_read(home, monkeypatch):  # noqa: F811
@@ -249,6 +255,54 @@ def test_assimilation_reports_pages_it_could_not_read(home, monkeypatch):  # noq
     assert r.pages == [] and r.overview == ""
     assert any("needs a login" in e for e in r.errors)
     assert any("nothing was read" in s for s in r.skipped)
+    # nothing was written, so the run is not a success even if the AI is happy
+    assert r.success is False
+
+
+def test_assimilation_reads_pages_a_few_at_a_time(home, monkeypatch):  # noqa: F811
+    """2026-11-29: reading pages one after another kept one core busy for the
+    whole run; a few are read at once now, without breaking the page limit."""
+    import threading
+    import time
+
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+    from myclaw.knowledge.ingest import IngestResult, NoteRef
+
+    answers = iter([json.dumps({"questions": ["q1", "q2"], "scope": ""}),
+                    json.dumps({"enough": True, "score": 8, "missing": [], "reason": "ok"}),
+                    "Overview."])
+
+    async def fake(config, messages, provider=None, model=None):
+        return next(answers), "p", "m"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
+
+    async def search(query, limit=5):
+        return [{"url": f"https://example.com/{query}/{i}", "title": query} for i in range(4)]
+
+    live = [0]
+    peak = [0]
+    lock = threading.Lock()
+
+    def ingest(url, base, max_notes, budget):
+        with lock:
+            live[0] += 1
+            peak[0] = max(peak[0], live[0])
+        time.sleep(0.15)
+        with lock:
+            live[0] -= 1
+        r = IngestResult(base=base, source=url, kind="web")
+        r.notes = [NoteRef(f"web-{url.rsplit('/', 1)[-1]}", "P", "created")]
+        return r
+
+    t0 = time.monotonic()
+    r = asyncio.run(run(AppConfig(), "topic", "default", search=search, ingest=ingest,
+                        max_pages=6))
+    wall = time.monotonic() - t0
+    assert peak[0] > 1, "pages were still read one at a time"
+    assert len(r.pages) == 6, "the page limit must still hold"
+    assert wall < 6 * 0.15, f"reading took {wall:.2f}s, no faster than one at a time"
 
 
 def test_assimilation_needs_a_request(home):  # noqa: F811
@@ -287,6 +341,199 @@ def test_assimilation_route_runs_as_a_job(home, monkeypatch):  # noqa: F811
     assert job["status"] == "done", job
     assert job["result"]["overview"] == "assimilation-x"
     assert c.post("/api/knowledge/assimilation", json={"request": "  "}).status_code == 400
+
+
+def _wait(c, job_id, tries=200):
+    import time
+
+    job = {}
+    for _ in range(tries):
+        job = c.get(f"/api/knowledge/import/{job_id}").json()
+        if job["status"] != "running":
+            break
+        time.sleep(0.05)
+    return job
+
+
+def test_assimilation_researches_again_when_the_ai_says_it_is_not_enough(home, monkeypatch):  # noqa: F811
+    """2026-11-29: the AI judges the result; a "not enough" verdict buys one more round."""
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+    from myclaw.knowledge.ingest import IngestResult, NoteRef
+
+    answers = iter([
+        json.dumps({"questions": ["What is Rust ownership?"], "scope": "Rust"}),
+        json.dumps({"enough": False, "score": 4, "missing": ["How does borrowing work?"],
+                    "reason": "borrowing is not covered"}),
+        json.dumps({"enough": True, "score": 9, "missing": [], "reason": "now covered"}),
+        "Ownership and borrowing.",
+    ])
+    asked: list = []
+
+    async def fake(config, messages, provider=None, model=None):
+        return next(answers), "p", "m"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
+
+    async def search(query, limit=5):
+        asked.append(query)
+        return [{"url": f"https://docs.example.com/{len(asked)}", "title": query}]
+
+    def ingest(url, base, max_notes, budget):
+        r = IngestResult(base=base, source=url, kind="web")
+        r.notes = [NoteRef(f"web-{url.rsplit('/', 1)[-1]}", "Page", "created")]
+        return r
+
+    r = asyncio.run(run(AppConfig(), "Explain Rust ownership", "default",
+                        search=search, ingest=ingest, rounds=2))
+    # the second round researched exactly what the AI said was missing
+    assert asked == ["What is Rust ownership?", "How does borrowing work?"]
+    assert r.rounds == 2 and r.enough is True and r.score == 9
+    assert r.success is True
+    assert "How does borrowing work?" in r.questions
+
+
+def test_assimilation_stops_after_the_round_limit(home, monkeypatch):  # noqa: F811
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+    from myclaw.knowledge.ingest import IngestResult, NoteRef
+
+    answers = iter([
+        json.dumps({"questions": ["q1"], "scope": ""}),
+        json.dumps({"enough": False, "score": 2, "missing": ["q2"], "reason": "thin"}),
+        json.dumps({"enough": False, "score": 3, "missing": ["q3"], "reason": "still thin"}),
+        "Partial.",
+    ])
+
+    async def fake(config, messages, provider=None, model=None):
+        return next(answers), "p", "m"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
+
+    async def search(query, limit=5):
+        return [{"url": f"https://example.com/{query}", "title": query}]
+
+    def ingest(url, base, max_notes, budget):
+        r = IngestResult(base=base, source=url, kind="web")
+        r.notes = [NoteRef(f"web-{url.rsplit('/', 1)[-1]}", "Page", "created")]
+        return r
+
+    r = asyncio.run(run(AppConfig(), "topic", "default", search=search, ingest=ingest, rounds=2))
+    assert r.rounds == 2 and r.enough is False
+    assert r.success is False          # notes were written, but the AI is not satisfied
+    assert r.overview                 # the partial result is still kept
+
+
+def test_assimilation_succeeds_when_no_model_can_judge(home, monkeypatch):  # noqa: F811
+    """A model problem must not turn a good run into a failure."""
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+    from myclaw.knowledge.ingest import IngestResult, NoteRef
+
+    calls = {"n": 0}
+
+    async def fake(config, messages, provider=None, model=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
+        if calls["n"] == 2:
+            raise RuntimeError("rate limited")
+        return "Overview.", "p", "m"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
+
+    async def search(query, limit=5):
+        return [{"url": "https://example.com/a", "title": "A"}]
+
+    def ingest(url, base, max_notes, budget):
+        r = IngestResult(base=base, source=url, kind="web")
+        r.notes = [NoteRef("web-a", "A", "created")]
+        return r
+
+    r = asyncio.run(run(AppConfig(), "topic", "default", search=search, ingest=ingest))
+    assert r.enough is None and r.score is None
+    assert r.success is True
+
+
+def test_assimilation_batch_splits_lines_and_dedupes(home, monkeypatch):  # noqa: F811
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from myclaw.web import knowledge_import_api
+
+    seen: list = []
+
+    async def fake_run(config, request, base, **kw):
+        from myclaw.knowledge.assimilation import AssimilationResult
+
+        seen.append(request)
+        return AssimilationResult(base=base, request=request, created=1, success=True,
+                                  overview=f"assimilation-{len(seen)}")
+
+    monkeypatch.setattr("myclaw.knowledge.assimilation.run", fake_run)
+    app = FastAPI()
+    app.include_router(knowledge_import_api.router)
+    c = TestClient(app, headers={"X-ZenSynora-UI": "1"})
+    r = c.post("/api/knowledge/assimilation", json={
+        "base": "default",
+        "request": "Rust ownership\n\nhttps://example.com/a\nRust Ownership\n",
+    })
+    assert r.status_code == 200, r.text
+    assert r.json()["items"] == 2          # the repeated line is dropped
+    job = _wait(c, r.json()["job_id"])
+    assert job["status"] == "done", job
+    assert seen == ["Rust ownership", "https://example.com/a"]
+    result = job["result"]
+    assert result["batch"] is True and result["count"] == 2
+    assert result["created"] == 2 and result["success"] is True
+    assert result["failed"] == []
+
+
+def test_assimilation_batch_reports_the_requests_that_failed(home, monkeypatch):  # noqa: F811
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from myclaw.web import knowledge_import_api
+
+    async def fake_run(config, request, base, **kw):
+        from myclaw.knowledge.assimilation import AssimilationResult
+
+        ok = "good" in request
+        return AssimilationResult(base=base, request=request, created=1 if ok else 0,
+                                  success=ok)
+
+    monkeypatch.setattr("myclaw.knowledge.assimilation.run", fake_run)
+    app = FastAPI()
+    app.include_router(knowledge_import_api.router)
+    c = TestClient(app, headers={"X-ZenSynora-UI": "1"})
+    r = c.post("/api/knowledge/assimilation", json={"requests": ["good one", "bad one"]})
+    job = _wait(c, r.json()["job_id"])
+    assert job["result"]["success"] is False
+    assert job["result"]["failed"] == ["bad one"]
+
+
+def test_job_list_shows_recent_runs_for_the_base(home, monkeypatch):  # noqa: F811
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from myclaw.web import knowledge_import_api
+
+    async def fake_run(config, request, base, **kw):
+        from myclaw.knowledge.assimilation import AssimilationResult
+
+        return AssimilationResult(base=base, request=request, created=1, success=True)
+
+    monkeypatch.setattr("myclaw.knowledge.assimilation.run", fake_run)
+    app = FastAPI()
+    app.include_router(knowledge_import_api.router)
+    c = TestClient(app, headers={"X-ZenSynora-UI": "1"})
+    job_id = c.post("/api/knowledge/assimilation", json={"request": "Rust"}).json()["job_id"]
+    _wait(c, job_id)
+    listed = c.get("/api/knowledge/import?base=default&limit=5").json()["jobs"]
+    assert [j["id"] for j in listed][0] == job_id
+    assert listed[0]["kind"] == "assimilation" and listed[0]["status"] == "done"
+    assert listed[0]["result"]["created"] == 1
+    assert c.get("/api/knowledge/import?base=other").json()["jobs"] == []
 
 # ── 5. more formats (2026-11-29) ────────────────────────────────────────────
 def _write(tmp_path, name, data, encoding="utf-8"):

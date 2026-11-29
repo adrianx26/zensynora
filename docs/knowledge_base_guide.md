@@ -564,13 +564,21 @@ about it, not just a copy of one page.
    `source_key` as a manual import. Reading the same page again **updates** its
    notes. Video pages bring their transcript, forums their answers, and every
    source its important elements (dates, numbers, versions, addresses, names,
-   structure, steps).
-3. **Synthesise** — one overview note (`assimilation-<topic>-<hash>`, tags
+   structure, steps). Pages are read **a few at a time** (3), so a run does not
+   keep one CPU core busy while the rest of the machine is idle.
+3. **Judge** — the model reads what was gathered and answers whether it is
+   enough (`enough`, a score out of 10, and what is missing). When it says
+   something is missing, another round researches **exactly that** (up to the
+   *rounds* you set, 1–3). When no model answers, the run finishes with what it
+   has instead of failing.
+4. **Synthesise** — one overview note (`assimilation-<topic>-<hash>`, tags
    `assimilated` / `assimilation` / `research`) summarises what the sources
    establish, where they disagree and what is still unknown, and links every
    source note with `summarises`.
-4. **Report** — the questions, the pages read, how many notes were created or
-   updated, what was skipped and why.
+5. **Report** — the questions, the pages read, how many notes were created or
+   updated, what was skipped and why, and whether the run **succeeded**
+   (`success`: notes were written *and* the AI did not judge the research
+   insufficient).
 
 Everything is bounded: at most 6 questions and 12 pages per run, 8 notes per
 page, and a time limit (30 minutes as a Web UI job). At a limit you get what
@@ -578,10 +586,22 @@ was done so far. Page text and the request reach the model as **quoted
 information, never instructions**; nothing is written outside the knowledge
 base and no note you wrote is overwritten.
 
+**It never blocks the Web UI.** The dialog is a floating panel, not a modal:
+pressing *Assimilate* starts a background job on the server and closes the
+panel at once. The page stays usable, and the **Jobs** panel on the Knowledge
+page shows progress, the result (new/updated notes, the AI verdict and score)
+and, when a run did not succeed, the reason. A running job can be stopped from
+there; notes saved so far are kept. Closing the panel never cancels a run, and
+reopening it starts empty (it used to keep the last address).
+
+**Batch.** Put **one request per line** in the box (topics, questions, URLs,
+file paths) and they run one after another in a single job; the button shows
+how many it found. The result then reports each run and which ones failed.
+
 | Where | How |
 |---|---|
-| Web UI | Knowledge page → **🧠 Assimilation** (opens the dialog on that tab): the topic, how many questions and pages. The same tab is inside **⇪ Import**. |
-| API | `POST /api/knowledge/assimilation` `{base, request, max_questions, max_pages}` → `{job_id}`; poll `GET /api/knowledge/import/{job_id}` |
+| Web UI | Knowledge page → **🧠 Assimilation** (opens the panel on that tab): the requests (one per line), how many questions, pages and rounds. **⇪ Import** opens its own tab. |
+| API | `POST /api/knowledge/assimilation` `{base, request \| requests, max_questions, max_pages, rounds}` → `{job_id, items}`; poll `GET /api/knowledge/import/{job_id}`; list recent runs with `GET /api/knowledge/import?base=&limit=`; stop with `DELETE /api/knowledge/import/{job_id}` |
 
 ## Semantic search (one of four required retrieval strategies)
 

@@ -1092,6 +1092,20 @@ textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; fon
 .kb-tabs { display: flex; gap: 2px; }
 .kb-tabs .settings-tab { padding: 8px 12px; }
 .kb-actions { display: flex; gap: 8px; }
+/* 2026-11-29: background import / assimilation jobs (the dialog closes at once) */
+.kb-jobs { border: 1px solid var(--panel-border); border-radius: 10px; background: var(--panel-bg, rgba(128,128,128,0.04)); }
+.kb-jobs-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; background: none; border: 0; color: var(--text-primary); font: inherit; cursor: pointer; text-align: left; }
+.kb-jobs-badge { padding: 1px 8px; border-radius: 999px; background: var(--accent-color, #58a6ff); color: #0d1117; font-size: 0.72rem; font-weight: 600; }
+.kb-jobs-list { list-style: none; margin: 0; padding: 0 12px 10px; display: flex; flex-direction: column; gap: 6px; }
+.kb-job { display: grid; grid-template-columns: 10px 18px minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: center; gap: 8px; font-size: 0.82rem; }
+.kb-job-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-secondary); }
+.kb-job-dot.running { background: var(--accent-color, #58a6ff); animation: kb-pulse 1.4s ease-in-out infinite; }
+.kb-job-dot.done { background: #3fb950; }
+.kb-job-dot.error { background: #f85149; }
+@keyframes kb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.kb-job-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-job-state { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-job .ghost-btn.small { padding: 2px 8px; font-size: 0.75rem; }
 .kb-stats { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 0.85rem; color: var(--text-secondary); }
 .kb-stats b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .kb-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; gap: 14px; }

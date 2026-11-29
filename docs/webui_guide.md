@@ -544,6 +544,17 @@ note is shown (until 2026-11-06 only the first 2000):
   links, tags and embeddings and marks them valid or invalid with a proposed
   fix (1 / 10 / 100 at a time, rules or AI, or at idle time). The picker at the top switches between the shared base and the
   separate bases of Telegram/WhatsApp users.
+* **⇪ Import** and **🧠 Assimilation** (2026-11-29) open a floating panel in
+  the bottom-right corner — not a modal, so the page stays usable while it is
+  open. Each button opens its own tab: *Import* reads one web page, GitHub
+  repository, folder or uploaded file; *Assimilation* runs deep research on a
+  topic, question, URL or file (one per line for a batch). Pressing
+  *Assimilate* starts a background job and closes the panel at once; the
+  **Jobs** panel on the page then shows progress, the result (new/updated
+  notes, the AI verdict and score) and, when a run did not succeed, the
+  reason, with a **Stop** button for a running job. Closing the panel never
+  cancels a run, and reopening it starts empty. See the
+  [Knowledge base guide](knowledge_base_guide.md#assimilation-deep-research-that-adds-knowledge-2026-11-29).
 
 **MCP memory servers.** Any MCP server (a memo/notes server, a database, a
 file system …) can be added in `~/.myclaw/config.json`:

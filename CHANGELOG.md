@@ -19,6 +19,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   normal ingest, and one overview note that links every source. Bounded and
   cancellable; page text reaches the model as quoted information. It has its
   own **🧠 Assimilation** button on the Knowledge page.
+- Knowledge base: Assimilation now **judges its own result** — the model says
+  whether the research is enough (with a score and what is missing) and another
+  round researches exactly that, up to the *rounds* you set (1–3). The run
+  reports `success`, and a model problem no longer turns a good run into a
+  failure.
+- Knowledge base: Assimilation runs as a **background job that never blocks the
+  Web UI**. The panel is a floating window, not a modal; pressing *Assimilate*
+  closes it at once and a **Jobs** panel on the Knowledge page shows progress,
+  the result (new/updated notes, the AI verdict and score) and the reason when
+  a run did not succeed, with a **Stop** button. Closing the panel no longer
+  cancels a run, and reopening it starts empty instead of keeping the last
+  address.
+- Knowledge base: Assimilation takes a **batch** — one request per line (topics,
+  questions, URLs, file paths) runs as one job and reports each run and which
+  ones failed. `GET /api/knowledge/import?base=&limit=` lists recent runs.
+- Knowledge base: pages are read **a few at a time** during assimilation (3),
+  so a run no longer keeps one CPU core busy while the rest of the machine is
+  idle; the embedding model uses several threads too (leave one core for the
+  Web UI, capped at 4; `MYCLAW_EMBED_THREADS` overrides it, `1` restores the
+  old single-thread behaviour).
 - Knowledge base: more formats — PowerPoint, OpenDocument, RTF, EPUB/MOBI
   e-books, email (.eml/.mbox/.msg), subtitles, media files with a transcript
   beside them and old Office files (text only); video pages bring their
@@ -47,6 +67,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Knowledge base: the Import / Assimilation panel no longer wipes what you are
+  typing. Its reset effect depended on a callback the page recreates on every
+  render, so it re-ran on each keystroke and cleared the box (the *Assimilate*
+  button stayed disabled). It now resets once per open.
+- Knowledge base: **⇪ Import** opens its own tab again instead of the
+  Assimilation tab, and the panel title follows the tab.
 - Opening an agent from the sidebar no longer answers HTTP 500. A direct
   conversation whose address (`dm-<slug>`) was already used by another
   conversation or a group channel now gets its own address, and a retired or

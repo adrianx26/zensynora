@@ -147,40 +147,90 @@ class AssimilateIn(BaseModel):
 
 class DeepAssimilateIn(BaseModel):
     base: str = "default"
-    request: str
+    request: str = ""
+    # 2026-11-29: a batch — one request per line, or a list of files/URLs.
+    requests: list[str] = []
     max_questions: int = 6
     max_pages: int = 12
+    rounds: int = 2
+
+
+def _batch_items(body: "DeepAssimilateIn") -> list[str]:
+    """The requests of one run: the list, or the text box split by lines."""
+    items = [str(r).strip() for r in (body.requests or []) if str(r).strip()]
+    if not items and (body.request or "").strip():
+        items = [line.strip() for line in body.request.splitlines() if line.strip()]
+    seen: set = set()
+    out: list[str] = []
+    for item in items:
+        key = item.casefold()
+        if key not in seen:
+            seen.add(key)
+            out.append(item[:500])
+    return out[:50]
 
 
 @router.post("/api/knowledge/assimilation", dependencies=guard)
 async def deep_assimilation(body: DeepAssimilateIn) -> Dict[str, Any]:
-    """Deep research on a topic/question/URL that adds notes to the base.
+    """Deep research on topics/questions/URLs/files that adds notes to the base.
 
     Unlike ``/assimilate`` (one source → its notes), this plans sub-questions,
-    searches the web, reads the pages it finds through the normal ingest and
-    writes one overview note that links them. Runs as a background job.
+    searches the web, reads the pages it finds through the normal ingest, asks
+    the model whether the result is enough (researching again when it is not)
+    and writes one overview note that links them. Runs as a background job, so
+    the Web UI is never blocked; one job may carry a batch of requests.
     """
     from myclaw.config import load_config
     from myclaw.knowledge.assimilation import run as run_assimilation
     from myclaw.knowledge.ingest.safety import clean_source
 
     base = _base(body.base)
-    request = (body.request or "").strip()
-    if not request:
+    items = _batch_items(body)
+    if not items:
         raise HTTPException(status_code=400, detail="Give a topic, a question, a web address "
                                                     "or a file to assimilate.")
     questions = max(1, min(int(body.max_questions or 6), 6))
     pages = max(1, min(int(body.max_pages or 12), 12))
-    job_id = _new_job("assimilation", clean_source(request), base)
+    rounds = max(1, min(int(body.rounds or 2), 3))
+    label = items[0] if len(items) == 1 else f"{len(items)} requests"
+    job_id = _new_job("assimilation", clean_source(label), base)
     cfg = load_config()
 
     def work(budget):
-        return asyncio.run(run_assimilation(
-            cfg, request, base, max_questions=questions, max_pages=pages,
-            seconds=JOB_SECONDS, budget=budget))
+        results = []
+        for i, item in enumerate(items, 1):
+            if budget.cancel.is_set():
+                break
+            if budget._progress:
+                budget._progress(f"assimilation {i}/{len(items)}: {item[:80]}")
+            results.append(asyncio.run(run_assimilation(
+                cfg, item, base, max_questions=questions, max_pages=pages,
+                seconds=JOB_SECONDS, budget=budget, rounds=rounds)))
+        if len(results) == 1:
+            return results[0]
+        return _BatchResult(results)
 
-    _start(job_id, work, max_notes=pages * 8)
-    return {"job_id": job_id}
+    _start(job_id, work, max_notes=pages * 8 * len(items))
+    return {"job_id": job_id, "items": len(items)}
+
+
+class _BatchResult:
+    """Several assimilation runs reported as one job result (2026-11-29)."""
+
+    def __init__(self, results: list) -> None:
+        self.results = results
+
+    def to_dict(self) -> Dict[str, Any]:
+        runs = [r.to_dict() for r in self.results]
+        return {
+            "batch": True, "count": len(runs), "runs": runs,
+            "created": sum(r["created"] for r in runs),
+            "updated": sum(r["updated"] for r in runs),
+            "unchanged": sum(r["unchanged"] for r in runs),
+            "success": all(r["success"] for r in runs) if runs else False,
+            "failed": [r["request"] for r in runs if not r["success"]],
+            "duration": round(sum(r["duration"] for r in runs), 1),
+        }
 
 
 @router.post("/api/knowledge/assimilate", dependencies=guard)
@@ -296,6 +346,26 @@ async def import_upload(request: Request, base: str = "default", kind: str = "au
     _start(job_id, lambda bud: import_file(str(path), base=b, kind=k, budget=bud, trusted=True,
                                            display_name=name), cleanup=tmp)
     return {"job_id": job_id}
+
+
+@router.get("/api/knowledge/import", dependencies=guard)
+async def import_jobs(base: str | None = None, limit: int = 20) -> Dict[str, Any]:
+    """Recent import / assimilation jobs (2026-11-29).
+
+    The dialog closes as soon as a job starts, so the Knowledge page shows
+    this list to follow progress and see the result.
+    """
+    _reap()
+    b = _base(base) if base else None
+    jobs = [j for j in _jobs.values() if b is None or j["base"] == b]
+    jobs.sort(key=lambda j: j["started"], reverse=True)
+    out = []
+    for job in jobs[: max(1, min(int(limit or 20), 50))]:
+        item = {k: job[k] for k in ("id", "kind", "source", "base", "status", "progress", "error")}
+        item["elapsed"] = round((job["finished"] or time.time()) - job["started"], 1)
+        item["result"] = job["result"]
+        out.append(item)
+    return {"jobs": out}
 
 
 @router.get("/api/knowledge/import/{job_id}", dependencies=guard)
