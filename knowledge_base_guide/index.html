@@ -521,6 +521,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Importing: web pages, repositories, documents, chat exports">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#assimilation-deep-research-that-adds-knowledge-2026-11-29" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Assimilation: deep research that adds knowledge (2026-11-29)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1412,6 +1429,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Importing: web pages, repositories, documents, chat exports">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#assimilation-deep-research-that-adds-knowledge-2026-11-29" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Assimilation: deep research that adds knowledge (2026-11-29)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2011,8 +2045,13 @@ the buttons above, so previous versions go to <code>.trash/</code>. Pairs marked
 <em>different notes</em> are stored in <code>&lt;base&gt;/.not-duplicates.json</code> and never
 listed again. Note text is sent to the model as quoted information, never
 as instructions. One model call per item; the first model error stops the
-batch and says why.
-API: <code>POST /api/knowledge/ai-resolve/propose?base=</code> (<code>{limit ≤ 10, kinds}</code>),
+batch and says why.</p>
+<p><strong>Faster duplicate review</strong> (2026-11-29): the candidate search runs once for
+the whole batch and up to 4 pairs are reviewed <strong>at the same time</strong> (up to 8),
+so a base with many candidates no longer takes minutes. The result is the same
+checklist; the first model error still stops the batch and says why.
+<code>parallel: false</code> on the propose route uses the old one-at-a-time loop.
+API: <code>POST /api/knowledge/ai-resolve/propose?base=</code> (<code>{limit ≤ 10, kinds, parallel}</code>),
 <code>POST /api/knowledge/ai-resolve/apply?base=</code> (<code>{proposals}</code>).</p>
 <p><strong>✔ Evaluate</strong> (2026-11-03) checks notes and marks each one <strong>valid</strong> or
 <strong>invalid</strong>. An invalid note gets one line per problem: what is wrong, why,
@@ -2133,15 +2172,35 @@ between files, imports between code files).</p>
 <td>main text split at headings, the page's links; a PDF/Word/Excel URL is read as that document</td>
 </tr>
 <tr>
+<td>Video page (YouTube, TikTok, Instagram, Vimeo, Dailymotion, Twitch, X)</td>
+<td>the page's title, description and chapters, plus the <strong>published transcript</strong> when there is one (<code>youtube-transcript-api</code>); the note says what kind of source it is</td>
+</tr>
+<tr>
+<td>Forum / Q&amp;A (Reddit, Stack Overflow, Super User, Server Fault, Hacker News, Quora, GitHub discussions)</td>
+<td>the question and its answers as sections, with the source type recorded</td>
+</tr>
+<tr>
 <td>GitHub repository (<code>https://github.com/owner/repo</code>, also <code>/tree/branch/folder</code>)</td>
 <td>architecture overview: languages, folders, entry points, dependencies, a diagram of the packages and their imports; one note per file read: README, manifests, entry points and the most-imported source files first, docs at most a quarter of the notes, archives / plans / changelogs / tests last (the overview says what was left out). No git needed; set <code>GITHUB_TOKEN</code> for private repositories or a higher rate limit</td>
 </tr>
 <tr>
 <td>Folder or file on this computer</td>
-<td>the same analysis for code folders (<code>.gitignore</code> honoured); documents: PDF, Word (.docx), Excel (.xlsx: one table per sheet, column names as facts), text, Markdown, HTML, CSV, JSON; images: file details only (no OCR)</td>
+<td>the same analysis for code folders (<code>.gitignore</code> honoured); documents: PDF, Word (.docx), <strong>PowerPoint (.pptx)</strong>, Excel (.xlsx: one table per sheet, column names as facts), <strong>OpenDocument (.odt/.ods/.odp)</strong>, <strong>RTF</strong>, <strong>EPUB / MOBI / AZW3 e-books</strong>, <strong>email (.eml / .mbox / Outlook .msg)</strong>, <strong>subtitles (.srt/.vtt/.sbv/.ass)</strong>, <strong>media files (.mp4/.mkv/.mp3/… with a transcript beside them)</strong>, <strong>old Office (.doc/.xls/.ppt, text only)</strong>, text, Markdown, HTML, CSV, JSON; images: file details only (no OCR)</td>
 </tr>
 </tbody>
 </table>
+<p><strong>Every source gives its important elements</strong> (2026-11-29). Besides the text,
+each note gets the facts a reader would write down — dates, numbers with
+units, versions, e-mail addresses, links, the section structure, code
+languages, the steps of a procedure and the names mentioned. This is
+deterministic (no model call), so it works offline and costs nothing; the
+model still writes the summary and the links.</p>
+<p><strong>Optional readers.</strong> PowerPoint, OpenDocument, RTF, e-books, Outlook <code>.msg</code>
+and old Office files need one small library each; without it the import says
+exactly what to install (<code>python -m pip install python-pptx</code>, <code>odfpy</code>,
+<code>striprtf</code>, <code>ebooklib</code>, <code>mobi</code>, <code>extract-msg</code>, <code>olefile</code>) and nothing else
+breaks. YouTube transcripts need <code>youtube-transcript-api</code>; without it the
+video page's title and description are still kept.</p>
 <p><strong>Import</strong> reads exports: ChatGPT (<code>.zip</code> or <code>conversations.json</code>), Claude.ai
 (<code>.zip</code>, <code>conversations.json</code>, <code>projects.json</code>), an MCP memory file
 (<code>memory.json</code> / <code>.jsonl</code>: entities → notes with facts, relations → links) and
@@ -2161,6 +2220,14 @@ taken gets <code>permalink: &lt;folder&gt;-…</code>.</p>
   A note you <strong>edited by hand</strong> since it was imported is kept as it is ("kept
   your edits"). A note <strong>you wrote</strong> that happens to have the same name is
   never replaced — the import is saved as <code>…-imported</code> and says so.</li>
+<li><strong>One identity per source</strong> (2026-11-29): the same page, book or repository
+  reached through another address is recognised as the same source, so its
+  notes are <strong>updated</strong> instead of copied. <code>http</code>/<code>https</code>, <code>www.</code>, a trailing
+  slash, <code>#section</code>, tracking parameters (<code>utm_*</code>, <code>fbclid</code>, <code>ref</code>…), a
+  non-default port and a GitHub <code>/tree/&lt;branch&gt;</code> URL all fold to one identity.
+  The identity is stored in the note (<code>source_key</code>, <code>source_canonical</code>), so a
+  later run recognises it even when the address changed again. A query that is
+  part of the address (<code>?q=rust</code>) is kept — those are different pages.</li>
 <li><strong>Limits:</strong> 40 notes per assimilate by default (<code>max_notes</code>, at most 500;
   one note per file of a repository), 12 000 characters per note (longer parts
   are split), a byte and time limit per run; an import takes up to 10 000
@@ -2213,6 +2280,51 @@ taken gets <code>permalink: &lt;folder&gt;-…</code>.</p>
 <tr>
 <td>Command line</td>
 <td><code>zensynora knowledge assimilate SOURCE [--max-notes 40] [-b BASE]</code>, <code>zensynora knowledge import FILE [--kind auto\|chatgpt\|claude\|mcp_memory\|markdown\|document] [-b BASE]</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="assimilation-deep-research-that-adds-knowledge-2026-11-29">Assimilation: deep research that adds knowledge (2026-11-29)<a class="headerlink" href="#assimilation-deep-research-that-adds-knowledge-2026-11-29" title="Permanent link">&para;</a></h3>
+<p><em>Assimilate</em> reads <strong>one</strong> source. <strong>Assimilation</strong> is the wider process: give
+it a topic, a question, a web address or a file and it adds real knowledge
+about it, not just a copy of one page.</p>
+<ol>
+<li><strong>Plan</strong> — the model turns the request into at most 6 focused sub-questions
+   and a one-line scope. When no model answers, the request itself is used.
+   A <strong>URL or file</strong> you name is read first (it is the source you asked about),
+   then researched.</li>
+<li><strong>Research</strong> — each sub-question is searched on the web; the pages found are
+   read through the normal ingest, so they get the same names, links and
+   <code>source_key</code> as a manual import. Reading the same page again <strong>updates</strong> its
+   notes. Video pages bring their transcript, forums their answers, and every
+   source its important elements (dates, numbers, versions, addresses, names,
+   structure, steps).</li>
+<li><strong>Synthesise</strong> — one overview note (<code>assimilation-&lt;topic&gt;-&lt;hash&gt;</code>, tags
+   <code>assimilated</code> / <code>assimilation</code> / <code>research</code>) summarises what the sources
+   establish, where they disagree and what is still unknown, and links every
+   source note with <code>summarises</code>.</li>
+<li><strong>Report</strong> — the questions, the pages read, how many notes were created or
+   updated, what was skipped and why.</li>
+</ol>
+<p>Everything is bounded: at most 6 questions and 12 pages per run, 8 notes per
+page, and a time limit (30 minutes as a Web UI job). At a limit you get what
+was done so far. Page text and the request reach the model as <strong>quoted
+information, never instructions</strong>; nothing is written outside the knowledge
+base and no note you wrote is overwritten.</p>
+<table>
+<thead>
+<tr>
+<th>Where</th>
+<th>How</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Web UI</td>
+<td>Knowledge page → <em>Import</em> → <strong>Assimilation (deep research)</strong>: the topic, how many questions and pages</td>
+</tr>
+<tr>
+<td>API</td>
+<td><code>POST /api/knowledge/assimilation</code> <code>{base, request, max_questions, max_pages}</code> → <code>{job_id}</code>; poll <code>GET /api/knowledge/import/{job_id}</code></td>
 </tr>
 </tbody>
 </table>
@@ -2444,7 +2556,11 @@ both notes in one turn (last 90 days).</p>
 <li><strong>🤖 Precise types</strong> proposes exact types (<code>depends_on</code>, <code>runs_on</code> …) for
   vague ones (<code>relates_to</code>, <code>see_also</code> …).</li>
 <li><strong>🤖 Suggest links</strong> proposes explicit links between notes about the same
-  thing that are not linked yet (better graph edges).</li>
+  thing that are not linked yet (better graph edges). Since 2026-11-29 several
+  notes are analysed <strong>at the same time</strong> (4 by default, up to 8), so a base
+  with many plain notes no longer takes minutes; the candidate search stays in
+  threads and the model calls run concurrently. <code>parallel: false</code> on
+  <code>POST /api/knowledge/relations/ai</code> uses the old one-at-a-time loop.</li>
 </ul>
 <p>AI proposals are a checklist; only what you tick is written. Every link
 change edits <strong>only that link line</strong> in the note's file — the rest of the
