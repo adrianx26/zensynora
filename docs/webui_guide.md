@@ -490,29 +490,37 @@ note is shown (until 2026-11-06 only the first 2000):
   **Show as table** lists the numbers; **⬇ Download as image** saves the
   whole panel as a PNG.
 * **Graph** — every note is a dot, every link (`- uses [[Other note]]`) a
-  line. *Style* (2026-11-04): **neurons** (the default) draws every group of
-  linked notes as its own radial burst. Its best-connected note sits in the
-  centre (named, bigger dot), the notes it links to fan out around it, theirs
-  further out, along thin curved branches with glowing dots. The groups sit
-  apart, biggest in the middle, and the notes without links form one grey
-  cluster. The picture is the same every time and nothing moves: drag to
-  pan, click a note to open it, hover to light up its links (links across
-  branches or groups are faint until then). **classic** is the force layout
-  where all notes push and pull each other (you can drag and pin notes).
-  Bigger dots have more links and facts. *Colour*: **by group** (notes
-  connected by links share a colour; grey = no links), by tag, or by number
-  of links. Links are coloured by type (the legend under the graph lists the
-  types — click one to show only those links), curved when two notes link
-  both ways, and keep their width when you zoom; **Links: bold** draws them
-  thicker. *Names* (auto / all that fit / only selected) — names never
-  overlap. Unlinked notes sit on an outer ring; when more than 40 % of the
-  notes have no links they start hidden (*N unlinked notes hidden — show
-  them*). **⛶ Full screen** shows the graph over the whole window (Esc
-  closes it). Drag the background to pan, use the wheel to zoom, drag a note
-  to pin it (double-click releases it), hover for a preview, click to open
-  it. *Around selected* shows only the notes 1–3 links away; *link names*,
-  *hide missing*, *hide unlinked*, *Fit*, *Freeze* and *Re-layout* change
-  the view. A dashed dot is a note that is linked to but does not exist yet
+  line. *Style* (2026-11-04, more in 2026-11-29): **neurons** (the default)
+  draws every group of linked notes as its own radial burst. Its
+  best-connected note sits in the centre (named, bigger dot), the notes it
+  links to fan out around it, theirs further out, along thin curved branches
+  with glowing dots. The groups sit apart, biggest in the middle, and the
+  notes without links form one grey ring. The picture is the same every time
+  and nothing moves: drag to pan, click a note to open it, hover to light up
+  its links (links across branches or groups are faint until then).
+  **clusters** packs each group as a tight blob in a tidy grid — easiest to
+  scan when there are many small groups. **radial** puts every group on one
+  big circle around an empty centre, so no group hides behind another.
+  **classic** is the force layout where all notes push and pull each other
+  (you can drag and pin notes). Bigger dots have more links and facts.
+  *Spacing* (2026-11-29) sets how much room each note gets — **compact**,
+  **normal**, **airy** or **wide** — and applies to every style: it changes
+  the link length, the repulsion and the gap between notes, so a crowded
+  graph can be spread out and a large one packed. *Colour*: **by group**
+  (notes connected by links share a colour; grey = no links), by tag, or by
+  number of links. Links are coloured by type (the legend under the graph
+  lists the types — click one to show only those links), curved when two
+  notes link both ways, and keep their width when you zoom; **Links: bold**
+  draws them thicker. *Names* (auto / all that fit / only selected) — names
+  never overlap. Unlinked notes sit on an outer ring, spaced so their names
+  stay readable; when more than 40 % of the notes have no links they start
+  hidden (*N unlinked notes hidden — show them*). **⛶ Full screen** shows the
+  graph over the whole window (Esc closes it). Drag the background to pan,
+  use the wheel to zoom, drag a note to pin it (double-click releases it),
+  hover for a preview, click to open it. *Around selected* shows only the
+  notes 1–3 links away; *link names*, *hide missing*, *hide unlinked*,
+  *Fit*, *Freeze* and *Re-layout* change the view. A dashed dot is a note
+  that is linked to but does not exist yet
   — click it and *Create this note*.
 * **Notes** — all notes with tags, number of facts and links, and last
   change; click a column to sort.

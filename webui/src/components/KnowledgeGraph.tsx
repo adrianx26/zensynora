@@ -26,7 +26,9 @@ export interface GEdge { source: string; target: string; type: string; strength?
 interface SimNode { id: string; x: number; y: number; vx: number; vy: number; pinned: boolean; r: number; linked: boolean }
 
 export type LabelMode = 'auto' | 'all' | 'none';
-export type GraphStyle = 'neurons' | 'classic';
+export type GraphStyle = 'neurons' | 'classic' | 'clusters' | 'radial';
+/** How much room the layout gives each note (2026-11-29). */
+export type GraphSpacing = 'compact' | 'normal' | 'airy' | 'wide';
 
 export interface GraphHandle { fit: () => void; reheat: () => void; focus: (id: string) => void }
 
@@ -42,9 +44,20 @@ interface Props {
   linkWeight?: number;                      // 1 normal, 2 bold
   labelMode?: LabelMode;
   graphStyle?: GraphStyle;
+  spacing?: GraphSpacing;
 }
 
-const LINK_LEN = 110;
+/** Room per note: link length, repulsion and collision padding (2026-11-29). */
+const SPACING: Record<GraphSpacing, { link: number; rep: number; pad: number; ring: number; margin: number }> = {
+  compact: { link: 78, rep: 2600, pad: 4, ring: 0.78, margin: 0.7 },
+  normal: { link: 110, rep: 3800, pad: 6, ring: 1, margin: 1 },
+  airy: { link: 165, rep: 7200, pad: 14, ring: 1.3, margin: 1.45 },
+  wide: { link: 240, rep: 13000, pad: 26, ring: 1.65, margin: 2 },
+};
+
+function spacingOf(s: GraphSpacing | undefined) {
+  return SPACING[s || 'normal'] || SPACING.normal;
+}
 
 /** Drawn radius: grows with the zoom only up to a point, so notes do not cover each other. */
 function radius(p: { r: number }, k: number): number {
@@ -62,7 +75,7 @@ function cssVar(name: string, fallback: string): string {
 }
 
 const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGraph(
-  { nodes, edges, selected, onSelect, colorOf, showEdgeLabels, paused, edgeColorOf, linkWeight = 1, labelMode = 'auto', graphStyle = 'neurons' }, ref,
+  { nodes, edges, selected, onSelect, colorOf, showEdgeLabels, paused, edgeColorOf, linkWeight = 1, labelMode = 'auto', graphStyle = 'neurons', spacing = 'normal' }, ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -74,8 +87,8 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
   const hover = useRef<string | null>(null);
   const size = useRef({ w: 600, h: 400 });
   const theme = useRef({ text: '#c9d1d9', muted: '#8b949e', edge: 'rgba(139,148,158,0.35)', accent: '#58a6ff', bg: '#0d1117' });
-  const props = useRef({ nodes, edges, selected, colorOf, showEdgeLabels, paused, edgeColorOf, linkWeight, labelMode, graphStyle });
-  props.current = { nodes, edges, selected, colorOf, showEdgeLabels, paused, edgeColorOf, linkWeight, labelMode, graphStyle };
+  const props = useRef({ nodes, edges, selected, colorOf, showEdgeLabels, paused, edgeColorOf, linkWeight, labelMode, graphStyle, spacing });
+  props.current = { nodes, edges, selected, colorOf, showEdgeLabels, paused, edgeColorOf, linkWeight, labelMode, graphStyle, spacing };
   const neuron = useRef<{ pos: Map<string, NeuronPos>; groups: NeuronGroup[] } | null>(null);
   const didFit = useRef(false);
   const settledFit = useRef(false);  // fit again when the layout has settled, unless the user moved the view
@@ -95,8 +108,15 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
   // ── Sync simulation nodes with the data (keep positions of known notes) ──
   useEffect(() => {
     const m = sim.current;
-    if (graphStyle === 'neurons') {
-      const L = neuronLayout(nodes.map(n => n.id), edges);
+    const sp = spacingOf(spacing);
+    if (graphStyle === 'neurons' || graphStyle === 'clusters' || graphStyle === 'radial') {
+      // 2026-11-29: three deterministic layouts share the same tree/ring code;
+      // "clusters" packs each group as a tight blob, "radial" spreads the
+      // groups on one big circle so nothing sits in the middle.
+      const L = neuronLayout(nodes.map(n => n.id), edges, {
+        step: 72 * sp.ring, gap: 16 * sp.ring, margin: 50 * sp.margin,
+        mode: graphStyle === 'clusters' ? 'clusters' : graphStyle === 'radial' ? 'radial' : 'burst',
+      });
       neuron.current = L;
       const size = new Map(L.groups.map((g, i) => [i, g.size]));
       m.clear();
@@ -141,7 +161,7 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
     if (i > 0 && placed.length === 0) { didFit.current = false; settledFit.current = false; userMoved.current = false; }
     start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nodes, edges, graphStyle]);
+  }, [nodes, edges, graphStyle, spacing]);
 
   const neighbours = useCallback((id: string | null) => {
     const s = new Set<string>();
@@ -160,7 +180,8 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
     const list = [...m.values()];
     const a = alpha.current;
     const n = list.length;
-    const rep = 3800 * a;
+    const sp = spacingOf(props.current.spacing);
+    const rep = sp.rep * a;
     for (let i = 0; i < n; i++) {
       const p = list[i];
       for (let j = i + 1; j < n; j++) {
@@ -173,7 +194,7 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
         const f = (p.linked && q.linked ? rep : rep * 0.35) / d2;
         const d = Math.sqrt(d2);
         let fx = (dx / d) * f, fy = (dy / d) * f;
-        const minD = p.r + q.r + 6;
+        const minD = p.r + q.r + sp.pad;
         if (d < minD) { // collision: never draw notes on top of each other
           const push = (minD - d) * 0.5;
           fx += (dx / d) * push; fy += (dy / d) * push;
@@ -186,12 +207,12 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
       if (!s || !t) continue;
       const dx = t.x - s.x, dy = t.y - s.y;
       const d = Math.sqrt(dx * dx + dy * dy) || 1;
-      const f = ((d - LINK_LEN) / d) * 0.08 * a;
+      const f = ((d - sp.link) / d) * 0.08 * a;
       s.vx += dx * f; s.vy += dy * f; t.vx -= dx * f; t.vy -= dy * f;
     }
     // unlinked notes go to a ring around the linked ones
     const linkedCount = list.filter(p => p.linked).length;
-    const ring = 140 + 34 * Math.sqrt(Math.max(1, linkedCount));
+    const ring = (140 + 34 * Math.sqrt(Math.max(1, linkedCount))) * sp.ring;
     for (const p of list) {
       if (p.linked || linkedCount === 0) {
         p.vx -= p.x * 0.005 * a;

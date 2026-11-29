@@ -19,9 +19,12 @@ export interface NeuronPos {
 }
 export interface NeuronGroup { cx: number; cy: number; r: number; hub: string | null; size: number }
 
-const STEP = 72;      // distance between rings
-const GAP = 16;       // smallest distance between two notes on one ring
-const MARGIN = 50;    // space between groups
+export interface NeuronOptions {
+  step?: number;      // distance between rings
+  gap?: number;       // smallest distance between two notes on one ring
+  margin?: number;    // space between groups
+  mode?: 'burst' | 'clusters' | 'radial';
+}
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -29,8 +32,13 @@ function hash(s: string): number {
   return ((h >>> 0) % 1000) / 1000;   // 0..1
 }
 
-export function neuronLayout(ids: string[], edges: { source: string; target: string }[]):
+export function neuronLayout(ids: string[], edges: { source: string; target: string }[],
+                             options: NeuronOptions = {}):
     { pos: Map<string, NeuronPos>; groups: NeuronGroup[] } {
+  const STEP = options.step ?? 72;
+  const GAP = options.gap ?? 16;
+  const MARGIN = options.margin ?? 50;
+  const mode = options.mode ?? 'burst';
   const adj = new Map<string, Set<string>>(ids.map(id => [id, new Set<string>()]));
   for (const e of edges) {
     if (e.source === e.target || !adj.has(e.source) || !adj.has(e.target)) continue;
@@ -121,24 +129,70 @@ export function neuronLayout(ids: string[], edges: { source: string; target: str
   });
 
   if (singles.length) {
-    const c = GAP * 0.62;
+    // 2026-11-29: the unlinked notes used to be packed on a tight spiral and
+    // overlapped each other. They now get a ring of their own, spaced by the
+    // same GAP as the notes on a ring, so every name stays readable.
+    const n = singles.length;
+    const ringR = Math.max(STEP * 0.9, (n * GAP * 1.6) / (2 * Math.PI));
     singles.sort();
     singles.forEach((v, i) => {
-      const r = c * Math.sqrt(i + 0.5) * 1.6, a = i * 2.39996;
-      pos.set(v, { x: Math.cos(a) * r, y: Math.sin(a) * r, angle: a, bend: 0, parent: null, depth: 0, group: -1, hub: false });
+      const a = (i / Math.max(1, n)) * 2 * Math.PI - Math.PI / 2;
+      const r = ringR + (hash(v) - 0.5) * GAP * 0.5;
+      pos.set(v, { x: Math.cos(a) * r, y: Math.sin(a) * r, angle: a, bend: 0, parent: null,
+                   depth: 0, group: -1, hub: false });
     });
-    local.push({ r: c * Math.sqrt(singles.length) * 1.6 + STEP * 0.3, hub: null, size: singles.length, members: singles });
+    local.push({ r: ringR + STEP * 0.5, hub: null, size: n, members: singles });
   }
 
   // place the groups: biggest in the middle, the others around it without overlapping
   const groups: NeuronGroup[] = [];
+  if (mode === 'radial' && local.length > 1) {
+    // 2026-11-29 "radial": every group on one big circle around an empty
+    // centre, so no group hides behind another and the whole picture reads
+    // as one ring. The biggest group goes at the top.
+    const total = local.reduce((s, L) => s + L.r * 2 + MARGIN, 0);
+    const radius = Math.max(total / (2 * Math.PI), local[0].r + MARGIN);
+    let angle = -Math.PI / 2;
+    for (const L of local) {
+      const span = ((L.r * 2 + MARGIN) / total) * 2 * Math.PI;
+      const a = angle + span / 2;
+      const cx = Math.cos(a) * radius, cy = Math.sin(a) * radius;
+      groups.push({ cx, cy, r: L.r, hub: L.hub, size: L.size });
+      for (const v of L.members) { const p = pos.get(v)!; p.x += cx; p.y += cy; }
+      angle += span;
+    }
+    return { pos, groups };
+  }
   for (const L of local) {
     let cx = 0, cy = 0;
     if (groups.length) {
-      for (let t = 1; ; t++) {
-        const dist = 12 * t, ang = t * 0.5;
-        cx = Math.cos(ang) * dist; cy = Math.sin(ang) * dist;
-        if (groups.every(G => Math.hypot(G.cx - cx, G.cy - cy) >= G.r + L.r + MARGIN)) break;
+      if (mode === 'clusters') {
+        // 2026-11-29 "clusters": a tidy grid of tight blobs, biggest first —
+        // easy to scan when there are many small groups.
+        const cols = Math.ceil(Math.sqrt(local.length));
+        const i = groups.length;
+        const row = Math.floor(i / cols), col = i % cols;
+        const cellW = Math.max(...local.map(G => G.r * 2 + MARGIN));
+        const cellH = cellW;
+        cx = (col - (cols - 1) / 2) * cellW;
+        cy = (row - (Math.ceil(local.length / cols) - 1) / 2) * cellH;
+        // nudge until it does not overlap (a big neighbour may still reach in)
+        for (let t = 0; t < 200; t++) {
+          if (groups.every(G => Math.hypot(G.cx - cx, G.cy - cy) >= G.r + L.r + MARGIN)) break;
+          cx += cellW * 0.12;
+          cy += cellH * 0.05;
+        }
+      } else {
+        // 2026-11-29: place each group in the first free spot of a spiral that
+        // grows by the group's own size, so the picture stays compact instead
+        // of leaving a big empty ring between groups.
+        const step = Math.max(24, (L.r + MARGIN) * 0.55);
+        let placed = false;
+        for (let t = 1; t < 4000 && !placed; t++) {
+          const dist = step * Math.sqrt(t), ang = t * 2.39996;   // golden-angle spiral
+          cx = Math.cos(ang) * dist; cy = Math.sin(ang) * dist;
+          if (groups.every(G => Math.hypot(G.cx - cx, G.cy - cy) >= G.r + L.r + MARGIN)) placed = true;
+        }
       }
     }
     groups.push({ cx, cy, r: L.r, hub: L.hub, size: L.size });

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Knowledge graph: two more styles — **clusters** (a tidy grid of tight
+  groups) and **radial** (every group on one big circle) — and a **Spacing**
+  control (compact / normal / airy / wide) that sets the link length,
+  repulsion and gap for every style. Unlinked notes now sit on a spaced ring
+  instead of overlapping, and groups pack without large empty gaps.
 - Knowledge base: **Assimilation** (deep research) — a topic, question, URL or
   file becomes planned sub-questions, web research, notes read through the
   normal ingest, and one overview note that links every source. Bounded and
