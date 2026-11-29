@@ -1750,9 +1750,12 @@ what is there when a file is missing.</p>
   be loaded — test before you rely on it.</li>
 <li><strong>Your providers</strong> — <em>Add provider</em> for any OpenAI-compatible server
   (local: vLLM, LocalAI, Jan, KoboldCpp, text-generation-webui; online:
-  DeepSeek, Mistral, Cerebras, Together, GitHub Models, Hugging Face, NVIDIA
-  NIM, Gemini, xAI, Fireworks — several have free tiers) or another Ollama
-  server. Presets fill the URL; add the key, <em>Test connection</em>, save. The new
+  DeepSeek, BytePlus ModelArk (DeepSeek), Mistral, Cerebras, Together, GitHub
+  Models, Hugging Face, NVIDIA NIM, Gemini, xAI, Fireworks — several have free
+  tiers) or another Ollama server. Presets fill the URL; add the key, <em>Test
+  connection</em>, save. The <strong>BytePlus ModelArk (DeepSeek)</strong> preset also fills the
+  DeepSeek model names; edit the list when BytePlus publishes other versions
+  or when your account uses another region's URL. The new
   provider then appears everywhere a provider can be chosen. Keys are stored
   in <code>~/.myclaw/config.json</code> and never sent back to the browser.</li>
 </ul>
@@ -1880,7 +1883,10 @@ in turn (v0.7.4); the message under the button names the model that wrote it.</p
 <p><img alt="Jobs page" src="../images/webui-jobs.png" /></p>
 <p>A job is an instruction an agent carries out on a schedule or when you click
 <strong>Run</strong>. Scheduled jobs run while <code>zensynora webui</code> is running. The page has a
-compact tile view (the default) and the original table view. Tiles use small
+compact tile view (the default), table view, and list view. In list view,
+<strong>Past jobs</strong> have run before, <strong>Finished jobs</strong> last succeeded without an
+unresolved recovery, <strong>Scheduled jobs</strong> are enabled non-manual jobs with a
+next run, and <strong>New jobs</strong> have never run. Categories can overlap. Tiles use small
 icon actions for <strong>▶ Run</strong>, <strong>Pause/Resume</strong>, <strong>Edit</strong>, <strong>🗑 Delete</strong> and
 <strong>✦ AI Ask</strong>; deletion is refused while a run is active.</p>
 <p>Jobs that 2 or more agents work on show a row of small agent avatars before
@@ -1972,6 +1978,18 @@ ordered subtasks require <strong>Approve this workflow</strong>, unless the job 
 permits automatic workflows. Tool recommendations never grant permissions.
 Editing a waiting plan invalidates it; analyze again rather than approving
 an outdated suggestion.</p>
+<p><strong>AI Finish</strong> asks the active Mindy and Medic agents to propose a workflow for
+a job with success criteria. Review and approve it before it starts. The
+approved tool and skill suggestions are passed to the executing agents as
+context; they do not grant permissions or guarantee use.
+Execution uses the job's retry, recovery-attempt and timeout settings. When
+execution succeeds, both agents review the result and their recommendations
+appear in the job details. A failed review or unavailable supervisor stops
+for user attention rather than repeating potentially irreversible actions.
+This is bounded assistance, not a guarantee of completion. Knowledge notes
+and profile proposals use the job's existing opt-in settings; arbitrary job
+outputs and transient status snapshots are not automatically saved as facts.
+New tools, skills and agents are recommendations only.</p>
 <p>Jobs, subtasks and runs have stable <strong>audit UUIDs</strong>. Existing job IDs and
 integer run IDs remain valid. Expand a run to see its UUID, executing agent
 and linked parent run; <strong>Audit / subtasks</strong> shows privacy-filtered changes.
