@@ -9,7 +9,7 @@ your conversations, builds a personal knowledge base, uses 121 tools, and can
 split work across teams of agents — with a local model like llama.cpp or
 Ollama, or any major cloud provider.
 
-[![Version](https://img.shields.io/badge/version-0.8.5-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.8.6-blue.svg)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.11%E2%80%933.14-blue.svg)](#requirements)
 [![Tests](https://img.shields.io/badge/tests-1937-brightgreen.svg)](#development)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
@@ -143,6 +143,12 @@ search it before answering and save what is worth keeping.
 - **⇪ Import:** a web page, a GitHub repository, a folder or a PDF/Word/Excel
   file becomes linked notes with a Mermaid diagram (the `assimilate` tool does
   the same for agents); ChatGPT, Claude.ai, MCP memory and Obsidian exports.
+- **🧠 Assimilation (deep research):** give it a topic, question, URL or file
+  (one per line for a batch) and it plans sub-questions, researches the web,
+  asks the model whether the result is enough — researching again when it is
+  not — and writes one overview note that links every source. It runs as a
+  background job, so the Web UI is never blocked; a **Jobs** panel shows
+  progress, the result and the reason a run did not succeed.
 - **Optional:** *distillation* (facts with confidence, groups, a summary of
   you that agents see — each traceable to its notes) and *live re-index* of
   notes you edit by hand. Both are off by default.

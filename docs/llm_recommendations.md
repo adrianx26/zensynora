@@ -6,7 +6,7 @@
 
 ---
 
-> **Current release: v0.8.5.** Model recommendations below are retained
+> **Current release: v0.8.6.** Model recommendations below are retained
 > historical advice from April 2026, not a new model evaluation. The setup
 > notes in this box describe the supported provider configuration.
 >

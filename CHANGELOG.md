@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.8.6] - 2026-11-29
 
 ### Added
 
@@ -91,6 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   writing (about 6× faster on a 100 MB data folder), the program-folder backup
   walks the folder once instead of up to three times, and requirements plus the
   package install in one pip run.
+- Release metadata, current Markdown references and generated architecture
+  diagrams are synchronized for 0.8.6.
 
 ## [0.8.5] - 2026-11-27
 
@@ -3093,6 +3095,7 @@ A comprehensive code optimization initiative implementing 21 performance, reliab
 
 ---
 
-[Unreleased]: https://github.com/adrianx26/zensynora/compare/v0.8.5...HEAD
+[Unreleased]: https://github.com/adrianx26/zensynora/compare/v0.8.6...HEAD
+[0.8.6]: https://github.com/adrianx26/zensynora/compare/v0.8.5...v0.8.6
 [0.1.0]: https://github.com/adrianx26/zensynora/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/adrianx26/zensynora/releases/tag/v0.0.1

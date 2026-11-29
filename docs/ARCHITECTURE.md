@@ -1,6 +1,9 @@
 # ZenSynora Architecture
 
-> **Current release: v0.8.5** (2026-11-27: modular maintenance progress,
+> **Current release: v0.8.6** (2026-11-29: assimilation runs as a background
+> job that never blocks the Web UI, judges its own research and takes a batch;
+> pages are read a few at a time and the embedding model uses several threads.
+> 2026-11-27: modular maintenance progress,
 > optional update decisions, verified backup/restore recovery, approved
 > GitHub reinstall and reviewed Medic exports). Earlier changes: four-way
 > knowledge recall, safe merge review/recovery, local decision fallback, and
@@ -118,7 +121,7 @@ myclaw/
 │   ├── update_api.py        # Check/update/rollback/restart + optional-step decisions [0.8.5]
 │   ├── telegram_api.py      # Telegram status/test/restart for the Web UI [0.8.1]
 │   ├── knowledge_api.py     # Knowledge page: graph, notes, edit, trash, search, conflicts, duplicates [0.8.0]
-│   ├── knowledge_{import,semantic,distill,health}_api.py  # import jobs, semantic status/backfill/install, distillation, health [0.8.0]
+│   ├── knowledge_{import,semantic,distill,health}_api.py  # import + assimilation jobs (batch, AI verdict, job list), semantic status/backfill/install, distillation, health [0.8.0, 0.8.6]
 │   ├── rules_api.py         # Rules page: rules, proposals, approve / reject [0.8.1]
 │   ├── customize_api.py     # Customize page: profiles, who uses what, proposals, AI review / adapt [0.8.1]
 │   ├── toolbox_api.py       # Your tools; export / import tools and skills as a file [0.8.1]
@@ -151,6 +154,8 @@ webui/src/
     ├── SkillsView.tsx       # Skills page [0.7.5]
     ├── KnowledgeView.tsx    # Knowledge page: graph, notes, tags, note panel [0.8.1]
     ├── KnowledgeGraph.tsx   # Canvas force-directed graph (no extra libraries) [0.8.1]
+    ├── KnowledgeImport.tsx  # Import / Assimilation floating panel (batch, rounds) [0.8.6]
+    ├── KnowledgeJobs.tsx    # Background import / assimilation jobs: progress, result, stop [0.8.6]
     ├── ModelPicker.tsx      # Model list per provider + key, ⚡ latency test [0.8.1]
     ├── ContextLength.tsx    # Per-agent context slider with min / recommended / max marks [0.8.1]
     ├── SettingsView.tsx     # Settings page [0.5.0]
@@ -369,7 +374,7 @@ Install all extras: `python -m pip install 'zensynora[all]'`.
 
 ## 6. Test inventory
 
-**Current inventory: 1,937 tests collected** on 2026-11-27 for v0.8.5 with
+**Current inventory: 2,042 tests collected** on 2026-11-29 for v0.8.6 with
 `pytest --collect-only -q -o addopts=""`. Collection does not mean all tests
 passed. The maintenance validation ran 123 targeted tests successfully;
 four known baseline/platform cases were excluded.

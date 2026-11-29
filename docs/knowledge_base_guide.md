@@ -1,5 +1,9 @@
 # Knowledge base guide
 
+> **Applies to v0.8.6 · Updated 2026-11-29.** Assimilation runs as a background
+> job that never blocks the Web UI, judges its own research and takes a batch;
+> pages are read a few at a time and the embedding model uses several threads.
+
 ZenSynora's knowledge base is a folder of Markdown notes that agents read and
 write, plus a search index built from those files. The design comes from
 [memopad](https://github.com/adrianx26/memopad): **the files are the source
@@ -546,7 +550,7 @@ taken gets `permalink: <folder>-…`.
 | Where | How |
 |---|---|
 | Agent | `assimilate(source, max_notes)` — e.g. "analyze https://github.com/owner/repo and make a diagram" (returns the overview note and the diagram); `import_knowledge(path, kind)` |
-| Web UI | Knowledge page → *Import*: a link or folder, or upload a file (up to 200 MB) |
+| Web UI | Knowledge page → **⇪ Import**: a link or folder, or upload a file (up to 200 MB). It opens its own tab in the floating panel (2026-11-29) |
 | Command line | `zensynora knowledge assimilate SOURCE [--max-notes 40] [-b BASE]`, `zensynora knowledge import FILE [--kind auto\|chatgpt\|claude\|mcp_memory\|markdown\|document] [-b BASE]` |
 
 ### Assimilation: deep research that adds knowledge (2026-11-29)
@@ -636,8 +640,11 @@ by a command-line command, or while the model could not be loaded — are
 shown as *N notes waiting* on the card and are picked up by the Web UI (at
 its start, every 10 minutes, when the model changes, and when the model loads
 again after an error; failed loads are
-retried after 1, 2, 4 … up to 30 minutes). The model runs one job at a time
-on one CPU thread; a search goes before the next background batch.
+retried after 1, 2, 4 … up to 30 minutes). The model runs one job at a time,
+but uses **several CPU threads** (2026-11-29): it leaves one core for the Web
+UI and is capped at 4, so a large backfill no longer pins a single core at
+100 %. `MYCLAW_EMBED_THREADS` overrides the count (`1` restores the old
+single-thread behaviour). A search goes before the next background batch.
 
 | Where | Retrieval behavior |
 |---|---|

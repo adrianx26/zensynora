@@ -1,6 +1,6 @@
 # ZenSynora Architecture — Visual Guide
 
-> **Version:** 0.8.5 · **Last updated:** 2026-11-27
+> **Version:** 0.8.6 · **Last updated:** 2026-11-29
 > Modular maintenance progress, safe optional update decisions (§9),
 > approved Doctor GitHub reinstall (§10), job insights and reviewed reports
 > (§13), and verified backup/restore recovery (§20).

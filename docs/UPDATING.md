@@ -7,7 +7,7 @@ changes, **your data is backed up by default**, along with the whole installed
 program folder is backed up too. Failures trigger rollback; the detailed
 log distinguishes successful recovery from a rollback that needs attention.
 
-> **Applies to v0.8.5 · Updated 2026-11-27.** Structured progress and optional
+> **Applies to v0.8.6 · Updated 2026-11-29.** Structured progress and optional
 > decisions use updater protocol 5; the explicit CLI no-backup override requires
 > protocol 6. Normal updates and Doctor keep data backup and recovery enabled.
 

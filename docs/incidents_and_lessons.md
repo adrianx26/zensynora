@@ -7,7 +7,7 @@ rule that keeps it from coming back. The rules are collected at the end and,
 in short form, in `AGENTS.md`.
 
 PR numbers refer to <https://github.com/adrianx26/zensynora/pulls>.
-Release fixes are listed in `CHANGELOG.md`; the current release is **0.8.5**.
+Release fixes are listed in `CHANGELOG.md`; the current release is **0.8.6**.
 Unreleased work remains under *[Unreleased]*.
 
 ---

@@ -1,6 +1,6 @@
 # ZenSynora Documentation
 
-> Current release: **v0.8.5** (2026-11-27). Start with the project
+> Current release: **v0.8.6** (2026-11-29). Start with the project
 > [README](../README.md) for installation and a tour.
 
 ## Using ZenSynora

@@ -1,6 +1,6 @@
 # Medic Agent Change Management Enhancement
 
-> **Current release:** v0.8.5 · **Updated:** 2026-11-27. Change management below is a Python API (`myclaw.agents`), not an LLM tool. The log analyzer reads `~/.myclaw/logs/zensynora.log`. User-facing investigation exports, approvals and clean GitHub reinstall are described in the [Medic & Doctor Guide](medic_agent_guide.md).
+> **Current release:** v0.8.6 · **Updated:** 2026-11-29. Change management below is a Python API (`myclaw.agents`), not an LLM tool. The log analyzer reads `~/.myclaw/logs/zensynora.log`. User-facing investigation exports, approvals and clean GitHub reinstall are described in the [Medic & Doctor Guide](medic_agent_guide.md).
 
 ## Summary
 

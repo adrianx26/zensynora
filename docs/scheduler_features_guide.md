@@ -1,6 +1,6 @@
 # Scheduler Reliability Layer (Phase 6.3)
 
-> **Current release:** v0.8.5 · **Original review:** 2026-10-13. Commands use the installed `zensynora` CLI (`python cli.py …` from the source folder is equivalent).
+> **Current release:** v0.8.6 · **Original review:** 2026-10-13. Commands use the installed `zensynora` CLI (`python cli.py …` from the source folder is equivalent).
 
 Adds six capabilities to `AsyncScheduler` and the `schedule` tool family:
 

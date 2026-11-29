@@ -1,6 +1,6 @@
 # Web UI Guide — chat, models, jobs, backups
 
-> **Applies to:** v0.8.5 · **Updated:** 2026-11-27. Detailed colored
+> **Applies to:** v0.8.6 · **Updated:** 2026-11-29. Detailed colored
 > maintenance steps, safe optional decisions, approved Doctor GitHub reinstall,
 > reviewed Medic investigation exports, and opt-in job insights.
 
@@ -386,7 +386,7 @@ With automatic Doctor planning enabled, jobs affected by fusion or agent
 removal enter the same one-at-a-time queue instead of being blindly reassigned.
 Inactive graveyard agents are always blocked, even in stale registries.
 
-**Job insights** (v0.8.5): a run can teach the next one. *Prior runs context*
+**Job insights** (v0.8.6): a run can teach the next one. *Prior runs context*
 gives the agent a bounded, sanitised summary of its last finished runs (status,
 output, score, Medic review — secrets and personal data are scrubbed before
 anything reaches the prompt, and a run never sees itself). Job results feed
