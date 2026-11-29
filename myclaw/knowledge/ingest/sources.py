@@ -271,6 +271,11 @@ def fetch_url(url: str, budget: Budget) -> Document:
     if not doc.sections and not doc.summary:
         raise IngestError(f"No readable text on '{shown}' (the page may need JavaScript). Try "
                           "another address, or save the page and import the file.")
+    # 2026-11-29: a video page gets its transcript; forums and video pages say
+    # what kind of source they are (see .formats.enrich_web_document).
+    from .formats import enrich_web_document
+
+    enrich_web_document(doc, shown)
     return doc
 
 

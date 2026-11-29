@@ -385,7 +385,13 @@ the buttons above, so previous versions go to `.trash/`. Pairs marked
 listed again. Note text is sent to the model as quoted information, never
 as instructions. One model call per item; the first model error stops the
 batch and says why.
-API: `POST /api/knowledge/ai-resolve/propose?base=` (`{limit ≤ 10, kinds}`),
+
+**Faster duplicate review** (2026-11-29): the candidate search runs once for
+the whole batch and up to 4 pairs are reviewed **at the same time** (up to 8),
+so a base with many candidates no longer takes minutes. The result is the same
+checklist; the first model error still stops the batch and says why.
+`parallel: false` on the propose route uses the old one-at-a-time loop.
+API: `POST /api/knowledge/ai-resolve/propose?base=` (`{limit ≤ 10, kinds, parallel}`),
 `POST /api/knowledge/ai-resolve/apply?base=` (`{proposals}`).
 
 **✔ Evaluate** (2026-11-03) checks notes and marks each one **valid** or
@@ -458,8 +464,24 @@ between files, imports between code files).
 | Source | What you get |
 |---|---|
 | Web page (`https://…`) | main text split at headings, the page's links; a PDF/Word/Excel URL is read as that document |
+| Video page (YouTube, TikTok, Instagram, Vimeo, Dailymotion, Twitch, X) | the page's title, description and chapters, plus the **published transcript** when there is one (`youtube-transcript-api`); the note says what kind of source it is |
+| Forum / Q&A (Reddit, Stack Overflow, Super User, Server Fault, Hacker News, Quora, GitHub discussions) | the question and its answers as sections, with the source type recorded |
 | GitHub repository (`https://github.com/owner/repo`, also `/tree/branch/folder`) | architecture overview: languages, folders, entry points, dependencies, a diagram of the packages and their imports; one note per file read: README, manifests, entry points and the most-imported source files first, docs at most a quarter of the notes, archives / plans / changelogs / tests last (the overview says what was left out). No git needed; set `GITHUB_TOKEN` for private repositories or a higher rate limit |
-| Folder or file on this computer | the same analysis for code folders (`.gitignore` honoured); documents: PDF, Word (.docx), Excel (.xlsx: one table per sheet, column names as facts), text, Markdown, HTML, CSV, JSON; images: file details only (no OCR) |
+| Folder or file on this computer | the same analysis for code folders (`.gitignore` honoured); documents: PDF, Word (.docx), **PowerPoint (.pptx)**, Excel (.xlsx: one table per sheet, column names as facts), **OpenDocument (.odt/.ods/.odp)**, **RTF**, **EPUB / MOBI / AZW3 e-books**, **email (.eml / .mbox / Outlook .msg)**, **subtitles (.srt/.vtt/.sbv/.ass)**, **media files (.mp4/.mkv/.mp3/… with a transcript beside them)**, **old Office (.doc/.xls/.ppt, text only)**, text, Markdown, HTML, CSV, JSON; images: file details only (no OCR) |
+
+**Every source gives its important elements** (2026-11-29). Besides the text,
+each note gets the facts a reader would write down — dates, numbers with
+units, versions, e-mail addresses, links, the section structure, code
+languages, the steps of a procedure and the names mentioned. This is
+deterministic (no model call), so it works offline and costs nothing; the
+model still writes the summary and the links.
+
+**Optional readers.** PowerPoint, OpenDocument, RTF, e-books, Outlook `.msg`
+and old Office files need one small library each; without it the import says
+exactly what to install (`python -m pip install python-pptx`, `odfpy`,
+`striprtf`, `ebooklib`, `mobi`, `extract-msg`, `olefile`) and nothing else
+breaks. YouTube transcripts need `youtube-transcript-api`; without it the
+video page's title and description are still kept.
 
 **Import** reads exports: ChatGPT (`.zip` or `conversations.json`), Claude.ai
 (`.zip`, `conversations.json`, `projects.json`), an MCP memory file
@@ -480,6 +502,14 @@ taken gets `permalink: <folder>-…`.
   A note you **edited by hand** since it was imported is kept as it is ("kept
   your edits"). A note **you wrote** that happens to have the same name is
   never replaced — the import is saved as `…-imported` and says so.
+* **One identity per source** (2026-11-29): the same page, book or repository
+  reached through another address is recognised as the same source, so its
+  notes are **updated** instead of copied. `http`/`https`, `www.`, a trailing
+  slash, `#section`, tracking parameters (`utm_*`, `fbclid`, `ref`…), a
+  non-default port and a GitHub `/tree/<branch>` URL all fold to one identity.
+  The identity is stored in the note (`source_key`, `source_canonical`), so a
+  later run recognises it even when the address changed again. A query that is
+  part of the address (`?q=rust`) is kept — those are different pages.
 * **Limits:** 40 notes per assimilate by default (`max_notes`, at most 500;
   one note per file of a repository), 12 000 characters per note (longer parts
   are split), a byte and time limit per run; an import takes up to 10 000
@@ -518,6 +548,40 @@ taken gets `permalink: <folder>-…`.
 | Agent | `assimilate(source, max_notes)` — e.g. "analyze https://github.com/owner/repo and make a diagram" (returns the overview note and the diagram); `import_knowledge(path, kind)` |
 | Web UI | Knowledge page → *Import*: a link or folder, or upload a file (up to 200 MB) |
 | Command line | `zensynora knowledge assimilate SOURCE [--max-notes 40] [-b BASE]`, `zensynora knowledge import FILE [--kind auto\|chatgpt\|claude\|mcp_memory\|markdown\|document] [-b BASE]` |
+
+### Assimilation: deep research that adds knowledge (2026-11-29)
+
+*Assimilate* reads **one** source. **Assimilation** is the wider process: give
+it a topic, a question, a web address or a file and it adds real knowledge
+about it, not just a copy of one page.
+
+1. **Plan** — the model turns the request into at most 6 focused sub-questions
+   and a one-line scope. When no model answers, the request itself is used.
+   A **URL or file** you name is read first (it is the source you asked about),
+   then researched.
+2. **Research** — each sub-question is searched on the web; the pages found are
+   read through the normal ingest, so they get the same names, links and
+   `source_key` as a manual import. Reading the same page again **updates** its
+   notes. Video pages bring their transcript, forums their answers, and every
+   source its important elements (dates, numbers, versions, addresses, names,
+   structure, steps).
+3. **Synthesise** — one overview note (`assimilation-<topic>-<hash>`, tags
+   `assimilated` / `assimilation` / `research`) summarises what the sources
+   establish, where they disagree and what is still unknown, and links every
+   source note with `summarises`.
+4. **Report** — the questions, the pages read, how many notes were created or
+   updated, what was skipped and why.
+
+Everything is bounded: at most 6 questions and 12 pages per run, 8 notes per
+page, and a time limit (30 minutes as a Web UI job). At a limit you get what
+was done so far. Page text and the request reach the model as **quoted
+information, never instructions**; nothing is written outside the knowledge
+base and no note you wrote is overwritten.
+
+| Where | How |
+|---|---|
+| Web UI | Knowledge page → *Import* → **Assimilation (deep research)**: the topic, how many questions and pages |
+| API | `POST /api/knowledge/assimilation` `{base, request, max_questions, max_pages}` → `{job_id}`; poll `GET /api/knowledge/import/{job_id}` |
 
 ## Semantic search (one of four required retrieval strategies)
 
@@ -679,7 +743,11 @@ both notes in one turn (last 90 days).
 * **🤖 Precise types** proposes exact types (`depends_on`, `runs_on` …) for
   vague ones (`relates_to`, `see_also` …).
 * **🤖 Suggest links** proposes explicit links between notes about the same
-  thing that are not linked yet (better graph edges).
+  thing that are not linked yet (better graph edges). Since 2026-11-29 several
+  notes are analysed **at the same time** (4 by default, up to 8), so a base
+  with many plain notes no longer takes minutes; the candidate search stays in
+  threads and the model calls run concurrently. `parallel: false` on
+  `POST /api/knowledge/relations/ai` uses the old one-at-a-time loop.
 
 AI proposals are a checklist; only what you tick is written. Every link
 change edits **only that link line** in the note's file — the rest of the

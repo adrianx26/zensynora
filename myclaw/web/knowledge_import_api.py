@@ -19,6 +19,7 @@ ends.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import shutil
@@ -142,6 +143,44 @@ class AssimilateIn(BaseModel):
     base: str = "default"
     source: str
     max_notes: int = 40
+
+
+class DeepAssimilateIn(BaseModel):
+    base: str = "default"
+    request: str
+    max_questions: int = 6
+    max_pages: int = 12
+
+
+@router.post("/api/knowledge/assimilation", dependencies=guard)
+async def deep_assimilation(body: DeepAssimilateIn) -> Dict[str, Any]:
+    """Deep research on a topic/question/URL that adds notes to the base.
+
+    Unlike ``/assimilate`` (one source → its notes), this plans sub-questions,
+    searches the web, reads the pages it finds through the normal ingest and
+    writes one overview note that links them. Runs as a background job.
+    """
+    from myclaw.config import load_config
+    from myclaw.knowledge.assimilation import run as run_assimilation
+    from myclaw.knowledge.ingest.safety import clean_source
+
+    base = _base(body.base)
+    request = (body.request or "").strip()
+    if not request:
+        raise HTTPException(status_code=400, detail="Give a topic, a question, a web address "
+                                                    "or a file to assimilate.")
+    questions = max(1, min(int(body.max_questions or 6), 6))
+    pages = max(1, min(int(body.max_pages or 12), 12))
+    job_id = _new_job("assimilation", clean_source(request), base)
+    cfg = load_config()
+
+    def work(budget):
+        return asyncio.run(run_assimilation(
+            cfg, request, base, max_questions=questions, max_pages=pages,
+            seconds=JOB_SECONDS, budget=budget))
+
+    _start(job_id, work, max_notes=pages * 8)
+    return {"job_id": job_id}
 
 
 @router.post("/api/knowledge/assimilate", dependencies=guard)

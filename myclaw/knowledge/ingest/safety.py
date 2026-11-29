@@ -148,6 +148,68 @@ def clean_source(source: str) -> str:
     return redact(s)
 
 
+# ── one identity per source (2026-11-29) ─────────────────────────────────────
+# Researching the same page, book or repository again must update its notes,
+# not add a second copy. The permalink already comes from the source, but the
+# *same* source is often reached through another address: http/https, "www.",
+# a trailing slash, "#section", "?utm_source=…", a tracking parameter, or a
+# GitHub URL with "/tree/main". Those variants are folded to one identity.
+_TRACKING_PARAMS = frozenset({
+    "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id",
+    "gclid", "dclid", "fbclid", "msclkid", "yclid", "mc_cid", "mc_eid", "igshid",
+    "ref", "ref_src", "referrer", "source", "spm", "share", "share_id", "si",
+    "_ga", "_gl", "trk", "trkCampaign", "sc_cid", "campaign_id",
+})
+_INDEX_PAGES = frozenset({"index.html", "index.htm", "index.php", "default.html", "default.htm"})
+
+
+def canonical_source(source: str) -> str:
+    """The identity of a source: one string for every address of the same thing.
+
+    Used for the note names and the ``source_key`` metadata, so a second
+    research of the same page/book/repository updates the notes it made
+    before. Never raises: an unparsable address is returned cleaned.
+    """
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+    s = clean_source(source)
+    if not re.match(r"^https?://", s, re.I):
+        # a local path: same file, same identity (case-insensitive on Windows)
+        p = s.replace("\\", "/").rstrip("/")
+        return p.casefold() if re.match(r"^[a-zA-Z]:/", p) else p
+    try:
+        parts = urlsplit(s)
+    except ValueError:
+        return s
+    host = (parts.hostname or "").casefold()
+    if host.startswith("www."):
+        host = host[4:]
+    if ":" in host:  # IPv6
+        host = f"[{host}]"
+    port = f":{parts.port}" if parts.port and parts.port not in (80, 443) else ""
+    path = re.sub(r"/{2,}", "/", parts.path or "/")
+    if path != "/":
+        path = path.rstrip("/")
+    if path.rsplit("/", 1)[-1].casefold() in _INDEX_PAGES:
+        path = path.rsplit("/", 1)[0] or "/"
+    if path == "/":
+        path = ""
+    # GitHub: a branch/tree view of the default branch is the repository itself
+    gh = re.match(r"^/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/(?:tree|blob)/[^/]+(?:/.*)?)?$", path)
+    if host in ("github.com", "gitlab.com") and gh:
+        path = f"/{gh.group(1)}/{gh.group(2)}"
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+             if k.casefold() not in _TRACKING_PARAMS]
+    return urlunsplit(("https", host + port, path, urlencode(sorted(query)), ""))
+
+
+def source_key(source: str) -> str:
+    """A short, stable hash of :func:`canonical_source` (stored in the notes)."""
+    import hashlib
+
+    return hashlib.sha1(canonical_source(source).encode("utf-8", "replace")).hexdigest()[:16]
+
+
 def ip_is_public(ip: "ipaddress.IPv4Address | ipaddress.IPv6Address") -> bool:
     """Only globally routable addresses (also the IPv4 inside mapped/NAT64/6to4 IPv6)."""
     if isinstance(ip, ipaddress.IPv6Address):

@@ -53,9 +53,17 @@ def short_hash(text: str, n: int = 6) -> str:
 
 
 def overview_permalink(doc: Document) -> str:
-    """Stable permalink of a document's overview: readable part + hash of the source."""
+    """Stable permalink of a document's overview: readable part + hash of the source.
+
+    2026-11-29: the hash comes from :func:`canonical_source`, so the same page
+    reached through another address (http/https, ``www.``, a trailing slash,
+    ``#anchor``, tracking parameters, a GitHub ``/tree/main`` URL) updates the
+    notes it made before instead of adding a second copy.
+    """
+    from .safety import canonical_source
+
     hint = slug(doc.permalink_hint or f"{doc.kind}-{doc.title}", 60) or doc.kind
-    return f"{hint}-{short_hash(doc.source)}"
+    return f"{hint}-{short_hash(canonical_source(doc.source))}"
 
 
 def _clip_title(text: str, limit: int = 120) -> str:
@@ -394,11 +402,26 @@ def plan_document(doc: Document, max_notes: int, max_chars: int = MAX_NOTE_CHARS
 
 
 def _owned(old, meta: Dict[str, object]) -> bool:
-    """Was ``old`` written by the ingester for the same source / kind?"""
+    """Was ``old`` written by the ingester for the same source / kind?
+
+    2026-11-29: the same source reached through another address (http/https,
+    ``www.``, a trailing slash, tracking parameters, a GitHub ``/tree/main``
+    URL) counts as the same source, so its notes are updated in place.
+    """
     om = getattr(old, "metadata", None) or {}
-    return (bool(om.get("ingest_kind"))
-            and str(om.get("ingest_kind")) == str(meta.get("ingest_kind"))
-            and str(om.get("source")) == str(meta.get("source")))
+    if not om.get("ingest_kind") or str(om.get("ingest_kind")) != str(meta.get("ingest_kind")):
+        return False
+    if str(om.get("source")) == str(meta.get("source")):
+        return True
+    old_key = str(om.get("source_key") or "")
+    new_key = str(meta.get("source_key") or "")
+    if old_key and new_key:
+        return old_key == new_key
+    # notes written before source_key existed: compare the canonical addresses
+    from .safety import canonical_source
+
+    old_src, new_src = str(om.get("source") or ""), str(meta.get("source") or "")
+    return bool(old_src and new_src and canonical_source(old_src) == canonical_source(new_src))
 
 
 def claim_permalink(perm: str, base: str, meta: Dict[str, object],
@@ -559,9 +582,15 @@ def write_document_notes(doc: Document, base: str = "default", max_notes: int = 
     kept and the next batch is taken; the progress is saved per source, so
     "run it again" continues (2026-10-24, KB phase 5 review).
     """
-    from .safety import clean_source
+    from .safety import canonical_source, clean_source, source_key
 
     doc.source = clean_source(doc.source)  # never store credentials of a URL
+    # 2026-11-29: every source gives the base its important elements (dates,
+    # numbers, versions, addresses, names, structure, steps) — deterministic,
+    # so it works offline and costs nothing.
+    from .formats import apply_important_elements
+
+    apply_important_elements(doc)
     budget = budget or Budget(max_notes=max_notes, seconds=None)
     max_notes = max(1, min(int(max_notes), budget.max_notes - budget.notes_written))
     result = result or IngestResult(base=base, source=doc.source, kind=doc.kind)
@@ -581,6 +610,8 @@ def write_document_notes(doc: Document, base: str = "default", max_notes: int = 
         result.stopped = result.stopped or f"note limit ({max_notes})"
     stamp = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
     meta_base: Dict[str, object] = {"source": doc.source, "ingest_kind": doc.kind,
+                                    "source_key": source_key(doc.source),
+                                    "source_canonical": canonical_source(doc.source),
                                     "ingested": stamp}
     for k, v in (doc.metadata or {}).items():
         if isinstance(v, (str, int, float, bool)) and re.match(r"^[A-Za-z_][\w-]{0,40}$", str(k)):

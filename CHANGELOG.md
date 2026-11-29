@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Knowledge base: **Assimilation** (deep research) — a topic, question, URL or
+  file becomes planned sub-questions, web research, notes read through the
+  normal ingest, and one overview note that links every source. Bounded and
+  cancellable; page text reaches the model as quoted information.
+- Knowledge base: more formats — PowerPoint, OpenDocument, RTF, EPUB/MOBI
+  e-books, email (.eml/.mbox/.msg), subtitles, media files with a transcript
+  beside them and old Office files (text only); video pages bring their
+  published transcript and forums their answers. Each reader is optional and
+  says what to install.
+- Knowledge base: every source now also gives its **important elements** —
+  dates, numbers with units, versions, e-mail addresses, links, section
+  structure, code languages, procedure steps and names — extracted
+  deterministically, so it works offline.
+- Knowledge base: one **identity per source** — the same page, book or
+  repository reached through another address (http/https, `www.`, trailing
+  slash, `#anchor`, tracking parameters, GitHub `/tree/<branch>`) updates its
+  notes instead of adding a copy. The identity is stored as `source_key` /
+  `source_canonical`.
+- Knowledge base: AI link discovery and AI duplicate review run several
+  notes/pairs **at the same time** (4 by default, up to 8), so large bases no
+  longer take minutes; `parallel: false` keeps the old behaviour.
 - Explicit CLI-only `update --force --no-backup` and a Linux download script
   for GitHub `main`. No backup archives or missing-file recovery are provided
   in this mode; failed or changed migrations report unavailable data recovery.

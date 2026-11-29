@@ -490,6 +490,89 @@ async def propose_links(config: Any, base: str = "default", limit: int = 5, perm
     return {"proposals": proposals, "checked": checked}
 
 
+# ── AI link discovery, in parallel (2026-11-29) ──────────────────────────────
+# The sequential loop above waits for one model answer before starting the next
+# note, so a base with many plain notes took minutes. The notes are independent,
+# so several are asked at once; the candidate search (SQLite + embeddings) stays
+# in threads and the model calls run concurrently, bounded by ``concurrency``.
+LINK_CONCURRENCY = 4
+
+
+async def propose_links_parallel(config: Any, base: str = "default", limit: int = 10,
+                                 permalink: str = "", concurrency: int = LINK_CONCURRENCY,
+                                 time_budget: Optional[float] = None) -> Dict[str, Any]:
+    """AI link proposals for many notes at once (nothing is changed).
+
+    Same proposals as :func:`propose_links`, but up to ``concurrency`` notes are
+    analysed at the same time. ``time_budget`` stops starting new notes once it
+    is used up; the proposals already found are returned with ``partial``.
+    """
+    import asyncio
+    import time as _time
+
+    started = _time.monotonic()
+    notes = await asyncio.to_thread(_notes, base)
+    by_plink = {n.permalink: n for n in notes}
+    by_name = {}
+    for n in notes:
+        for key in (n.permalink, n.title, n.name):
+            by_name.setdefault(_fold(key), n.permalink)
+    pool = [by_plink[permalink]] if permalink in by_plink else sorted(notes, key=lambda n: len(n.relations))
+    wanted = max(1, min(int(limit or 10), 50))
+    workers = max(1, min(int(concurrency or LINK_CONCURRENCY), 8))
+    sem = asyncio.Semaphore(workers)
+    proposals: List[Dict[str, Any]] = []
+    checked = 0
+    partial = False
+    lock = asyncio.Lock()
+
+    async def one(note: Any) -> None:
+        nonlocal checked, partial
+        if time_budget is not None and _time.monotonic() - started > time_budget:
+            partial = True
+            return
+        linked = {by_name.get(_fold(r.target), "") for r in note.relations}
+        cands = await asyncio.to_thread(_candidates, base, note, linked)
+        cands = [by_plink[c.permalink] for c in cands if c.permalink in by_plink]
+        if not cands:
+            return
+        body = (f"A: {_quote(note, 900)}\n\n"
+                + "\n".join(f"Candidate {i}: {_quote(c, 400)}" for i, c in enumerate(cands)))
+        async with sem:
+            try:
+                items = await _ask(config, LINKS_TASK, body)
+            except AIUnavailable:
+                raise
+        found = []
+        for item in items:
+            try:
+                c = cands[int(item.get("id"))]  # type: ignore[arg-type]
+            except (TypeError, ValueError, IndexError):
+                continue
+            new = clean_type(item.get("type"))
+            if not new or new == "keep":
+                continue
+            found.append({"kind": "link", "from": note.permalink, "from_title": note.title,
+                          "new_type": new, "target": c.title, "to": c.permalink,
+                          "to_title": c.title, "why": str(item.get("why") or "")[:300]})
+        async with lock:
+            checked += 1
+            proposals.extend(found)
+
+    tasks = [asyncio.create_task(one(n)) for n in pool[:wanted]]
+    try:
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+    except asyncio.CancelledError:
+        for t in tasks:
+            t.cancel()
+        raise
+    error = next((r for r in results if isinstance(r, AIUnavailable)), None)
+    if error is not None:
+        raise error
+    return {"proposals": proposals, "checked": checked, "partial": partial,
+            "remaining": max(0, len(pool) - wanted)}
+
+
 def apply(base: str, proposals: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Write the proposals the user chose (types changed, links added)."""
     done, failed = [], []

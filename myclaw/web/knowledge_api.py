@@ -670,6 +670,7 @@ async def resolve_conflict(req: ConflictResolution, base: str | None = None,
 class AIResolveRequest(BaseModel):
     limit: int = Field(10, ge=1, le=10)
     kinds: list[str] = ["conflicts", "duplicates"]
+    parallel: bool = True   # 2026-11-29: duplicate pairs reviewed several at a time
 
 
 class AIResolveApply(BaseModel):
@@ -680,10 +681,13 @@ class AIResolveApply(BaseModel):
 async def ai_resolve_propose(req: AIResolveRequest, base: str | None = None):
     """The model's choice for up to 10 open conflicts / duplicate pairs (changes nothing)."""
     from myclaw.config import load_config
-    from myclaw.knowledge.ai_resolve import propose
+    from myclaw.knowledge.ai_resolve import propose, propose_duplicates_parallel
 
     kinds = tuple(k for k in req.kinds if k in ("conflicts", "duplicates")) or ("conflicts", "duplicates")
-    return await propose(load_config(), _base(base), req.limit, kinds)
+    cfg = load_config()
+    if req.parallel and kinds == ("duplicates",):
+        return await propose_duplicates_parallel(cfg, _base(base), limit=req.limit)
+    return await propose(cfg, _base(base), req.limit, kinds)
 
 
 @router.post("/api/knowledge/ai-resolve/apply", dependencies=guard)

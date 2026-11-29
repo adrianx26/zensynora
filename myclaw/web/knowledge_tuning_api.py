@@ -246,6 +246,8 @@ async def relations_from_usage(req: DryRun, base: str | None = None):
 class RelAI(BaseModel):
     kind: str = Field("types", pattern="^(types|links)$")
     permalink: str = ""
+    parallel: bool = True   # 2026-11-29: several notes at once (much faster)
+    limit: int = Field(10, ge=1, le=50)
 
 
 @router.post("/api/knowledge/relations/ai", dependencies=guard)
@@ -256,6 +258,9 @@ async def relations_ai(req: RelAI, base: str | None = None):
     try:
         if req.kind == "types":
             return await relations.propose_types(load_config(), _base(base))
+        if req.parallel:
+            return await relations.propose_links_parallel(
+                load_config(), _base(base), limit=req.limit, permalink=req.permalink)
         return await relations.propose_links(load_config(), _base(base), permalink=req.permalink)
     except relations.AIUnavailable as e:
         raise _bad(e, 503) from e

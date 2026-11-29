@@ -97,7 +97,11 @@ def kind_of(path: Path) -> str:
         return "text"
     if ext in CODE_LANG or path.name.lower() in SPECIAL_NAMES:
         return "code"
-    return ""
+    # 2026-11-29: PowerPoint, OpenDocument, RTF, e-books, email, subtitles,
+    # media and old Office files (see .formats; each reader is optional).
+    from .formats import extra_kind
+
+    return extra_kind(path)
 
 
 def _date(path: Path) -> str:
@@ -139,8 +143,9 @@ def read_document(path: Path, budget: Optional[Budget] = None, source: str = "",
     if not kind:
         raise IngestError(
             f"'{path.name}' has a format that cannot be imported ({path.suffix or 'no extension'}). "
-            "Supported: PDF, Word (.docx), Excel (.xlsx), text, Markdown, HTML, CSV, JSON, code "
-            "files and images.")
+            "Supported: PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), OpenDocument, RTF, "
+            "EPUB/MOBI e-books, email (.eml/.mbox/.msg), subtitles, media files, text, Markdown, "
+            "HTML, CSV, JSON, code files and images.")
     if size > MAX_FILE_BYTES:
         raise IngestError(f"'{path.name}' is {size // 1_000_000} MB; files over "
                           f"{MAX_FILE_BYTES // 1_000_000} MB are not imported.")
@@ -151,8 +156,13 @@ def read_document(path: Path, budget: Optional[Budget] = None, source: str = "",
                    permalink_hint=f"{kind}-{path.stem}")
     reader = {"pdf": _pdf, "docx": _docx, "xlsx": _xlsx, "csv": _csv, "json": _json,
               "markdown": _markdown, "html": _html, "image": _image, "text": _text,
-              "code": _code}[kind]
-    if kind in ("pdf", "docx", "xlsx"):
+              "code": _code}.get(kind)
+    if reader is None:  # 2026-11-29: the extra formats (.formats)
+        from .formats import read_extra
+
+        if not read_extra(path, doc):
+            raise IngestError(f"'{path.name}' has a format that cannot be imported.")
+    elif kind in ("pdf", "docx", "xlsx"):
         reader(path, doc, budget)  # type: ignore[operator]
     else:
         reader(path, doc)  # type: ignore[operator]

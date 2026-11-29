@@ -36,6 +36,7 @@ interface ImportResult {
 }
 interface ImportJob {
   id: string;
+  kind?: string;
   status: 'running' | 'done' | 'error';
   progress: string;
   error: string;
@@ -43,14 +44,31 @@ interface ImportJob {
   result: ImportResult | null;
 }
 
-type Tab = 'link' | 'upload';
+/** Result of an assimilation run (deep research on a topic). */
+interface AssimilationResult {
+  base: string;
+  request: string;
+  scope: string;
+  questions: string[];
+  pages: { url: string; title: string; created: number; updated: number; unchanged: number; notes: string[] }[];
+  overview: string;
+  created: number;
+  updated: number;
+  unchanged: number;
+  skipped: string[];
+  errors: string[];
+  stopped: string;
+  duration: number;
+}
+
+type Tab = 'link' | 'upload' | 'assimilate';
 const KINDS: { value: string; label: string; hint: string }[] = [
   { value: 'auto', label: 'Detect automatically', hint: 'Recognises the exports below and documents.' },
   { value: 'chatgpt', label: 'ChatGPT export', hint: 'The .zip from ChatGPT → Settings → Data controls → Export (or its conversations.json).' },
   { value: 'claude', label: 'Claude.ai export', hint: 'The .zip from Claude.ai → Settings → Privacy → Export data (conversations and projects).' },
   { value: 'mcp_memory', label: 'MCP memory file', hint: 'memory.json / .jsonl of the MCP memory server: entities become notes, relations links.' },
   { value: 'markdown', label: 'Markdown folder (zip)', hint: 'A zipped folder of .md notes, e.g. an Obsidian vault. Copied into imported/<name>/; nothing is overwritten.' },
-  { value: 'document', label: 'Document', hint: 'PDF, Word, Excel, text, Markdown, HTML, CSV, JSON or an image.' },
+  { value: 'document', label: 'Document', hint: 'PDF, Word, PowerPoint, Excel, OpenDocument, RTF, EPUB/MOBI e-book, email (.eml/.mbox/.msg), subtitles, media, text, Markdown, HTML, CSV, JSON or an image.' },
 ];
 const MAX_UPLOAD_MB = 200;
 const LISTED = 30;
@@ -74,10 +92,60 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** What an assimilation run did: the questions, the pages read and the overview note. */
+const AssimilationSummary: React.FC<{
+  result: AssimilationResult;
+  noteLink: (n: { permalink: string; title: string }) => React.ReactNode;
+}> = ({ result, noteLink }) => (
+  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div className="notice">
+      ✅ {result.created} created · {result.updated} updated · {result.unchanged} unchanged
+      <span className="muted small"> ({result.pages.length} page(s), {Math.round(result.duration)} s)</span>
+      {result.scope && <div className="small">Scope: {result.scope}</div>}
+      {result.stopped && <div className="small">Stopped early: {result.stopped}.</div>}
+    </div>
+    {result.overview && <div><b>Overview:</b> {noteLink({ permalink: result.overview, title: result.overview })}</div>}
+    {result.questions.length > 0 && (
+      <details open>
+        <summary className="small">Questions researched ({result.questions.length})</summary>
+        <ul className="small" style={{ margin: 0 }}>{result.questions.map((q, i) => <li key={i}>{q}</li>)}</ul>
+      </details>
+    )}
+    {result.pages.length > 0 && (
+      <details open>
+        <summary className="small">Sources read ({result.pages.length})</summary>
+        <ul className="small" style={{ margin: 0 }}>
+          {result.pages.map((p, i) => (
+            <li key={i}>
+              <a href={p.url} target="_blank" rel="noreferrer">{p.title || p.url}</a>
+              {' — '}{p.created} new, {p.updated} updated
+            </li>
+          ))}
+        </ul>
+      </details>
+    )}
+    {result.skipped.length > 0 && (
+      <details>
+        <summary className="small">Left out ({result.skipped.length})</summary>
+        <ul className="small" style={{ margin: 0 }}>{result.skipped.slice(0, 40).map((s, i) => <li key={i}>{s}</li>)}</ul>
+      </details>
+    )}
+    {result.errors.length > 0 && (
+      <details open>
+        <summary className="small">Problems ({result.errors.length})</summary>
+        <ul className="small" style={{ margin: 0 }}>{result.errors.slice(0, 40).map((s, i) => <li key={i}>{s}</li>)}</ul>
+      </details>
+    )}
+  </div>
+);
+
 const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, onDone, onOpenNote }) => {
   const [tab, setTab] = useState<Tab>('link');
   const [source, setSource] = useState('');
   const [maxNotes, setMaxNotes] = useState(40);
+  const [request, setRequest] = useState('');
+  const [maxQuestions, setMaxQuestions] = useState(4);
+  const [maxPages, setMaxPages] = useState(8);
   const [kind, setKind] = useState('auto');
   const [file, setFile] = useState<File | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -145,6 +213,23 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
     }
   };
 
+  const startAssimilation = async () => {
+    const r = request.trim();
+    if (!r) { setError('Give a topic, a question, a web address or a file to assimilate.'); return; }
+    setError(''); setJob(null); setStarting(true);
+    try {
+      const res = await api<{ job_id: string }>('/api/knowledge/assimilation', {
+        method: 'POST',
+        body: JSON.stringify({ base, request: r, max_questions: maxQuestions, max_pages: maxPages }),
+      });
+      setJobId(res.job_id);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setStarting(false);
+    }
+  };
+
   const startUpload = async () => {
     if (!file) { setError('Choose a file first.'); return; }
     if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
@@ -195,9 +280,37 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
             className={`settings-tab${tab === 'link' ? ' active' : ''}`} onClick={() => setTab('link')}>From a link or folder</button>
           <button type="button" role="tab" aria-selected={tab === 'upload'} disabled={running}
             className={`settings-tab${tab === 'upload' ? ' active' : ''}`} onClick={() => setTab('upload')}>Upload a file</button>
+          <button type="button" role="tab" aria-selected={tab === 'assimilate'} disabled={running}
+            className={`settings-tab${tab === 'assimilate' ? ' active' : ''}`} onClick={() => setTab('assimilate')}>Assimilation (deep research)</button>
         </div>
 
-        {tab === 'link' ? (
+        {tab === 'assimilate' ? (
+          <>
+            <p className="muted small" style={{ margin: 0 }}>
+              Give a topic, a question, a web address or a file. ZenSynora plans the sub-questions, searches the
+              web, reads the pages it finds and writes one overview note that links every source note. A URL or a
+              file you name is read first, then researched. Reading the same page again updates its notes instead
+              of adding a copy.
+            </p>
+            <textarea className="field-input" rows={3} placeholder="e.g. How does Rust ownership and borrowing work?"
+              value={request} disabled={running} onChange={e => setRequest(e.target.value)} />
+            <div style={row}>
+              <label className="muted small" htmlFor="kb-assim-q">At most</label>
+              <input id="kb-assim-q" className="field-input" type="number" min={1} max={6} style={{ width: 70 }}
+                value={maxQuestions} disabled={running}
+                onChange={e => setMaxQuestions(Math.max(1, Math.min(6, Number(e.target.value) || 4)))} />
+              <span className="muted small">questions ·</span>
+              <input className="field-input" type="number" min={1} max={12} style={{ width: 70 }}
+                value={maxPages} disabled={running} aria-label="At most pages"
+                onChange={e => setMaxPages(Math.max(1, Math.min(12, Number(e.target.value) || 8)))} />
+              <span className="muted small">pages</span>
+              <span style={{ flex: 1 }} />
+              <button type="button" className="primary-btn" disabled={running || !request.trim()} onClick={startAssimilation}>
+                {starting ? 'Starting…' : 'Assimilate'}
+              </button>
+            </div>
+          </>
+        ) : tab === 'link' ? (
           <>
             <p className="muted small" style={{ margin: 0 }}>
               A web page, a GitHub repository (<code>https://github.com/owner/repo</code>) or a file/folder on this
@@ -226,7 +339,7 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
                 {KINDS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
               </select>
               <input ref={fileRef} type="file" disabled={running}
-                accept=".zip,.json,.jsonl,.md,.markdown,.txt,.pdf,.docx,.xlsx,.csv,.tsv,.html,.htm,.png,.jpg,.jpeg,.gif,.webp,.svg"
+                accept=".zip,.json,.jsonl,.md,.markdown,.txt,.pdf,.docx,.pptx,.xlsx,.xlsm,.odt,.ods,.odp,.rtf,.epub,.mobi,.azw3,.eml,.mbox,.msg,.srt,.vtt,.csv,.tsv,.html,.htm,.png,.jpg,.jpeg,.gif,.webp,.svg,.mp4,.mkv,.mp3,.m4a,.wav"
                 onChange={e => setFile(e.target.files?.[0] ?? null)} />
             </div>
             <p className="muted small" style={{ margin: 0 }}>{kindHint} Up to {MAX_UPLOAD_MB} MB; importing the same export
@@ -252,6 +365,10 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
 
         {job?.status === 'done' && result && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {job.kind === 'assimilation' ? (
+              <AssimilationSummary result={result as unknown as AssimilationResult} noteLink={noteLink} />
+            ) : (
+            <>
             <div className="notice">
               ✅ {result.created} created · {result.updated} updated · {result.unchanged} unchanged
               {result.kept ? <> · {result.kept} kept as you edited them</> : null}
@@ -284,6 +401,8 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
                 <summary className="small">Problems ({result.errors.length})</summary>
                 <ul className="small" style={{ margin: 0 }}>{result.errors.slice(0, 40).map((s, i) => <li key={i}>{s}</li>)}</ul>
               </details>
+            )}
+            </>
             )}
           </div>
         )}
