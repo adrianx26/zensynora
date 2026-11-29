@@ -1596,6 +1596,11 @@
 
 
 <h1 id="knowledge-base-guide">Knowledge base guide<a class="headerlink" href="#knowledge-base-guide" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>Applies to v0.8.6 · Updated 2026-11-29.</strong> Assimilation runs as a background
+job that never blocks the Web UI, judges its own research and takes a batch;
+pages are read a few at a time and the embedding model uses several threads.</p>
+</blockquote>
 <p>ZenSynora's knowledge base is a folder of Markdown notes that agents read and
 write, plus a search index built from those files. The design comes from
 <a href="https://github.com/adrianx26/memopad">memopad</a>: <strong>the files are the source
@@ -2275,7 +2280,7 @@ taken gets <code>permalink: &lt;folder&gt;-…</code>.</p>
 </tr>
 <tr>
 <td>Web UI</td>
-<td>Knowledge page → <em>Import</em>: a link or folder, or upload a file (up to 200 MB)</td>
+<td>Knowledge page → <strong>⇪ Import</strong>: a link or folder, or upload a file (up to 200 MB). It opens its own tab in the floating panel (2026-11-29)</td>
 </tr>
 <tr>
 <td>Command line</td>
@@ -2297,19 +2302,37 @@ about it, not just a copy of one page.</p>
    <code>source_key</code> as a manual import. Reading the same page again <strong>updates</strong> its
    notes. Video pages bring their transcript, forums their answers, and every
    source its important elements (dates, numbers, versions, addresses, names,
-   structure, steps).</li>
+   structure, steps). Pages are read <strong>a few at a time</strong> (3), so a run does not
+   keep one CPU core busy while the rest of the machine is idle.</li>
+<li><strong>Judge</strong> — the model reads what was gathered and answers whether it is
+   enough (<code>enough</code>, a score out of 10, and what is missing). When it says
+   something is missing, another round researches <strong>exactly that</strong> (up to the
+   <em>rounds</em> you set, 1–3). When no model answers, the run finishes with what it
+   has instead of failing.</li>
 <li><strong>Synthesise</strong> — one overview note (<code>assimilation-&lt;topic&gt;-&lt;hash&gt;</code>, tags
    <code>assimilated</code> / <code>assimilation</code> / <code>research</code>) summarises what the sources
    establish, where they disagree and what is still unknown, and links every
    source note with <code>summarises</code>.</li>
 <li><strong>Report</strong> — the questions, the pages read, how many notes were created or
-   updated, what was skipped and why.</li>
+   updated, what was skipped and why, and whether the run <strong>succeeded</strong>
+   (<code>success</code>: notes were written <em>and</em> the AI did not judge the research
+   insufficient).</li>
 </ol>
 <p>Everything is bounded: at most 6 questions and 12 pages per run, 8 notes per
 page, and a time limit (30 minutes as a Web UI job). At a limit you get what
 was done so far. Page text and the request reach the model as <strong>quoted
 information, never instructions</strong>; nothing is written outside the knowledge
 base and no note you wrote is overwritten.</p>
+<p><strong>It never blocks the Web UI.</strong> The dialog is a floating panel, not a modal:
+pressing <em>Assimilate</em> starts a background job on the server and closes the
+panel at once. The page stays usable, and the <strong>Jobs</strong> panel on the Knowledge
+page shows progress, the result (new/updated notes, the AI verdict and score)
+and, when a run did not succeed, the reason. A running job can be stopped from
+there; notes saved so far are kept. Closing the panel never cancels a run, and
+reopening it starts empty (it used to keep the last address).</p>
+<p><strong>Batch.</strong> Put <strong>one request per line</strong> in the box (topics, questions, URLs,
+file paths) and they run one after another in a single job; the button shows
+how many it found. The result then reports each run and which ones failed.</p>
 <table>
 <thead>
 <tr>
@@ -2320,11 +2343,11 @@ base and no note you wrote is overwritten.</p>
 <tbody>
 <tr>
 <td>Web UI</td>
-<td>Knowledge page → <strong>🧠 Assimilation</strong> (opens the dialog on that tab): the topic, how many questions and pages. The same tab is inside <strong>⇪ Import</strong>.</td>
+<td>Knowledge page → <strong>🧠 Assimilation</strong> (opens the panel on that tab): the requests (one per line), how many questions, pages and rounds. <strong>⇪ Import</strong> opens its own tab.</td>
 </tr>
 <tr>
 <td>API</td>
-<td><code>POST /api/knowledge/assimilation</code> <code>{base, request, max_questions, max_pages}</code> → <code>{job_id}</code>; poll <code>GET /api/knowledge/import/{job_id}</code></td>
+<td><code>POST /api/knowledge/assimilation</code> <code>{base, request \| requests, max_questions, max_pages, rounds}</code> → <code>{job_id, items}</code>; poll <code>GET /api/knowledge/import/{job_id}</code>; list recent runs with <code>GET /api/knowledge/import?base=&amp;limit=</code>; stop with <code>DELETE /api/knowledge/import/{job_id}</code></td>
 </tr>
 </tbody>
 </table>
@@ -2357,8 +2380,11 @@ by a command-line command, or while the model could not be loaded — are
 shown as <em>N notes waiting</em> on the card and are picked up by the Web UI (at
 its start, every 10 minutes, when the model changes, and when the model loads
 again after an error; failed loads are
-retried after 1, 2, 4 … up to 30 minutes). The model runs one job at a time
-on one CPU thread; a search goes before the next background batch.</p>
+retried after 1, 2, 4 … up to 30 minutes). The model runs one job at a time,
+but uses <strong>several CPU threads</strong> (2026-11-29): it leaves one core for the Web
+UI and is capped at 4, so a large backfill no longer pins a single core at
+100 %. <code>MYCLAW_EMBED_THREADS</code> overrides the count (<code>1</code> restores the old
+single-thread behaviour). A search goes before the next background batch.</p>
 <table>
 <thead>
 <tr>

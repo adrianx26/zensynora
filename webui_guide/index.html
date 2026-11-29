@@ -1555,7 +1555,7 @@
 
 <h1 id="web-ui-guide-chat-models-jobs-backups">Web UI Guide — chat, models, jobs, backups<a class="headerlink" href="#web-ui-guide-chat-models-jobs-backups" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p><strong>Applies to:</strong> v0.8.5 · <strong>Updated:</strong> 2026-11-27. Detailed colored
+<p><strong>Applies to:</strong> v0.8.6 · <strong>Updated:</strong> 2026-11-29. Detailed colored
 maintenance steps, safe optional decisions, approved Doctor GitHub reinstall,
 reviewed Medic investigation exports, and opt-in job insights.</p>
 </blockquote>
@@ -2014,7 +2014,7 @@ returns the existing successful run instead of repeating actions.</p>
 <p>With automatic Doctor planning enabled, jobs affected by fusion or agent
 removal enter the same one-at-a-time queue instead of being blindly reassigned.
 Inactive graveyard agents are always blocked, even in stale registries.</p>
-<p><strong>Job insights</strong> (v0.8.5): a run can teach the next one. <em>Prior runs context</em>
+<p><strong>Job insights</strong> (v0.8.6): a run can teach the next one. <em>Prior runs context</em>
 gives the agent a bounded, sanitised summary of its last finished runs (status,
 output, score, Medic review — secrets and personal data are scrubbed before
 anything reaches the prompt, and a run never sees itself). Job results feed
@@ -2188,6 +2188,17 @@ note is shown (until 2026-11-06 only the first 2000):</p>
   links, tags and embeddings and marks them valid or invalid with a proposed
   fix (1 / 10 / 100 at a time, rules or AI, or at idle time). The picker at the top switches between the shared base and the
   separate bases of Telegram/WhatsApp users.</li>
+<li><strong>⇪ Import</strong> and <strong>🧠 Assimilation</strong> (2026-11-29) open a floating panel in
+  the bottom-right corner — not a modal, so the page stays usable while it is
+  open. Each button opens its own tab: <em>Import</em> reads one web page, GitHub
+  repository, folder or uploaded file; <em>Assimilation</em> runs deep research on a
+  topic, question, URL or file (one per line for a batch). Pressing
+  <em>Assimilate</em> starts a background job and closes the panel at once; the
+  <strong>Jobs</strong> panel on the page then shows progress, the result (new/updated
+  notes, the AI verdict and score) and, when a run did not succeed, the
+  reason, with a <strong>Stop</strong> button for a running job. Closing the panel never
+  cancels a run, and reopening it starts empty. See the
+  <a href="../knowledge_base_guide/#assimilation-deep-research-that-adds-knowledge-2026-11-29">Knowledge base guide</a>.</li>
 </ul>
 <p><strong>MCP memory servers.</strong> Any MCP server (a memo/notes server, a database, a
 file system …) can be added in <code>~/.myclaw/config.json</code>:</p>
