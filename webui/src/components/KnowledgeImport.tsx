@@ -14,6 +14,9 @@ export interface KnowledgeImportProps {
   onDone: () => void;
   /** Optional: open a note in the Knowledge page's side panel. */
   onOpenNote?: (permalink: string) => void;
+  /** Which tab to show when the dialog opens (2026-11-29: the page has a
+   *  dedicated Assimilation button, so it opens straight on that tab). */
+  initialTab?: Tab;
 }
 
 interface ImportNote { permalink: string; title: string; action: 'created' | 'updated' | 'unchanged' | 'kept' }
@@ -139,8 +142,8 @@ const AssimilationSummary: React.FC<{
   </div>
 );
 
-const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, onDone, onOpenNote }) => {
-  const [tab, setTab] = useState<Tab>('link');
+const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, onDone, onOpenNote, initialTab = 'link' }) => {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [source, setSource] = useState('');
   const [maxNotes, setMaxNotes] = useState(40);
   const [request, setRequest] = useState('');
@@ -192,10 +195,11 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
 
   useEffect(() => {
     if (!open) return;
+    setTab(initialTab);   // 2026-11-29: the page's Assimilation button opens that tab
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, close]);
+  }, [open, close, initialTab]);
 
   const startAssimilate = async () => {
     const s = source.trim();

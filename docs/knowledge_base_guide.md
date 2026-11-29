@@ -580,7 +580,7 @@ base and no note you wrote is overwritten.
 
 | Where | How |
 |---|---|
-| Web UI | Knowledge page → *Import* → **Assimilation (deep research)**: the topic, how many questions and pages |
+| Web UI | Knowledge page → **🧠 Assimilation** (opens the dialog on that tab): the topic, how many questions and pages. The same tab is inside **⇪ Import**. |
 | API | `POST /api/knowledge/assimilation` `{base, request, max_questions, max_pages}` → `{job_id}`; poll `GET /api/knowledge/import/{job_id}` |
 
 ## Semantic search (one of four required retrieval strategies)

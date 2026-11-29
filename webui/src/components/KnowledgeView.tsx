@@ -94,6 +94,7 @@ const KnowledgeView: React.FC = () => {
   const [usageQuery, setUsageQuery] = useState(''); // 2026-10-27: usage log filter from a note
   const [selected, setSelected] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);  // KB phase 5: import dialog
+  const [importTab, setImportTab] = useState<'link' | 'upload' | 'assimilate'>('link');  // 2026-11-29
   const [detail, setDetail] = useState<NoteDetail | null>(null);
   const [detailErr, setDetailErr] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -446,8 +447,10 @@ const KnowledgeView: React.FC = () => {
         <div className="kb-actions">
           <button type="button" className="ghost-btn" onClick={() => setCreating({ name: '', tags: '', content: '' })}>+ New note</button>
           <button type="button" className="ghost-btn" disabled={loading} onClick={sync} title="Re-read every markdown file into the search index">↻ Re-index</button>
-          <button type="button" className="ghost-btn" onClick={() => setImportOpen(true)}
+          <button type="button" className="ghost-btn" onClick={() => { setImportTab('link'); setImportOpen(true); }}
             title="Read a web page, GitHub repository, folder or document into linked notes, or import ChatGPT / Claude / MCP memory / Obsidian exports">⇪ Import</button>
+          <button type="button" className="ghost-btn" onClick={() => { setImportTab('assimilate'); setImportOpen(true); }}
+            title="Deep research: give a topic, question, URL or file — ZenSynora plans the sub-questions, searches the web, reads the pages and writes one overview note that links every source">🧠 Assimilation</button>
           {data && data.stats.notes > 1 && (
             <button type="button" className="ghost-btn" onClick={() => { setCreating(null); setSelected(null); setSide({ type: 'dups' }); }}
               title="Curate notes that look like duplicates: merge a pair, merge all identical ones, or mark a pair as different">⧉ Duplicates</button>
@@ -795,7 +798,7 @@ const KnowledgeView: React.FC = () => {
           </aside>
         )}
       </div>
-      <KnowledgeImport base={base} open={importOpen} onClose={() => setImportOpen(false)}
+      <KnowledgeImport base={base} open={importOpen} onClose={() => setImportOpen(false)} initialTab={importTab}
         onDone={load} onOpenNote={(p) => { setImportOpen(false); setSide(null); setCreating(null); setSelected(p); }} />
     </div>
   );

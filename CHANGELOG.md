@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Knowledge base: **Assimilation** (deep research) — a topic, question, URL or
   file becomes planned sub-questions, web research, notes read through the
   normal ingest, and one overview note that links every source. Bounded and
-  cancellable; page text reaches the model as quoted information.
+  cancellable; page text reaches the model as quoted information. It has its
+  own **🧠 Assimilation** button on the Knowledge page.
 - Knowledge base: more formats — PowerPoint, OpenDocument, RTF, EPUB/MOBI
   e-books, email (.eml/.mbox/.msg), subtitles, media files with a transcript
   beside them and old Office files (text only); video pages bring their
