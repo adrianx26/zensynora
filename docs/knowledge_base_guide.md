@@ -172,9 +172,18 @@ words. Tag search matches whole tags (`py` does not find `python`).
 
 Automatic reflection does not merge or rewrite source notes. Reversible,
 evidence-preserving source consolidation remains an explicit maintenance
-operation, not a background behavior. The optional local decision model is
-only a bounded reranking aid; deterministic rules remain the default and safe
+operation, not a background behavior. The optional decision model is only a
+bounded reranking aid; deterministic rules remain the default and safe
 fallback. It is not a source of facts or authority to discard evidence.
+Settings → Features offers local and cloud strategies. Local strategies use a
+loopback server; cloud strategies send the query and up to 12 note titles and
+short excerpts to the selected provider and can incur charges. Configure the
+provider and its default API key first. The model picker lists available
+models and also accepts an exact name. For local Ollama, enter a model name
+and select Download, then refresh the list; other local servers manage their
+own downloads. Local calls have a 900 ms deadline; the cloud deadline defaults
+to 5 seconds and is adjustable in Features (0.1–30 seconds). If unavailable
+or too slow, rules are used instead.
 
 ## Knowledge-base workflows
 

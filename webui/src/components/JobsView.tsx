@@ -17,7 +17,8 @@ interface Props {
 }
 
 type Draft = Partial<Job> & { name: string; prompt: string };
-type JobsLayout = 'compact' | 'table';
+type JobsLayout = 'compact' | 'table' | 'list';
+type JobsListTab = 'past' | 'finished' | 'scheduled' | 'new';
 interface JobAIAnswer {
   answer: string;
   suggested_agent: string;
@@ -27,6 +28,11 @@ interface JobAIAnswer {
   by?: string;
 }
 interface AITarget { jobId: string; runId?: number }
+interface JobReview {
+  id: number; source: string; run_id: number; review: {
+    summary?: string; evidence?: string[]; recommendations?: string[];
+  };
+}
 
 const EMPTY: Draft = {
   name: '', prompt: '', agent: 'default', schedule: 'manual', every_minutes: 60, at_time: '09:00', days: 'mon,tue,wed,thu,fri',
@@ -175,6 +181,7 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [runs, setRuns] = useState<JobRun[]>([]);
+  const [reviews, setReviews] = useState<JobReview[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -187,6 +194,7 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
   const [medicBusy, setMedicBusy] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null); // job id waiting for “Delete?” (2026-10-27)
   const [layout, setLayout] = useState<JobsLayout>('compact');
+  const [listTab, setListTab] = useState<JobsListTab>('new');
   const [aiTarget, setAITarget] = useState<AITarget | null>(null);
   const [aiQuestion, setAIQuestion] = useState('');
   const [aiAnswer, setAIAnswer] = useState<JobAIAnswer | null>(null);
@@ -194,6 +202,7 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
   const [doctorBusy, setDoctorBusy] = useState(false);
   const [audit, setAudit] = useState<{ jobId: string; text: string } | null>(null);
   const aiRequest = useRef(0);
+  const runsRequest = useRef(0);
 
   const loadJobs = useCallback(async () => {
     try {
@@ -205,10 +214,19 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
   }, []);
 
   const loadRuns = useCallback(async (id: string) => {
+    const request = ++runsRequest.current;
     try {
-      const res = await api<{ runs: JobRun[] }>(`/api/jobs/${id}/runs?limit=50`);
-      setRuns(res.runs);
-    } catch { /* job may have been deleted */ }
+      const [res, reviewData] = await Promise.all([
+        api<{ runs: JobRun[] }>(`/api/jobs/${id}/runs?limit=50`),
+        api<{ reviews: JobReview[] }>(`/api/jobs/${id}/reviews`),
+      ]);
+      if (request === runsRequest.current) {
+        setRuns(res.runs);
+        setReviews(reviewData.reviews);
+      }
+    } catch (e) {
+      if (request === runsRequest.current) setNotice({ kind: 'error', text: (e as Error).message });
+    }
   }, []);
 
   /* eslint-disable react-hooks/set-state-in-effect -- data loading on mount / selection */
@@ -230,10 +248,22 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
     return () => clearInterval(iv);
   }, [anyRunning, selected, loadJobs, loadRuns]);
 
-  useEffect(() => { if (selected) loadRuns(selected); }, [selected, loadRuns]);
+  useEffect(() => {
+    setRuns([]);
+    setReviews([]);
+    if (selected) loadRuns(selected);
+    return () => { runsRequest.current++; };
+  }, [selected, loadRuns]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const job = jobs.find(j => j.id === selected) || null;
+  const listGroups: Record<JobsListTab, Job[]> = {
+    past: jobs.filter(j => !!j.last_run),
+    finished: jobs.filter(j => j.last_status === 'ok' && !j.running &&
+      !['running', 'needs_approval', 'limit', 'blocked', 'cancelled', 'interrupted'].includes(j.recovery_state || '')),
+    scheduled: jobs.filter(j => j.enabled && j.schedule !== 'manual' && !!j.next_run),
+    new: jobs.filter(j => !j.last_run),
+  };
 
   const act = async (fn: () => Promise<unknown>, ok?: string) => {
     setNotice(null);
@@ -270,6 +300,11 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
     } finally {
       setDoctorBusy(false);
     }
+  };
+  const aiFinish = (j: Job) => {
+    if (!window.confirm('Mindy and Medic will propose a workflow for your approval. After approval, it runs with bounded recovery and both review the result. Knowledge insights follow your existing job settings; new tools, skills and agents are recommendations only. Continue?')) return;
+    setSelected(j.id);
+    void doctorAction(`/api/jobs/${j.id}/ai-finish`);
   };
   const toggle = (j: Job) => act(() => api(`/api/jobs/${j.id}`, { method: 'PATCH', body: JSON.stringify({ enabled: !j.enabled }) }));
   // 2026-10-27: delete from the list too, with an inline confirmation instead of a browser dialog.
@@ -483,6 +518,8 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
                   onClick={() => setLayout('compact')} title="Compact grid">▦ <span>Compact</span></button>
                 <button className={layout === 'table' ? 'active' : ''} aria-pressed={layout === 'table'}
                   onClick={() => setLayout('table')} title="Table view">☷ <span>Table</span></button>
+                <button className={layout === 'list' ? 'active' : ''} aria-pressed={layout === 'list'}
+                  onClick={() => setLayout('list')} title="Categorized list view">☰ <span>List</span></button>
               </div>
               <button className="primary-btn" onClick={() => { setDraft({ ...EMPTY }); setEditingId(null); }}>+ New job</button>
             </div>
@@ -525,6 +562,8 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
                       aria-label={`Delete ${j.name}`} title="Delete">🗑</button>
                     <button className="icon-btn ai" onClick={() => void askAI(j.id)}
                       aria-label={`AI Ask about ${j.name}`} title="AI Ask">✦</button>
+                    <button className="ghost-btn" disabled={j.running || doctorBusy}
+                      onClick={() => aiFinish(j)}>AI Finish</button>
                     {confirmDelete === j.id && (
                       <span className="inline-confirm" role="alertdialog" aria-label={`Delete job ${j.name}`}>
                         <button className="ghost-btn danger" onClick={() => remove(j)}>Delete?</button>
@@ -554,12 +593,48 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
                       <button className="ghost-btn" onClick={() => toggle(j)}>{j.enabled ? 'Pause' : 'Resume'}</button>
                       <button className="ghost-btn" onClick={() => { setDraft({ ...j }); setEditingId(j.id); }}>Edit</button>
                       <button className="ghost-btn" onClick={() => void askAI(j.id)} title="Ask AI about this job">✦ AI Ask</button>
+                      <button className="ghost-btn" disabled={j.running || doctorBusy} onClick={() => aiFinish(j)}>AI Finish</button>
                       {deleteButtons(j)}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          )}
+          {layout === 'list' && (
+            <div className="jobs-list" data-view="list">
+              <div className="settings-tabs" role="tablist" aria-label="Job categories">
+                {([
+                  ['past', 'Past jobs'], ['finished', 'Finished jobs'],
+                  ['scheduled', 'Scheduled jobs'], ['new', 'New jobs'],
+                ] as [JobsListTab, string][]).map(([id, label]) => (
+                  <button key={id} role="tab" aria-selected={listTab === id}
+                    className={`settings-tab ${listTab === id ? 'active' : ''}`}
+                    onClick={() => setListTab(id)}>{label} ({listGroups[id].length})</button>
+                ))}
+              </div>
+              <p className="muted small">Past: jobs with a run; finished: last run succeeded; scheduled: enabled with a next run; new: not run yet. Jobs can appear in more than one tab.</p>
+              {listGroups[listTab].length === 0 && <div className="muted">No jobs in this category.</div>}
+              {listGroups[listTab].map(j => (
+                <article key={j.id} className={`job-list-row ${selected === j.id ? 'selected' : ''}`}>
+                  <button className="job-list-select" onClick={() => setSelected(j.id)}>
+                    <b>{j.name}</b>
+                    <span className="muted small"><TeamMark job={j} jobs={jobs} />
+                      {j.agent ? `@${j.agent}` : `Doctor: ${j.planning_state || 'pending'}`} · {scheduleText(j)}
+                      {' · '}{j.running ? 'running' : j.last_status || 'not run'}{!j.enabled ? ' · paused' : ''}</span>
+                  </button>
+                  <div className="row-actions">
+                    <button className="ghost-btn" disabled={j.running || j.planning_state === 'needs_approval'}
+                      onClick={() => runNow(j.id)}>▶ Run</button>
+                    <button className="ghost-btn" onClick={() => toggle(j)}>{j.enabled ? 'Pause' : 'Resume'}</button>
+                    <button className="ghost-btn" onClick={() => { setDraft({ ...j }); setEditingId(j.id); }}>Edit</button>
+                    <button className="ghost-btn" onClick={() => void askAI(j.id)}>✦ AI Ask</button>
+                    <button className="ghost-btn" disabled={j.running || doctorBusy} onClick={() => aiFinish(j)}>AI Finish</button>
+                    {deleteButtons(j)}
+                  </div>
+                </article>
+              ))}
+            </div>
           )}
         </div>
 
@@ -627,6 +702,7 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
                 {job.running && <button className="ghost-btn" onClick={() => doctorAction(`/api/jobs/${job.id}/stop`)}>Stop job / recovery</button>}
                 <button className="ghost-btn" disabled={job.running || doctorBusy}
                   onClick={() => doctorAction(`/api/jobs/${job.id}/plan`)}>Doctor: analyze / reassign</button>
+                <button className="ghost-btn" disabled={job.running || doctorBusy} onClick={() => aiFinish(job)}>AI Finish</button>
                 <button className="ghost-btn" onClick={() => act(async () => {
                   const data = await api<unknown>(`/api/jobs/${job.id}/audit`);
                   setAudit({ jobId: job.id, text: JSON.stringify(data, null, 2) });
@@ -646,11 +722,24 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
               <p>Proposed assignment: @{job.doctor_plan.agent}{job.doctor_plan.team_agents?.length
                 ? ` · team: ${job.doctor_plan.team_agents.join(', ')}` : ''}</p>
               {job.doctor_plan.fallback_reason && <p className="muted small">Model unavailable; deterministic routing: {job.doctor_plan.fallback_reason}</p>}
+              {job.doctor_plan.ai_finish && <>
+                <p>AI Finish supervisors: {job.doctor_plan.supervisors?.join(', ')}</p>
+                {job.doctor_plan.mindy_reason && <p>Mindy: {job.doctor_plan.mindy_reason}</p>}
+                {!!job.doctor_plan.skills?.length && <p>Suggested skills: {job.doctor_plan.skills.join(', ')}</p>}
+              </>}
               {job.doctor_plan.subtasks?.map((step, i) => <p key={i}>{i + 1}. {step.name} — {step.agents.join(', ')}<br />{step.prompt}</p>)}
               {!!job.doctor_plan.tools?.length && <p>Suggested tools (no new permissions): {job.doctor_plan.tools.join(', ')}</p>}
               {job.planning_state === 'needs_approval' && <button className="primary-btn" disabled={job.running || doctorBusy}
-                onClick={() => doctorAction(`/api/jobs/${job.id}/plan/approve`, { plan_id: job.doctor_plan?.id })}>Approve this workflow</button>}
+                onClick={() => doctorAction(`/api/jobs/${job.id}/plan/approve`, { plan_id: job.doctor_plan?.id })}>
+                {job.doctor_plan.ai_finish ? 'Approve & start AI Finish' : 'Approve this workflow'}</button>}
             </div>}
+            {reviews.filter(r => r.source === 'ai-finish').map(r => (
+              <div className="medic-panel" key={r.id}>
+                <b>{r.review.summary} · run #{r.run_id}</b>
+                {r.review.evidence?.map((e, i) => <p key={i}>{e}</p>)}
+                {r.review.recommendations?.map((e, i) => <p key={i}>Suggestion: {e}</p>)}
+              </div>
+            ))}
             {audit?.jobId === job.id && <details open><summary>Privacy-filtered audit and subtasks</summary><pre>{audit.text}</pre></details>}
             {job.success_criteria && <p className="muted"><b>Success:</b> {job.success_criteria}</p>}
             <div className="settings-tabs">

@@ -150,5 +150,9 @@ async def approve(job_id: str, plan_id: str, registry: dict[str, Any]) -> dict[s
             raise ValueError("This plan is stale or already applied. Reload the current Doctor plan.")
         if plan.get("approval_hash") != store.approval_hash(job):
             raise ValueError("The job or its subtasks changed after this proposal. Ask Doctor to analyze it again.")
+        if plan.get("ai_finish"):
+            from . import ai_finish
+
+            ai_finish.supervisors(registry)
         validate_plan(plan, job, registry, load_config())
         return store.save_plan(job_id, plan, job["updated"], approved=True)

@@ -203,6 +203,21 @@ async def plan_job(job_id: str):
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.post("/api/jobs/{job_id}/ai-finish", dependencies=guard)
+async def ai_finish_plan(job_id: str):
+    from myclaw.jobs import ai_finish
+
+    if runner().job_busy(job_id):
+        raise HTTPException(status_code=409, detail="Stop this job before requesting AI Finish.")
+    try:
+        with runner()._reserve_job(job_id):
+            return _with_state(await ai_finish.propose(job_id, runner()._registry()))
+    except KeyError:
+        raise HTTPException(status_code=404, detail="No such job")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 class PlanApprovalIn(BaseModel):
     plan_id: str
 
@@ -214,7 +229,10 @@ async def approve_plan(job_id: str, body: PlanApprovalIn):
     if runner().job_busy(job_id):
         raise HTTPException(status_code=409, detail="Stop the job before applying a plan.")
     try:
-        return _with_state(await planning.approve(job_id, body.plan_id, runner()._registry()))
+        job = await planning.approve(job_id, body.plan_id, runner()._registry())
+        if job["doctor_plan"].get("ai_finish"):
+            runner().run_in_background(job_id, trigger="ai-finish")
+        return _with_state(job)
     except KeyError:
         raise HTTPException(status_code=404, detail="No such job")
     except ValueError as exc:
@@ -225,6 +243,13 @@ async def approve_plan(job_id: str, body: PlanApprovalIn):
 async def audit(job_id: str):
     return {"job_id": job_id, "events": await asyncio.to_thread(store.job_audit, job_id),
             "subtasks": store._safe_value(await asyncio.to_thread(store.children, job_id), preserve_ids=True)}
+
+
+@router.get("/api/jobs/{job_id}/reviews", dependencies=guard)
+async def job_reviews(job_id: str):
+    if await asyncio.to_thread(store.get_job, job_id) is None:
+        raise HTTPException(status_code=404, detail="No such job")
+    return {"reviews": await asyncio.to_thread(store.list_medic_reviews, job_id=job_id, limit=50)}
 
 
 @router.post("/api/jobs/{job_id}/stop", dependencies=guard)

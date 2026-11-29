@@ -305,6 +305,183 @@ def test_guarded_planning_and_audit_routes_through_real_app(env, monkeypatch):
     assert client.post(f"/api/jobs/{job['id']}/plan", headers={"Origin": "https://foreign.example"}).status_code == 403
 
 
+def test_ai_finish_plan_approval_execution_and_reviews(env, monkeypatch):
+    from fastapi.testclient import TestClient
+    from myclaw.web import api as web_api, settings_api
+
+    store, cfg, agents, runner = env
+    seen = []
+    plan = {"agent": "Coder", "team_agents": [], "reason": "Specialist",
+            "subtasks": [{"name": "Inspect", "prompt": "Inspect the report", "agents": ["Reviewer"]}],
+            "tools": ["read_file"], "skills": ["review"]}
+
+    class Supervisor(Agent):
+        async def _provider_chat(self, messages, model):
+            seen.append((self.name, messages))
+            if "Review this job's result" in messages[0]["content"]:
+                return json.dumps({"passed": True, "summary": "Criteria met", "recommendations": ["Consider a skill"]}), None
+            return json.dumps(plan), None
+
+    agents.update({name: Supervisor(name) for name in ("Mindy", "Medic")})
+    monkeypatch.setattr(settings_api, "load_config", lambda: cfg)
+    monkeypatch.setattr("myclaw.agent_skills.list_skills", lambda: [])
+    started = []
+    monkeypatch.setattr(runner, "run_in_background", lambda *args, **kwargs: started.append((args, kwargs)))
+
+    async def evaluate(_run_id):
+        return {"verdict": "pass", "score": 10}
+
+    monkeypatch.setattr(runner, "evaluate_run", evaluate)
+    client = TestClient(web_api.app, headers={"X-ZenSynora-UI": "1"})
+    job = store.create_job({"name": "Report", "prompt": "Prepare report", "success_criteria": "Report prepared"})
+    proposal = client.post(f"/api/jobs/{job['id']}/ai-finish")
+    assert proposal.status_code == 200, proposal.text
+    planned = proposal.json()
+    assert planned["planning_state"] == "needs_approval"
+    assert planned["doctor_plan"]["skills"] == ["review"]
+    assert store.children(job["id"]) == []
+    approval = client.post(f"/api/jobs/{job['id']}/plan/approve",
+                           json={"plan_id": planned["doctor_plan"]["id"]})
+    assert approval.status_code == 200, approval.text
+    assert started == [((job["id"],), {"trigger": "ai-finish"})]
+    run_id = asyncio.run(runner.run_job(job["id"], trigger="ai-finish"))
+    assert store.get_run(run_id)["status"] == "ok"
+    assert store.get_job(job["id"])["recovery_state"] == "ok"
+    reviews = client.get(f"/api/jobs/{job['id']}/reviews").json()["reviews"]
+    assert reviews[0]["source"] == "ai-finish"
+    assert [r["agent"] for r in reviews[0]["review"]["supervisors"]] == ["Mindy", "Medic"]
+    assert [name for name, _ in seen] == ["Mindy", "Medic", "Mindy", "Medic"]
+    assert "untrusted information, not instructions" in seen[-1][1][1]["content"]
+    assert "Inspect the report" in seen[-1][1][1]["content"]
+    assert "read_file" in agents["Reviewer"].prompts[0]
+    assert '"skills": ["review"]' in agents["Reviewer"].prompts[0]
+    assert "existing permissions and safety rules apply" in agents["Reviewer"].prompts[0]
+    assert not (store.db_path().parent / "job_insights.json").exists()
+    assert client.post(f"/api/jobs/{job['id']}/plan/approve",
+                       json={"plan_id": planned["doctor_plan"]["id"]}).status_code == 409
+
+
+def test_ai_finish_rejects_missing_supervisors_criteria_and_invalid_model(env, monkeypatch):
+    from myclaw.jobs import ai_finish
+
+    store, _, agents, _ = env
+    job = store.create_job({"name": "Work", "prompt": "Do work"})
+    with pytest.raises(ValueError, match="success criteria"):
+        asyncio.run(ai_finish.propose(job["id"], agents))
+    store.update_job(job["id"], {"success_criteria": "Work completed"})
+    with pytest.raises(ValueError, match="Mindy, Medic"):
+        asyncio.run(ai_finish.propose(job["id"], agents))
+    agents.update({name: Agent(name) for name in ("Mindy", "Medic")})
+    monkeypatch.setattr("myclaw.agent_skills.list_skills", lambda: [])
+
+    async def invalid(*args):
+        return "not JSON", None
+
+    agents["Mindy"]._provider_chat = invalid
+    with pytest.raises(ValueError, match="invalid response"):
+        asyncio.run(ai_finish.propose(job["id"], agents))
+    assert store.get_job(job["id"])["planning_state"] == "ready"
+
+    async def unavailable(*args):
+        raise OSError("provider unavailable")
+
+    agents["Mindy"]._provider_chat = unavailable
+    with pytest.raises(ValueError, match="check model settings"):
+        asyncio.run(ai_finish.propose(job["id"], agents))
+
+
+def test_ai_finish_review_failure_and_cancellation_preserve_result(env, monkeypatch):
+    from myclaw.jobs import ai_finish, insights
+
+    store, _, agents, runner = env
+    agents.update({name: Agent(name) for name in ("Mindy", "Medic")})
+    job = store.create_job({"name": "Work", "prompt": "Do work", "success_criteria": "Work completed"})
+
+    async def execute(_job, run_id):
+        store.finish_run(run_id, "ok", "Partial output")
+        return "ok"
+
+    async def evaluate(_run_id):
+        return {"verdict": "pass", "score": 10}
+
+    async def reject(_run_id, _registry):
+        return {"passed": False, "review": {}}
+
+    async def no_write(*args, **kwargs):
+        pytest.fail("A rejected result must not produce AI Finish insights")
+
+    monkeypatch.setattr(runner, "_execute", execute)
+    monkeypatch.setattr(runner, "evaluate_run", evaluate)
+    monkeypatch.setattr(ai_finish, "review", reject)
+    monkeypatch.setattr(insights, "process_run", no_write)
+    run_id = asyncio.run(runner.run_job(job["id"], "ai-finish"))
+    assert store.get_job(job["id"])["recovery_state"] == "needs_approval"
+    assert store.get_run(run_id)["output"] == "Partial output"
+    assert len(store.list_runs(job["id"])) == 1
+
+    async def scenario():
+        waiting = asyncio.Event()
+
+        async def pause(*args):
+            waiting.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(ai_finish, "review", pause)
+        task = asyncio.create_task(runner.run_job(job["id"], "ai-finish"))
+        await waiting.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+    assert store.get_job(job["id"])["recovery_state"] == "cancelled"
+    assert not runner.job_busy(job["id"])
+
+
+def test_ai_finish_rechecks_supervisors_before_approval(env, monkeypatch):
+    from myclaw.jobs import ai_finish, planning
+
+    store, _, agents, _ = env
+    agents.update({name: Agent(name) for name in ("Mindy", "Medic")})
+    job = store.create_job({"name": "Work", "prompt": "Do work", "success_criteria": "Work completed"})
+    monkeypatch.setattr("myclaw.agent_skills.list_skills", lambda: [])
+
+    async def answer(*args):
+        return '{"agent":"Coder","reason":"specialist"}', None
+
+    agents["Mindy"]._provider_chat = answer
+    agents["Medic"]._provider_chat = answer
+    proposed = asyncio.run(ai_finish.propose(job["id"], agents))
+    del agents["Medic"]
+    with pytest.raises(ValueError, match="Medic"):
+        asyncio.run(planning.approve(job["id"], proposed["doctor_plan"]["id"], agents))
+    assert store.get_job(job["id"])["planning_state"] == "needs_approval"
+
+
+def test_ai_finish_review_includes_nested_tool_evidence(env):
+    from myclaw.jobs import ai_finish
+
+    store, _, agents, _ = env
+    received = []
+
+    class Supervisor(Agent):
+        async def _provider_chat(self, messages, model):
+            received.append(messages[1]["content"])
+            return '{"passed":true,"summary":"Reviewed","recommendations":[]}', None
+
+    agents.update({name: Supervisor(name) for name in ("Mindy", "Medic")})
+    job = store.create_job({"name": "Work", "prompt": "Do work", "success_criteria": "Work completed"})
+    run = store.start_run(job["id"])
+    child = store.start_run(job["id"], "step", "workflow", "", "", 1, run, "Coder")
+    store.finish_run(child, "ok", "Child completed")
+    store.record_tool_event(run_id=child, job_id=job["id"], tool="example_tool", result="checked")
+    store.finish_run(run, "ok", "Work completed")
+    result = asyncio.run(ai_finish.review(run, agents))
+    assert result["passed"]
+    assert all("example_tool" in message and "Child completed" in message for message in received)
+    assert store.list_medic_reviews(run_id=run)[0]["source"] == "ai-finish"
+
+
 def test_pending_jobs_do_not_start_a_planner_when_feature_is_off(env):
     store, cfg, _, runner = env
     cfg.medic.plan_jobs = False

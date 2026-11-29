@@ -607,9 +607,10 @@ class KnowledgeConfig(BaseModel):
     parallel_recall: bool = True  # compatibility field; full four-way recall is always on
     recall_timeout_seconds: float = Field(1.5, ge=0.1, le=30.0)
     # Optional on-device classification for recall; rules remain the default and fallback.
-    decision_mode: Literal["rules", "local", "rules_then_local"] = "rules"
-    decision_provider: Literal["ollama", "lmstudio", "llamacpp", "nvpair", "freetoken", "bionic"] = "ollama"
+    decision_mode: Literal["rules", "local", "rules_then_local", "cloud", "rules_then_cloud"] = "rules"
+    decision_provider: str = "ollama"
     decision_model: str = ""
+    decision_cloud_timeout_seconds: float = Field(5.0, ge=0.1, le=30.0)
     # L0–L3 distillation is local and deterministic. It is enabled by default
     # and can be disabled when distilled facts/persona should not enter context.
     distill: bool = True

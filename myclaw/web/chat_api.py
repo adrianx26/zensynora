@@ -169,7 +169,21 @@ async def create_channel(body: ChannelIn):
 
 @router.get("/api/channels/dm/{agent}", dependencies=guard)
 async def dm_channel(agent: str):
-    return await asyncio.to_thread(store.dm_channel, _check_agents([agent])[0])
+    """Open (or create) the direct conversation with one agent.
+
+    Every failure here is a user-facing answer, never an HTTP 500: an agent
+    that is gone, a retired conversation or an address already used by another
+    conversation all explain what to do.
+    """
+    from myclaw import evolve
+
+    try:
+        name = await asyncio.to_thread(_check_agents, [agent])
+        return await asyncio.to_thread(store.dm_channel, name[0])
+    except evolve.LifecycleError as exc:
+        raise HTTPException(status_code=409, detail=f"The agent list cannot be read right now: {exc}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.patch("/api/channels/{channel_id}", dependencies=guard)

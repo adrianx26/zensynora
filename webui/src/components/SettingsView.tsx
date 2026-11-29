@@ -115,9 +115,10 @@ const FEATURE_FIELDS: { title: string; fields: FieldDef[] }[] = [
       { path: 'knowledge.hub_penalty', label: 'Rank very linked notes lower in the agent’s context', kind: 'bool', help: 'Notes with many links (hubs) match many questions but say little about each; they are kept, just ranked lower, and not walked through.' },
       { path: 'knowledge.hub_degree', label: 'A note is a hub above this many links', kind: 'number', help: 'Default 25.' },
       { path: 'knowledge.recall_timeout_seconds', label: 'Knowledge recall time budget (seconds)', kind: 'number', help: 'All four searches (word, meaning, graph, and time) run concurrently. This is the maximum wait; if any stream misses it, the answer is marked partial. Default 1.5 seconds.' },
-      { path: 'knowledge.decision_mode', label: 'Knowledge decision strategy', kind: 'select', options: ['rules', 'local', 'rules_then_local'], help: 'rules: deterministic only (default). local: use the selected loopback model, falling back to rules on timeout/error. rules_then_local: use the model only when rule signals are uncertain. Model requests have a 900 ms deadline and only rerank evidence; they never remove source notes.' },
-      { path: 'knowledge.decision_provider', label: 'Local decision provider', kind: 'select', options: ['ollama', 'lmstudio', 'llamacpp', 'nvpair', 'freetoken', 'bionic'], help: 'Only built-in local providers bound to a loopback address are accepted; cloud providers are refused.' },
-      { path: 'knowledge.decision_model', label: 'Small local decision model', kind: 'text', help: 'Model identifier as configured by the selected local server. Required for local and rules-then-local modes.' },
+      { path: 'knowledge.decision_mode', label: 'Knowledge decision strategy', kind: 'select', options: ['rules', 'local', 'rules_then_local', 'cloud', 'rules_then_cloud'], help: 'Rules are the default. Local uses a loopback model; cloud sends the query and excerpts to the selected provider. Rules-then modes call the model only when uncertain. Calls fall back to rules on timeout/error and only rerank evidence.' },
+      { path: 'knowledge.decision_provider', label: 'Decision provider', kind: 'select', help: 'Configure the provider and its key in Settings → Providers. Local strategies require a loopback server; cloud strategies send note excerpts to a cloud provider.' },
+      { path: 'knowledge.decision_model', label: 'Decision model', kind: 'text', help: 'Select an available model or type its exact identifier. For Ollama you can download a missing model below.' },
+      { path: 'knowledge.decision_cloud_timeout_seconds', label: 'Cloud decision timeout (seconds)', kind: 'number', min: 0.1, max: 30, step: '0.1', help: 'Default 5 seconds; slow or failed requests fall back to rules. Local decisions use 900 ms.' },
       { path: 'knowledge.distill', label: 'Distil facts, scenarios and a persona', kind: 'bool', help: 'Enabled by default. Local, deterministic processing builds deduplicated facts, scenarios, a user profile and evidence-linked pages; matching distilled information can enter agent context. Turn off to stop automatic processing and omit distilled context. Source notes are not modified; secrets are excluded.' },
       { path: 'knowledge.distill_every', label: 'Distil after this many changed notes', kind: 'number', help: 'Default 20 (or after the idle time below).' },
       { path: 'knowledge.distill_idle_minutes', label: 'Distil after this many minutes without changes', kind: 'number', help: 'Default 10; 0 = only after the number of changed notes above.' },
@@ -275,6 +276,7 @@ const SettingsView: React.FC<Props> = ({ onSaved, only }) => {
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   useAutoClear(notice, setNotice);  // 2026-11-08: success messages go away within 3 s
   const [probe, setProbe] = useState<Record<string, ProbeResult & { loading?: boolean }>>({});
+  const [decisionDownload, setDecisionDownload] = useState<{state: string; model?: string; message?: string}>({ state: 'idle' });
   const [providerModelPick, setProviderModelPick] = useState<Record<string, string>>({});
   const [dcCmd, setDcCmd] = useState('');
   const [dcMode, setDcMode] = useState<'direct' | 'policy'>('direct');
@@ -465,6 +467,38 @@ const SettingsView: React.FC<Props> = ({ onSaved, only }) => {
     }
   };
 
+  const decisionProvider = getPath(draft, 'knowledge.decision_provider') || 'ollama';
+  useEffect(() => {
+    if (tab === 'Features' && draft && !probe[decisionProvider]) runKeyProbe(decisionProvider);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, decisionProvider, !!draft]);
+
+  useEffect(() => {
+    if (tab !== 'Features') return;
+    const refresh = async () => {
+      try {
+        setDecisionDownload(await api('/api/settings/decision-download'));
+      } catch (e) {
+        setDecisionDownload({ state: 'failed', message: (e as Error).message });
+      }
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 2000);
+    return () => window.clearInterval(timer);
+  }, [tab]);
+
+  const downloadDecisionModel = async () => {
+    const model = String(getPath(draft, 'knowledge.decision_model') || '').trim();
+    if (!model || !window.confirm(`Download ${model} to the configured local Ollama server? This may use significant disk space and network data.`)) return;
+    try {
+      setDecisionDownload(await api('/api/settings/decision-download', {
+        method: 'POST', body: JSON.stringify({ model }),
+      }));
+    } catch (e) {
+      setDecisionDownload({ state: 'failed', message: (e as Error).message });
+    }
+  };
+
   // Agents tab: load the model list of every provider + key in use (once each).
   const agentPairs: string = !draft ? '' : JSON.stringify([
     [getPath(draft, 'agents.defaults.provider'), getPath(draft, 'agents.defaults.key') || ''],
@@ -562,7 +596,29 @@ const SettingsView: React.FC<Props> = ({ onSaved, only }) => {
     const changed = f.path in changes || clearSecrets.includes(f.path);
 
     let control: React.ReactNode;
-    if (f.kind === 'bool') {
+    if (f.path === 'knowledge.decision_model') {
+      control = <>
+        <ModelPicker value={value || ''} onChange={m => update(f.path, m)}
+          probe={probe[decisionProvider]} onRefresh={() => runKeyProbe(decisionProvider)} />
+        {decisionProvider === 'ollama' && <>
+          <button type="button" className="ghost-btn" disabled={!String(value || '').trim() || decisionDownload.state === 'downloading'}
+            onClick={downloadDecisionModel}>Download entered model</button>{' '}
+          {decisionDownload.state !== 'idle' && <span className={decisionDownload.state === 'failed' ? 'probe-err small' : 'muted small'}>
+            {decisionDownload.model}: {decisionDownload.message}
+            {decisionDownload.state === 'complete' && <button type="button" className="ghost-btn" onClick={() => runKeyProbe('ollama')}>Refresh models</button>}
+          </span>}
+        </>}
+      </>;
+    } else if (f.path === 'knowledge.decision_provider') {
+      const local = ['ollama', 'lmstudio', 'llamacpp', 'nvpair', 'freetoken', 'bionic'];
+      const mode = getPath(draft, 'knowledge.decision_mode');
+      const providers = (data?.providers || []).filter(p =>
+        mode === 'rules' || (mode === 'local' || mode === 'rules_then_local' ? local.includes(p) : !local.includes(p)));
+      control = <select id={id} className="field-input" value={value ?? ''} onChange={e => update(f.path, e.target.value)}>
+        {!providers.includes(value) && <option value={value}>{value} (change provider)</option>}
+        {providers.map(p => <option key={p} value={p}>{PROVIDER_LABELS[p] || p}</option>)}
+      </select>;
+    } else if (f.kind === 'bool') {
       control = (
         <label className="switch">
           <input id={id} type="checkbox" checked={!!value} onChange={e => update(f.path, e.target.checked)} />

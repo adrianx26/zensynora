@@ -894,6 +894,9 @@ textarea.chat-input { resize: none; line-height: 1.4; min-height: 52px; padding:
 }
 .view-toggle button.active { color: var(--text-primary); background: var(--chat-user-bg); }
 .jobs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 12px; }
+.job-list-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border-bottom: 1px solid var(--panel-border); }
+.job-list-row.selected { background: var(--accent-glow); }
+.job-list-select { flex: 1 1 200px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; background: none; border: 0; color: var(--text-primary); cursor: pointer; text-align: left; }
 .job-tile {
   min-width: 0; border: 1px solid var(--panel-border); border-radius: 9px;
   padding: 10px; display: flex; flex-direction: column; gap: 8px; cursor: pointer;

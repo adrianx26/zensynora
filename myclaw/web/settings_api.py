@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
 import logging
 import re
 import secrets
@@ -76,7 +77,9 @@ def _missing_sdk(provider: str) -> Optional[str]:
 # ── Ready-made custom providers (v0.7.1) ────────────────────────────────────
 # Shown in Settings → Providers → "Add provider". All are OpenAI-compatible
 # (or Ollama). "free" means the service offers a free tier or free models;
-# limits change, so the UI says "check the provider's page".
+# limits change, so the UI says "check the provider's page". A preset may
+# carry "models": names filled into the form for services whose model list
+# cannot be relied on (the user can edit them).
 PROVIDER_PRESETS: List[Dict[str, Any]] = [
     # Local servers (run on your computer or network)
     {"name": "vllm", "label": "vLLM", "kind": "openai", "base_url": "http://localhost:8000/v1", "local": True},
@@ -87,6 +90,12 @@ PROVIDER_PRESETS: List[Dict[str, Any]] = [
     {"name": "ollama-remote", "label": "Ollama on another machine", "kind": "ollama", "base_url": "http://192.168.1.10:11434", "local": True},
     # Online services
     {"name": "deepseek", "label": "DeepSeek", "kind": "openai", "base_url": "https://api.deepseek.com/v1", "local": False},
+    # 2026-11-29: DeepSeek models hosted by BytePlus ModelArk (key from the ModelArk console).
+    {"name": "byteplus", "label": "BytePlus ModelArk (DeepSeek)", "kind": "openai",
+     "base_url": "https://ark.ap-southeast.bytepluses.com/api/v3", "local": False,
+     "models": ["deepseek-v4-1-flash-261017", "deepseek-v4-1-flash-economy-261017",
+                "deepseek-v4-1-flash-260910", "deepseek-v4-pro-ga-260813",
+                "deepseek-v4-flash-ga-260731", "deepseek-v4-pro-260425", "deepseek-v4-flash-260425"]},
     {"name": "mistral", "label": "Mistral AI", "kind": "openai", "base_url": "https://api.mistral.ai/v1", "local": False, "free": True},
     {"name": "cerebras", "label": "Cerebras", "kind": "openai", "base_url": "https://api.cerebras.ai/v1", "local": False, "free": True},
     {"name": "together", "label": "Together AI", "kind": "openai", "base_url": "https://api.together.xyz/v1", "local": False},
@@ -571,13 +580,18 @@ async def _update_settings_unlocked(update: SettingsUpdate):
         from myclaw.knowledge.decision import is_loopback_url
         from myclaw.provider import LOCAL_BUILTIN_PROVIDERS, provider_endpoint
 
-        if decision_cfg.decision_provider not in LOCAL_BUILTIN_PROVIDERS:
-            raise HTTPException(status_code=400, detail="Knowledge decisions require a built-in local provider.")
         if not decision_cfg.decision_model.strip():
-            raise HTTPException(status_code=400, detail="Choose a local model for knowledge decisions.")
+            raise HTTPException(status_code=400, detail="Choose a local model or cloud model for knowledge decisions.")
         endpoint = provider_endpoint(new_cfg, decision_cfg.decision_provider)
-        if not endpoint or not endpoint.get("local") or not is_loopback_url(endpoint.get("base_url", "")):
-            raise HTTPException(status_code=400, detail="Knowledge decisions may only use a loopback model server.")
+        if decision_cfg.decision_mode in ("local", "rules_then_local"):
+            if (decision_cfg.decision_provider not in LOCAL_BUILTIN_PROVIDERS or not endpoint
+                    or not endpoint.get("local") or not is_loopback_url(endpoint.get("base_url", ""))):
+                raise HTTPException(status_code=400, detail="Local knowledge decisions require a built-in loopback model server.")
+        elif not endpoint or endpoint.get("local"):
+            raise HTTPException(status_code=400, detail="Cloud knowledge decisions require a configured cloud provider.")
+        elif decision_cfg.decision_provider in ("ollama_cloud", "openai", "groq", "openrouter",
+                                                 "anthropic", "gemini", "copilot", "github", "kilo", "opencode") and not endpoint.get("api_key"):
+            raise HTTPException(status_code=400, detail="Set the cloud provider's default API key in Settings → Providers.")
     # v0.7.5: an agent or rotation entry must not point at a key that does not exist.
     if any(p.startswith("agents.") or p.endswith(".keys") or p == "providers.custom" for p in update.changes):
         from myclaw.provider_keys import missing_key_refs
@@ -836,6 +850,73 @@ def _reach_error(url: str, provider: str, e: Exception) -> str:
 @router.post("/api/settings/probe", dependencies=guard)
 async def probe_provider(req: ProbeRequest):
     return await _probe(req.provider, req.base_url, req.api_key, req.kind, req.key_id)
+
+
+_decision_download: Dict[str, Any] = {"state": "idle"}
+_decision_download_task: Optional[asyncio.Task] = None
+
+
+class DecisionDownload(BaseModel):
+    model: str
+
+
+@router.get("/api/settings/decision-download", dependencies=guard)
+async def decision_download_status():
+    return dict(_decision_download)
+
+
+@router.post("/api/settings/decision-download", dependencies=guard)
+async def decision_download(body: DecisionDownload):
+    """Pull a user-selected model into the configured local Ollama server."""
+    global _decision_download_task
+    from urllib.parse import urlsplit, urlunsplit
+    from myclaw.knowledge.decision import is_loopback_url
+    from myclaw.provider import provider_endpoint
+
+    model = body.model.strip()
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}", model):
+        raise HTTPException(status_code=400, detail="Enter a valid Ollama model name, for example qwen2.5:0.5b.")
+    if _decision_download_task and not _decision_download_task.done():
+        raise HTTPException(status_code=409, detail="A decision model download is already running.")
+    endpoint = provider_endpoint(load_config(), "ollama")
+    url = endpoint.get("base_url", "") if endpoint else ""
+    if not is_loopback_url(url):
+        raise HTTPException(status_code=400, detail="Configure a loopback Ollama server in Settings → Providers first.")
+    parsed = urlsplit(url)
+    if parsed.hostname == "localhost":
+        url = urlunsplit((parsed.scheme, f"127.0.0.1:{parsed.port}" if parsed.port else "127.0.0.1",
+                          parsed.path, parsed.query, parsed.fragment))
+    headers = {"Authorization": f"Bearer {endpoint['api_key']}"} if endpoint.get("api_key") else {}
+    _decision_download.clear()
+    _decision_download.update(state="downloading", model=model, message="Starting download")
+
+    async def download():
+        try:
+            async def perform():
+                async with httpx.AsyncClient(timeout=httpx.Timeout(120), trust_env=False,
+                                             follow_redirects=False) as client:
+                    async with client.stream("POST", f"{url.rstrip('/')}/api/pull",
+                                             json={"model": model, "stream": True}, headers=headers) as response:
+                        response.raise_for_status()
+                        success = False
+                        async for line in response.aiter_lines():
+                            if not line:
+                                continue
+                            event = json.loads(line)
+                            if event.get("error"):
+                                raise ValueError(str(event["error"]))
+                            _decision_download["message"] = str(event.get("status", "Downloading"))
+                            success = event.get("status") == "success"
+                        if not success:
+                            raise ValueError("Ollama ended the download without confirming success.")
+            await asyncio.wait_for(perform(), timeout=3600)
+            _decision_download.update(state="complete", message="Downloaded. Refresh the model list to select it.")
+        except (httpx.HTTPError, ValueError, asyncio.TimeoutError) as exc:
+            logger.warning("Decision model download failed: %s", exc)
+            _decision_download.update(state="failed", message=f"Download failed: {exc}. Check Ollama and try again.")
+
+    _decision_download_task = asyncio.create_task(download())
+    return dict(_decision_download)
 
 
 # ── Live system health (replaces the hard-coded sidebar values) ──────────────

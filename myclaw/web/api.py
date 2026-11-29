@@ -332,6 +332,12 @@ async def get_status():
 
 @app.get("/api/agents")
 async def get_agents():
+    """Agents for the sidebar.
+
+    A graveyard that cannot be read must not break the whole list (it was an
+    HTTP 500 on every page load); the agents are returned and the problem is
+    reported in ``warning`` so the UI can show it.
+    """
     config = load_config()
     defaults = config.agents.defaults
     agents = [
@@ -350,7 +356,15 @@ async def get_agents():
             "system_prompt": na.system_prompt or "",
             "description": getattr(na, "description", "") or "",
         })
-    return {"agents": agents}
+    warning = ""
+    try:
+        from myclaw.evolve import LifecycleError, fusion_blocks_agent
+
+        agents = [a for a in agents if not fusion_blocks_agent(a["name"])]
+    except LifecycleError as exc:
+        warning = f"Some agents may be inactive: {exc}"
+        logger.warning("Agent list returned without the graveyard check: %s", exc)
+    return {"agents": agents, "warning": warning}
 
 
 # ── Admin Dashboard API ─────────────────────────────────────────────────────

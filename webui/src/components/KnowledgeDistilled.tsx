@@ -230,7 +230,7 @@ const KnowledgeDistilled: React.FC<{ base: string; onOpenNote: (permalink: strin
                   {decisionStatus.error ? ` · ${decisionStatus.error}` : ''}
                   {decisionStatus.mode !== 'rules' ? ` · ${decisionStatus.timeout_ms} ms deadline` : ''}
                 </div>
-                {decisionStatus.mode !== 'rules' && (
+                {(decisionStatus.mode === 'local' || decisionStatus.mode === 'rules_then_local') && (
                   <button type="button" className="ghost-btn" disabled={decisionStatus.state === 'warming'}
                     onClick={warmDecision} title="Retry after starting or loading the local model server">
                     {decisionStatus.state === 'warming' ? 'Warming…' : 'Warm / retry local model'}

@@ -14,9 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in this mode; failed or changed migrations report unavailable data recovery.
   Ordinary updates, Doctor and Web UI defaults retain their backup safeguards.
 - Updater protocol 6 carries the no-backup option across updater handoffs.
+- Models → Add provider: a **BytePlus ModelArk (DeepSeek)** preset
+  (OpenAI-compatible, `https://ark.ap-southeast.bytepluses.com/api/v3`) that
+  also fills the DeepSeek model names.
 
 ### Fixed
 
+- Opening an agent from the sidebar no longer answers HTTP 500. A direct
+  conversation whose address (`dm-<slug>`) was already used by another
+  conversation or a group channel now gets its own address, and a retired or
+  unknown agent explains what to do instead of failing. The agent list also
+  loads when the graveyard file cannot be read, showing a warning instead of
+  an error page.
 - Update data backups (updater protocol 7): live SQLite databases are copied
   consistently (online-backup API, no stray `-wal`/`-shm` files); files that
   change or disappear while ZenSynora runs no longer abort or corrupt the backup;

@@ -173,6 +173,7 @@ export interface Job {
   doctor_plan?: {
     id?: string; agent?: string; team_agents?: string[]; reason?: string; fallback_reason?: string;
     tools?: string[]; requires_approval?: boolean;
+    ai_finish?: boolean; supervisors?: string[]; mindy_reason?: string; skills?: string[];
     subtasks?: { name: string; prompt: string; agents: string[] }[];
   };
   name: string;

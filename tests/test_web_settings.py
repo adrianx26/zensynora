@@ -87,6 +87,173 @@ def test_knowledge_decision_settings_require_a_loopback_model(client):
     assert c.get("/api/settings").json()["config"]["knowledge"]["decision_model"] == "small-local"
 
 
+def test_cloud_decisions_require_explicit_cloud_strategy(client, monkeypatch):
+    from myclaw.knowledge import decision
+
+    monkeypatch.setattr(decision, "set_options", lambda **kwargs: None)
+    c, _ = client
+    change = {"knowledge.decision_provider": "openai", "knowledge.decision_model": "gpt-4o-mini"}
+    assert c.put("/api/settings", json={"changes": {**change, "knowledge.decision_mode": "local"}}).status_code == 400
+    assert c.put("/api/settings", json={"changes": {
+        **change, "knowledge.decision_mode": "cloud",
+    }}).status_code == 400
+    saved = c.put("/api/settings", json={"changes": {
+        **change, "knowledge.decision_mode": "cloud", "providers.openai.api_key": "test-key",
+    }})
+    assert saved.status_code == 200, saved.text
+    assert c.get("/api/settings").json()["config"]["knowledge"]["decision_mode"] == "cloud"
+    assert c.put("/api/settings", json={"changes": {
+        "knowledge.decision_provider": "ollama",
+    }}).status_code == 400
+
+
+def test_decision_download_rejects_bad_names_and_remote_server(client):
+    c, _ = client
+    assert c.post("/api/settings/decision-download", json={"model": "../bad name"}).status_code == 400
+    assert c.put("/api/settings", json={"changes": {
+        "providers.ollama.base_url": "https://example.com",
+    }}).status_code == 200
+    response = c.post("/api/settings/decision-download", json={"model": "qwen2.5:0.5b"})
+    assert response.status_code == 400
+    assert "loopback" in response.json()["detail"]
+
+
+def test_decision_download_routes_report_success(client, monkeypatch):
+    import time
+    from myclaw.web import settings_api
+
+    class Stream:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        def raise_for_status(self):
+            pass
+
+        async def aiter_lines(self):
+            yield '{"status":"success"}'
+
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        def stream(self, *args, **kwargs):
+            return Stream()
+
+    monkeypatch.setattr(settings_api, "_decision_download_task", None)
+    monkeypatch.setattr(settings_api, "_decision_download", {"state": "idle"})
+    monkeypatch.setattr(settings_api.httpx, "AsyncClient", Client)
+    c, _ = client
+    with c:
+        assert c.post("/api/settings/decision-download", json={"model": "qwen2.5:0.5b"}).status_code == 200
+        deadline = time.monotonic() + 2
+        status = c.get("/api/settings/decision-download").json()
+        while status["state"] == "downloading" and time.monotonic() < deadline:
+            time.sleep(0.01)
+            status = c.get("/api/settings/decision-download").json()
+        assert status["state"] == "complete"
+
+
+@pytest.mark.asyncio
+async def test_decision_download_streams_and_reports_completion(monkeypatch):
+    from myclaw.web import settings_api
+    from myclaw import provider
+
+    requests = []
+
+    class Stream:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        def raise_for_status(self):
+            pass
+
+        async def aiter_lines(self):
+            yield '{"status":"pulling"}'
+            yield '{"status":"success"}'
+
+    class Client:
+        def __init__(self, **kwargs):
+            assert kwargs["trust_env"] is False
+            assert kwargs["follow_redirects"] is False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        def stream(self, method, url, **kwargs):
+            requests.append((method, url, kwargs["json"]))
+            return Stream()
+
+    monkeypatch.setattr(settings_api, "_decision_download_task", None)
+    monkeypatch.setattr(settings_api, "_decision_download", {"state": "idle"})
+    monkeypatch.setattr(settings_api.httpx, "AsyncClient", Client)
+    monkeypatch.setattr(provider, "provider_endpoint", lambda *_: {
+        "base_url": "http://localhost:11434", "api_key": ""})
+    response = await settings_api.decision_download(settings_api.DecisionDownload(model="qwen2.5:0.5b"))
+    assert response["state"] == "downloading"
+    await settings_api._decision_download_task
+    assert (await settings_api.decision_download_status())["state"] == "complete"
+    assert requests == [("POST", "http://127.0.0.1:11434/api/pull",
+                         {"model": "qwen2.5:0.5b", "stream": True})]
+
+
+@pytest.mark.asyncio
+async def test_decision_download_reports_ollama_failure(monkeypatch):
+    from myclaw.web import settings_api
+    from myclaw import provider
+
+    class FailedStream:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        def raise_for_status(self):
+            pass
+
+        async def aiter_lines(self):
+            yield '{"error":"model not found"}'
+
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        def stream(self, *args, **kwargs):
+            return FailedStream()
+
+    monkeypatch.setattr(settings_api, "_decision_download_task", None)
+    monkeypatch.setattr(settings_api, "_decision_download", {"state": "idle"})
+    monkeypatch.setattr(settings_api.httpx, "AsyncClient", Client)
+    monkeypatch.setattr(provider, "provider_endpoint", lambda *_: {
+        "base_url": "http://127.0.0.1:11434", "api_key": ""})
+    await settings_api.decision_download(settings_api.DecisionDownload(model="missing"))
+    await settings_api._decision_download_task
+    status = await settings_api.decision_download_status()
+    assert status["state"] == "failed"
+    assert "model not found" in status["message"]
+
+
 def test_remote_clients_are_refused(client):
     from myclaw.web import settings_api
 

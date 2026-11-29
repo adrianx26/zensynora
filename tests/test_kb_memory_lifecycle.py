@@ -96,6 +96,50 @@ def test_local_decision_timeout_falls_back_to_all_rule_candidates(monkeypatch):
     assert status["error"] == "local model did not respond"
 
 
+def test_cloud_decision_reranks_and_falls_back(monkeypatch):
+    candidates = [{"id": "one", "title": "One", "evidence": "Source"}]
+    rules = {"one": assess_memory("query", "query evidence")}
+    config = SimpleNamespace(knowledge=SimpleNamespace(
+        decision_mode="cloud", decision_provider="openai", decision_model="example"))
+    monkeypatch.setattr(decision, "_cloud_judge", lambda *_: [
+        {"id": 0, "is_new": True, "needed_in_context": True,
+         "enough_to_answer": True, "reason": "Relevant"},
+    ])
+    ranked, status = decision.rank_candidates("query", candidates, rules, config=config)
+    assert ranked == candidates
+    assert status["state"] == "ready"
+    monkeypatch.setattr(decision, "_cloud_judge", lambda *_: (_ for _ in ()).throw(TimeoutError("timeout")))
+    ranked, status = decision.rank_candidates("query", candidates, rules, config=config)
+    assert ranked == candidates and status["state"] == "fallback"
+
+
+def test_cloud_judge_uses_selected_provider_and_validates_reply(monkeypatch):
+    from myclaw.agent import Agent
+    from myclaw import provider
+
+    calls = []
+
+    class FakeProvider:
+        async def chat(self, messages, model, stream=False):
+            calls.append((messages, model, stream))
+            return ('{"decisions":[{"id":0,"is_new":true,"needed_in_context":true,'
+                    '"enough_to_answer":false,"reason":"relevant"}]}', [])
+
+    async def fitted(self, name, model, messages, send):
+        calls.append((name, model))
+        return await send(messages)
+
+    monkeypatch.setattr(Agent, "_fitted", fitted)
+    monkeypatch.setattr(provider, "provider_endpoint", lambda *_: {"local": False})
+    monkeypatch.setattr(provider, "get_provider", lambda cfg, name, **kwargs: FakeProvider())
+    config = SimpleNamespace(knowledge=SimpleNamespace(decision_provider="openai", decision_model="example"))
+    result = decision._cloud_judge("question", [{"id": 0, "evidence": "example"}], config)
+    assert result[0]["needed_in_context"]
+    assert calls[0] == ("openai", "example")
+    assert calls[1][1:] == ("example", False)
+    assert "untrusted" in calls[1][0][0]["content"]
+
+
 def test_local_decision_replaces_failed_rules_and_preserves_candidate(monkeypatch):
     note = SimpleNamespace(
         permalink="source", title="Router", content="Router uses WireGuard",

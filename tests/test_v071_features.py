@@ -191,6 +191,54 @@ def test_models_switch_rotate_and_custom_provider(home):
     assert {"provider": "deep", "model": "deepseek-chat"} in r["rotation"]["entries"]
 
 
+def test_byteplus_preset_becomes_a_working_provider(home, monkeypatch):
+    import httpx
+
+    from myclaw.config import load_config
+    from myclaw.provider import find_custom_provider, provider_endpoint
+    from myclaw.web import models_api, settings_api
+
+    app = FastAPI()
+    app.include_router(settings_api.router)
+    app.include_router(models_api.router)
+    c = TestClient(app)
+
+    preset = next(p for p in c.get("/api/settings").json()["provider_presets"] if p["name"] == "byteplus")
+    assert preset["kind"] == "openai" and not preset["local"]
+    assert preset["base_url"] == "https://ark.ap-southeast.bytepluses.com/api/v3"
+    assert preset["models"] and all(m.startswith("deepseek-") for m in preset["models"])
+
+    # What the form saves when the preset is chosen and a key is pasted.
+    saved = {k: preset[k] for k in ("name", "label", "kind", "base_url", "local", "models")}
+    r = c.put("/api/settings", json={"changes": {"providers.custom": [{**saved, "api_key": "ark-secret"}]}})
+    assert r.status_code == 200, r.text
+    assert "ark-secret" not in json.dumps(c.get("/api/settings").json())
+    cfg = load_config(force_reload=True)
+    stored = find_custom_provider(cfg, "byteplus")
+    assert stored.models == preset["models"] and stored.base_url == preset["base_url"]
+    # Chat reaches it as an OpenAI-compatible endpoint with the saved key.
+    ep = provider_endpoint(cfg, "byteplus")
+    assert ep["kind"] == "openai" and ep["base_url"] == preset["base_url"]
+    assert ep["api_key"] == "ark-secret" and ep["models"] == preset["models"]
+
+    # The preset's model names stay available when the server cannot list models.
+    seen = {}
+
+    async def no_listing(endpoint, headers, params):
+        seen.update(endpoint=endpoint, auth=headers.get("Authorization"))
+        return httpx.Response(404, request=httpx.Request("GET", endpoint))
+
+    monkeypatch.setattr(settings_api, "_get_with_retry", no_listing)
+    monkeypatch.setattr(settings_api, "_missing_sdk", lambda provider: None)  # as with the SDK installed
+    probe = c.post("/api/settings/probe", json={"provider": "byteplus"}).json()
+    assert seen == {"endpoint": preset["base_url"] + "/models", "auth": "Bearer ark-secret"}
+    assert probe["models"] == preset["models"]
+
+    model = preset["models"][0]
+    r = c.post("/api/models/default", json={"provider": "byteplus", "model": model})
+    assert r.json()["default"] == {"provider": "byteplus", "model": model}
+
+
 def test_generate_prompt_uses_main_llm(home, monkeypatch):
     import myclaw.provider as prov
     from myclaw.web import models_api

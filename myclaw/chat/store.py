@@ -400,7 +400,14 @@ def is_legacy_fusion_dm(ch: dict[str, Any]) -> bool:
 
 
 def dm_channel(agent: str) -> dict[str, Any]:
-    """The direct-message channel for one agent (created on first use)."""
+    """The direct-message channel for one agent (created on first use).
+
+    The address is ``dm-<slug>``, so two agents whose names slugify the same
+    (``Harness2_Expert_Agent`` and ``Harness2-Expert-Agent``) or a group channel
+    with that name would share one id. A DM that belongs to another agent is
+    then given its own address instead of failing: opening an agent from the
+    sidebar must never be an error (it was an HTTP 500).
+    """
     cid = f"dm-{slug(agent)}"
     ch = get_channel(cid)
     if ch:
@@ -418,10 +425,23 @@ def dm_channel(agent: str) -> dict[str, Any]:
                           (json.dumps([agent]), time.time(), cid))
                 c.execute("DELETE FROM fusion_retired_dms WHERE channel_id = ?", (cid,))
             return get_channel(cid)
-        if ch["kind"] != "dm" or ch["members"] != [agent]:
-            raise ValueError("This DM address belongs to another conversation; choose a different agent name.")
-        return ch
+        if ch["kind"] == "dm" and ch["members"] == [agent]:
+            return ch
+        return _own_dm(agent, cid)
     return create_channel(agent, [agent], kind="dm", channel_id=cid)
+
+
+def _own_dm(agent: str, taken: str) -> dict[str, Any]:
+    """A DM for ``agent`` under an address of its own (``taken`` is in use)."""
+    base = f"dm-{slug(agent)}"
+    for n in range(2, 100):
+        cid = f"{base}-{n}"
+        ch = get_channel(cid)
+        if ch is None:
+            return create_channel(agent, [agent], kind="dm", channel_id=cid)
+        if ch["kind"] == "dm" and ch["members"] == [agent]:
+            return ch
+    raise ValueError(f"Too many conversations use the address {taken}; rename the agent or delete an old DM.")
 
 
 def ensure_default_channel(default_agent: str = "default") -> dict[str, Any]:

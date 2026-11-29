@@ -1537,7 +1537,8 @@ _provider_cache_ttl: float = 300.0  # 5 minutes default TTL
 _provider_lock = threading.Lock()
 
 
-def get_provider(config, provider_name: str = "ollama", key_id: Optional[str] = None) -> BaseLLMProvider:
+def get_provider(config, provider_name: str = "ollama", key_id: Optional[str] = None, *,
+                 use_cache: bool = True) -> BaseLLMProvider:
     """Return an initialised provider instance for *provider_name*.
 
     Uses a TTL-based cache with config mtime invalidation. If the config
@@ -1576,7 +1577,7 @@ def get_provider(config, provider_name: str = "ollama", key_id: Optional[str] = 
     # Thread-safe provider cache access with TTL check
     with _provider_lock:
         now = time.time()
-        cached_entry = _provider_cache.get(cache_key)
+        cached_entry = _provider_cache.get(cache_key) if use_cache else None
         cached_time = _provider_cache_timestamps.get(cache_key, 0)
 
         if cached_entry is not None:
@@ -1623,8 +1624,9 @@ def get_provider(config, provider_name: str = "ollama", key_id: Optional[str] = 
                     cfg_timeout = int(getattr(pcfg, "timeout_seconds", 0) or 0)
                     if cfg_timeout > 0:
                         provider.client.timeout = cfg_timeout
-        _provider_cache[cache_key] = provider
-        _provider_cache_timestamps[cache_key] = now
+        if use_cache:
+            _provider_cache[cache_key] = provider
+            _provider_cache_timestamps[cache_key] = now
         return provider
 
 

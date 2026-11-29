@@ -99,7 +99,12 @@ function App() {
   useEffect(() => { store(CHANNEL_KEY, channelId); }, [channelId]);
 
   const loadAgents = useCallback(() => {
-    api<{ agents: AgentInfo[] }>('/api/agents').then(d => setAgents(d.agents || [])).catch(() => { /* health shows it */ });
+    api<{ agents: AgentInfo[]; warning?: string }>('/api/agents')
+      .then(d => {
+        setAgents(d.agents || []);
+        if (d.warning) setError(d.warning);  // the list still loads; the problem is shown
+      })
+      .catch(() => { /* health shows it */ });
   }, []);
 
   const loadChannels = useCallback(() => {

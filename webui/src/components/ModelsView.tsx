@@ -12,7 +12,7 @@ import { useAutoClear } from '../notice';
 const keyLabel = (keysMap: ProviderKeysMap | null, provider: string, key?: string): string =>
   (key ? keysMap?.[provider]?.keys.find(k => k.id === key)?.label || key : '');
 
-interface Preset { name: string; label: string; kind: 'openai' | 'ollama'; base_url: string; local: boolean; free?: boolean }
+interface Preset { name: string; label: string; kind: 'openai' | 'ollama'; base_url: string; local: boolean; free?: boolean; models?: string[] }
 
 interface CustomProvider {
   name: string; label: string; kind: 'openai' | 'ollama'; base_url: string; api_key: string;
@@ -310,7 +310,7 @@ const ModelsView: React.FC<Props> = ({ onChanged }) => {
                   <div className="chip-row">
                     {settings.provider_presets.map(p => (
                       <button key={p.name} className="chip" title={p.base_url}
-                        onClick={() => setEdit({ index: null, p: { ...BLANK, name: p.name, label: p.label, kind: p.kind, base_url: p.base_url, local: p.local } })}>
+                        onClick={() => setEdit({ index: null, p: { ...BLANK, name: p.name, label: p.label, kind: p.kind, base_url: p.base_url, local: p.local, models: [...(p.models ?? [])] } })}>
                         {p.label}{p.local ? ' · local' : ''}{p.free ? ' · free tier' : ''}
                       </button>
                     ))}

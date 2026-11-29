@@ -69,6 +69,53 @@ def test_mentions_ignore_case(chat_app):
     assert [m["sender"] for m in msgs if m["role"] == "agent"] == ["Executor"]
 
 
+def test_opening_an_agent_dm_never_answers_500(home):  # noqa: F811
+    """A DM address shared with another conversation or a group channel used to
+    raise an unhandled ValueError (HTTP 500) when the agent was opened."""
+    from myclaw.chat import store
+    from myclaw.web import chat_api
+
+    store.create_channel("general", ["default"], channel_id="general")
+    chat_api.set_registry_getter(lambda: {"default": 1, "Harness2_Expert_Agent": 1, "Harness2-Expert-Agent": 1})
+    app = FastAPI()
+    app.include_router(chat_api.router)
+    c = TestClient(app, raise_server_exceptions=False)
+
+    first = c.get("/api/channels/dm/Harness2_Expert_Agent")
+    assert first.status_code == 200, first.text
+    assert first.json()["members"] == ["Harness2_Expert_Agent"]
+    # The same address, now used by a group channel: the agent gets its own DM.
+    store.update_channel("dm-harness2_expert_agent", members=["default"])
+    again = c.get("/api/channels/dm/Harness2_Expert_Agent")
+    assert again.status_code == 200, again.text
+    assert again.json()["id"] != "dm-harness2_expert_agent"
+    assert again.json()["members"] == ["Harness2_Expert_Agent"]
+    # A name that slugifies the same as another agent's DM also gets its own.
+    other = c.get("/api/channels/dm/Harness2-Expert-Agent")
+    assert other.status_code == 200, other.text
+    assert other.json()["id"] not in {"dm-harness2_expert_agent", again.json()["id"]}
+    # Reopening returns the same conversation (no duplicates).
+    assert c.get("/api/channels/dm/Harness2_Expert_Agent").json()["id"] == again.json()["id"]
+    # A deleted agent is explained, not a 500.
+    gone = c.get("/api/channels/dm/Ghost_Agent")
+    assert gone.status_code == 400 and "Unknown agent" in gone.json()["detail"]
+
+
+def test_agent_list_survives_an_unreadable_graveyard(home, monkeypatch):  # noqa: F811
+    from myclaw import evolve
+    from myclaw.web import api as web_api
+
+    def broken():
+        raise evolve.LifecycleError("Invalid agents-graveyard.json; preserve it and repair or restore the file.")
+
+    monkeypatch.setattr(evolve, "_read_trash", broken)
+    c = TestClient(web_api.app, headers={"X-ZenSynora-UI": "1"}, raise_server_exceptions=False)
+    r = c.get("/api/agents")
+    assert r.status_code == 200, r.text
+    assert [a["name"] for a in r.json()["agents"]][0] == "default"
+    assert "agents-graveyard.json" in r.json()["warning"]
+
+
 def test_answers_cut_off_by_a_restart_do_not_stay_typing(home):  # noqa: F811
     from myclaw.chat import store
     from myclaw.web import chat_api
