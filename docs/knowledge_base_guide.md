@@ -638,20 +638,76 @@ the next run continues where the last one stopped.
   every 40 000 characters, so a section never starts mid-word. A single
   document may contribute up to 4 000 000 characters and a file may be up to
   2 GB; a document behind a URL gets 200 MB instead of the 10 MB a web page
-  gets. PDFs are read page by page (up to 2 000 pages).
+  gets. PDFs are read page by page (up to 2 000 pages). A **CSV/TSV** is read
+  row by row (no 200-row cut), a **JSONL** record by record, and a **JSON**
+  file is split at its top-level keys instead of being cut at 60 000
+  characters; a file of a repository or folder is kept in parts of 10 500
+  characters instead of being truncated to one.
 * **Resume.** Each document records where reading stopped — a **character
   offset** for text, a **page number** for a PDF — in the source's saved state.
   The next run of the same source starts there instead of at the beginning, so
   a file larger than one run's budget is read completely over several runs
   without writing the same notes twice. A finished source resumes at the start.
-* **Assimilation reads the file first, in up to 8 passes.** When you name a
-  file, it is read pass after pass (each pass continuing at the resume point,
+* **A document behind a URL is downloaded once.** It is streamed to a file and
+  then read in passes like a local file, so a 200 MB PDF is continued by the
+  next pass instead of being downloaded again.
+* **Assimilation reads the file first, in passes until its end.** When you name
+  a file, it is read pass after pass (each pass continuing at the resume point,
   with a fair share of the notes) *before* the web research starts, so the
   research is planned on the whole document rather than its first page. The
-  report says how many `parts` were read.
+  report says how many `parts` were read and **how much of the source was
+  read** (`Read 1 234 567 of 1 234 567 bytes (100 %)`); a partial read is
+  reported as such and is **not** counted as a success.
 * **Nothing is silently dropped.** When a limit is reached the note says so
   (how much was read, where the next run continues) and the run reports it as
   skipped with the reason.
+
+#### Every fact keeps its source (2026-11-30)
+
+A fact with no source is not a source of truth. Every element the ingester
+reads — a date, a number, a version, an address, a name, a step, a timeline
+event — is written on the fact line with the place it came from:
+
+```
+- [date] 2026-11-05 (source: https://example.com/nas#setup@13)
+```
+
+The part after `#` is the **locator**: the section key and the character
+offset in the text that says it (a page number for a PDF). The same element
+found twice is one fact with both places (`… (+1 more)`), and dates written
+differently (`2026-01-02`, `2 Jan 2026`, `Jan 2, 2026`) are one element.
+
+* **Elements are capped per category**, not by one global 40: a long document
+  keeps all its dates and numbers instead of losing them to a handful of names,
+  and a procedure keeps every step.
+* **A timeline** (`## Timeline`) lists the dated events oldest first, each with
+  its locator. A bare year or a version number is not an event.
+* **Entities.** A name the source really uses becomes an entity note
+  (`entity-<name>-<hash>`, tags `entity` + its kind) and the source links to it
+  with `mentions`. Two spellings of one name are one entity (aliases), and a
+  fragment of a longer name ("Popescu" after "Adrian Popescu") is not a second
+  one.
+* **Typed relations.** Two sources that share a name, a version, a date or an
+  address are linked with `mentions`, `same_version`, `same_date` or
+  `same_address` (not the vague `related_to`), and the link's strength is the
+  number of elements the pair shares.
+
+#### The model reads the whole source, and may not invent (2026-11-30)
+
+The summary used to be written from the first 6 000 characters of each page.
+Now the text is given to the model in **chunks** (`knowledge.assimilation_chunk_chars`,
+12 000 by default, at most `knowledge.assimilation_max_chunks` per source), so
+a long document is summarised from all of it. Each call is fitted to the
+model's real context.
+
+After the summary is written, every date, number, version, address and URL in
+it is looked up in the text that was really read. What is not there is
+**removed** and reported (`Left out of the summary: N item(s) the sources do
+not contain`), so the note keeps only what the sources say.
+`knowledge.assimilation_verify = false` turns the check off.
+
+`read_knowledge` returns a long note in **pages** of about 6 000 characters and
+says the offset for the next one, instead of cutting the rest away.
 
 **It never blocks the Web UI.** The dialog is a floating panel, not a modal:
 pressing *Assimilate* starts a background job on the server and closes the

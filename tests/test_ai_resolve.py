@@ -20,7 +20,7 @@ def _fake(monkeypatch, answers, seen=None):
     """complete_with_fallback that answers from ``answers`` (a list, in order)."""
     it = iter(answers)
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         if seen is not None:
             seen.append(messages)
         a = next(it)

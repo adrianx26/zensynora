@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import logging
@@ -29,7 +30,7 @@ import socket
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import BinaryIO, Dict, List, Optional, Tuple
 from urllib.parse import quote, urljoin, urlparse
 
 from .documents import kind_of, read_document, read_text_all
@@ -147,7 +148,8 @@ def _deadline_error(url: str) -> IngestError:
 
 
 def http_get(url: str, headers: Optional[Dict[str, str]] = None, max_bytes: int = MAX_PAGE_BYTES,
-             timeout: float = HTTP_TIMEOUT, budget: Optional[Budget] = None) -> HttpResponse:
+             timeout: float = HTTP_TIMEOUT, budget: Optional[Budget] = None,
+             sink: Optional[BinaryIO] = None) -> HttpResponse:
     """GET with address checks on every hop, a size cap and a time limit.
 
     2026-10-24 (KB phase 5, review): without a proxy the connection goes to
@@ -157,6 +159,11 @@ def http_get(url: str, headers: Optional[Dict[str, str]] = None, max_bytes: int 
     the connection (DNS rebinding) cannot reach a local address. The budget's
     deadline and cancel flag stop the download between chunks; the whole
     request never takes longer than ``timeout``.
+
+    2026-11-30: with ``sink`` every chunk is written to that file instead of
+    being kept in memory, and ``content`` is empty (the caller reads the
+    file). A 200 MB PDF is then never held in RAM. Every check above still
+    runs on every hop; without ``sink`` nothing changes.
     """
     import time as _time
 
@@ -209,7 +216,10 @@ def http_get(url: str, headers: Optional[Dict[str, str]] = None, max_bytes: int 
                     if size > max_bytes:
                         raise IngestError(f"'{clean_url(current)}' is larger than "
                                           f"{max_bytes // 1_000_000} MB; it is not imported.")
-                    chunks.append(chunk)
+                    if sink is not None:
+                        sink.write(chunk)
+                    else:
+                        chunks.append(chunk)
                 return HttpResponse(r.status_code, current, b"".join(chunks),
                                     {k.lower(): v for k, v in r.headers.items()})
         except httpx.TimeoutException as e:
@@ -230,17 +240,8 @@ _DOC_TYPES = {"application/pdf": ".pdf",
               "text/plain": ".txt"}
 
 
-def fetch_url(url: str, budget: Budget) -> Document:
-    """A web page (or a document behind a URL) as a :class:`Document`."""
-    from .html_text import html_to_document
-
-    shown = clean_url(url)  # never store / show credentials of the URL
-    # 2026-11-30: a document behind a URL (PDF, Word, Excel, e-book…) is often
-    # much larger than a web page, so it is downloaded up to ``MAX_DOC_BYTES``
-    # and then read in parts like a local file.
-    looks_like_doc = kind_of(Path(urlparse(url).path)) not in ("", "html", "code")
-    r = http_get(url, budget=budget,
-                 max_bytes=MAX_DOC_BYTES if looks_like_doc else MAX_PAGE_BYTES)
+def _check_status(r: HttpResponse, shown: str) -> None:
+    """The HTTP errors every download reports the same way."""
     if r.status == 404:
         raise IngestError(f"'{shown}' was not found (404). Check the address.")
     if r.status in (401, 403):
@@ -248,25 +249,127 @@ def fetch_url(url: str, budget: Budget) -> Document:
                           "download the page and import the file instead.")
     if r.status >= 400:
         raise IngestError(f"'{shown}' answered with HTTP {r.status}; try again later.")
+
+
+def _suffix_for(ctype: str, path: str) -> str:
+    """The file extension a downloaded document is stored under."""
+    ext = Path(path).suffix.lower()
+    suffix = _DOC_TYPES.get(ctype) or ext or ".txt"
+    if suffix == ".txt" and ext in (".md", ".markdown", ".rst"):
+        suffix = ext
+    suffix = re.sub(r"[^\w.]", "", suffix)[:12]
+    return suffix if not suffix or suffix.startswith(".") else "." + suffix
+
+
+def _download_base(workdir: Path, url: str) -> Path:
+    """The stable name of ``url``'s file in ``workdir`` (same URL → same file).
+
+    2026-11-30: the name is the URL's own file name plus a hash of the cleaned
+    URL, so two different addresses that end in ``report.pdf`` do not share a
+    file, and a second pass finds the file the first pass downloaded instead
+    of downloading it again.
+    """
+    parsed = urlparse(url)
+    stem = re.sub(r"[^\w.-]", "_", Path(parsed.path).stem or "download")[:80]
+    digest = hashlib.sha256(clean_url(url).encode("utf-8")).hexdigest()[:12]
+    return workdir / f"{stem}-{digest}"
+
+
+def _cached_download(workdir: Path, base: Path) -> Optional[Path]:
+    """The file an earlier pass already downloaded, if it is there and whole."""
+    for p in workdir.iterdir():
+        if p.name != base.name and not p.name.startswith(base.name + "."):
+            continue
+        if p.name.endswith(".part") or not p.is_file():
+            continue
+        try:
+            if p.stat().st_size > 0:
+                return p
+        except OSError:
+            continue
+    return None
+
+
+class _HtmlInsteadOfDocument(IngestError):
+    """The address looked like a document but the server sent a web page.
+
+    2026-11-30: a login wall or an error page behind a ``.pdf`` address is
+    common; ``fetch_url`` reads it as a page, as it did before.
+    """
+
+    def __init__(self, response: HttpResponse, shown: str):
+        self.response = response
+        ctype = response.headers.get("content-type", "").split(";")[0].strip().lower()
+        super().__init__(f"'{shown}' is {ctype or 'an unknown type'}, not a web page or a "
+                         "supported document.")
+
+
+def download_document(url: str, budget: Budget, workdir: Path, resume: int = 0) -> Document:
+    """A document behind a URL, downloaded once into ``workdir`` and read there.
+
+    2026-11-30: a PDF, Word file, e-book or large text behind a URL used to be
+    downloaded into memory and read in a single pass, so a 200 MB PDF was
+    never continued. The body now goes straight to a file in ``workdir``
+    (``http_get(..., sink=...)``) and is read from there with ``resume``, like
+    a local file: a second pass reuses the file instead of downloading it
+    again and continues where the first pass stopped.
+
+    ``workdir`` belongs to the caller (it is created and deleted there); this
+    function never deletes it.
+    """
+    workdir = Path(workdir)
+    if not workdir.is_dir():
+        raise IngestError(f"The download folder '{workdir}' does not exist; create it and try "
+                          "again.")
+    shown = clean_url(url)  # never store / show credentials of the URL
+    base = _download_base(workdir, url)
+    path = _cached_download(workdir, base)
+    if path is None:
+        path, r = _download_to(workdir, base, url, budget, shown)
+        ctype = r.headers.get("content-type", "").split(";")[0].strip().lower()
+        if ctype.startswith("text/html") or ctype in ("application/xhtml+xml",) or "html" in ctype:
+            # 2026-11-30: a page is not a document; the body is handed back so
+            # ``fetch_url`` can read it as a page, and the file is not kept.
+            body = path.read_bytes()
+            path.unlink(missing_ok=True)
+            raise _HtmlInsteadOfDocument(
+                HttpResponse(r.status, r.url, body, r.headers), shown)
+    doc = read_document(path, budget, source=shown, resume=resume)
+    parsed = urlparse(url)
+    doc.permalink_hint = f"web-{parsed.hostname}-{Path(parsed.path).stem}"
+    doc.date = ""
+    return doc
+
+
+def _download_to(workdir: Path, base: Path, url: str, budget: Budget,
+                 shown: str) -> Tuple[Path, HttpResponse]:
+    """Download ``url`` into ``workdir``; returns the file and the response."""
+    part = workdir / (base.name + ".part")
+    try:
+        with open(part, "wb") as sink:
+            # 2026-11-30: the body is not charged to the run's byte budget —
+            # that budget bounds the *text* read, and charging a 200 MB
+            # download would use it up before a single page is read. The
+            # download is bounded by ``MAX_DOC_BYTES``, the deadline and the
+            # cancel flag instead.
+            r = http_get(url, budget=budget, max_bytes=MAX_DOC_BYTES, sink=sink)
+        _check_status(r, shown)
+        ctype = r.headers.get("content-type", "").split(";")[0].strip().lower()
+        path = workdir / (base.name + _suffix_for(ctype, urlparse(r.url).path))
+        part.replace(path)
+        return path, r
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+
+
+def _page_document(r: HttpResponse, budget: Budget, shown: str) -> Document:
+    """A web page (HTML) as a :class:`Document`."""
+    from .html_text import html_to_document
+
     budget.take_bytes(len(r.content))
     ctype = r.headers.get("content-type", "").split(";")[0].strip().lower()
     parsed = urlparse(r.url)
-    ext = Path(parsed.path).suffix.lower()
-    if ctype in _DOC_TYPES or (ctype in ("application/octet-stream", "") and kind_of(Path(parsed.path))
-                               not in ("", "html", "code")):
-        suffix = _DOC_TYPES.get(ctype) or ext or ".txt"
-        if suffix == ".txt" and ext in (".md", ".markdown", ".rst"):
-            suffix = ext
-        with tempfile.TemporaryDirectory(prefix="zensynora-ingest-") as tmp:
-            name = re.sub(r"[^\w.-]", "_", Path(parsed.path).name or "download")[:80]
-            if not name.lower().endswith(suffix):
-                name += suffix
-            path = Path(tmp) / name
-            path.write_bytes(r.content)
-            doc = read_document(path, budget, source=shown)
-        doc.permalink_hint = f"web-{parsed.hostname}-{Path(parsed.path).stem}"
-        doc.date = ""
-        return doc
     if not (ctype.startswith("text/html") or ctype in ("application/xhtml+xml", "") or "html" in ctype):
         raise IngestError(f"'{shown}' is {ctype or 'an unknown type'}, not a web page or a supported "
                           "document.")
@@ -286,6 +389,48 @@ def fetch_url(url: str, budget: Budget) -> Document:
 
     enrich_web_document(doc, shown)
     return doc
+
+
+def fetch_url(url: str, budget: Budget) -> Document:
+    """A web page (or a document behind a URL) as a :class:`Document`."""
+    shown = clean_url(url)  # never store / show credentials of the URL
+    # 2026-11-30: a document behind a URL (PDF, Word, Excel, e-book…) is often
+    # much larger than a web page, so it is downloaded up to ``MAX_DOC_BYTES``
+    # and then read in parts like a local file.
+    looks_like_doc = kind_of(Path(urlparse(url).path)) not in ("", "html", "code")
+    if looks_like_doc:
+        # 2026-11-30: the document branch downloads to a file and reads it from
+        # there (see ``download_document``); the temporary folder belongs to
+        # this call, so nothing is left behind.
+        with tempfile.TemporaryDirectory(prefix="zensynora-ingest-") as tmp:
+            try:
+                return download_document(url, budget, Path(tmp))
+            except _HtmlInsteadOfDocument as e:
+                # a login wall or an error page behind a document address: read
+                # it as a page, as this function did before.
+                return _page_document(e.response, budget, shown)
+    r = http_get(url, budget=budget, max_bytes=MAX_PAGE_BYTES)
+    _check_status(r, shown)
+    ctype = r.headers.get("content-type", "").split(";")[0].strip().lower()
+    parsed = urlparse(r.url)
+    if ctype in _DOC_TYPES or (ctype in ("application/octet-stream", "") and kind_of(Path(parsed.path))
+                               not in ("", "html", "code")):
+        # the URL did not look like a document but the server sent one: the
+        # body is already in memory, so it is written to a temporary file and
+        # read from there (no second download).
+        budget.take_bytes(len(r.content))
+        suffix = _suffix_for(ctype, parsed.path)
+        with tempfile.TemporaryDirectory(prefix="zensynora-ingest-") as tmp:
+            name = re.sub(r"[^\w.-]", "_", Path(parsed.path).name or "download")[:80]
+            if not name.lower().endswith(suffix):
+                name += suffix
+            path = Path(tmp) / name
+            path.write_bytes(r.content)
+            doc = read_document(path, budget, source=shown)
+        doc.permalink_hint = f"web-{parsed.hostname}-{Path(parsed.path).stem}"
+        doc.date = ""
+        return doc
+    return _page_document(r, budget, shown)
 
 
 # ── GitHub ───────────────────────────────────────────────────────────────────
@@ -490,7 +635,7 @@ def local_source(raw: str, budget: Budget, max_files: int, trusted: bool = False
             return None
         # 2026-11-30: a large file of a folder is read in parts too (the run's
         # byte limit decides how much of it is read).
-        text, _more, _read = read_text_all(full, budget, max_chars=300_000)
+        text, _more, _read = read_text_all(full, budget)
         return text
 
     doc = analyze_repo(title=f"{path.name}/ (folder)", source=str(path), kind="folder",

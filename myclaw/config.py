@@ -658,6 +658,17 @@ class KnowledgeConfig(BaseModel):
     # limit cut a long batch short and told the user to run it again. A single
     # request keeps this limit so a stuck download cannot hold a job slot.
     assimilation_job_seconds: int = Field(1800, ge=0, le=86400)
+    # 2026-11-30: how much text one model call of an assimilation sees. The
+    # whole source is read in chunks of this size (map-reduce), so a long
+    # document is summarised from all of it instead of its first 6 000
+    # characters. 0 = the built-in default (12 000).
+    assimilation_chunk_chars: int = Field(0, ge=0, le=200_000)
+    # 2026-11-30: how many chunks of one source reach the model (bounded, so a
+    # huge file cannot cost an unbounded number of calls). 0 = the default (40).
+    assimilation_max_chunks: int = Field(0, ge=0, le=2_000)
+    # 2026-11-30: check the model's summary against the sources and drop the
+    # dates, numbers, versions and addresses they do not contain.
+    assimilation_verify: bool = True
 
     def model_post_init(self, __context) -> None:
         """Materialize legacy auto_extract values before the next config save."""

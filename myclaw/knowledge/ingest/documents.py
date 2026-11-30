@@ -19,7 +19,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
-from .model import Budget, Document, IngestError, MissingDependency, Section
+from .model import (Budget, Document, IngestError, MAX_NOTE_CHARS, MissingDependency,
+                    Section)
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,9 @@ CHUNK_CHARS = 40_000
 MAX_DOCUMENT_CHARS = 4_000_000
 MAX_TABLE_ROWS = 200
 MAX_TABLE_COLS = 30
+# 2026-11-30: a .jsonl file is kept whole, in notes of this many records each
+# (was the first 300 lines only).
+JSONL_RECORDS = 500
 PAGE_GROUP_CHARS = 10_000        # PDF pages are grouped into sections of about this size
 # 2026-10-24 (KB phase 5, review): Word/Excel files are zip archives — their
 # unpacked size is checked before parsing (a small "zip bomb" could fill the
@@ -334,7 +338,8 @@ def split_markdown(text: str) -> Tuple[str, List[Section], str]:
 
 
 def read_text_all(path: Path, budget: Optional[Budget] = None,
-               max_chars: int = MAX_DOCUMENT_CHARS, skip_chars: int = 0
+               max_chars: int = MAX_DOCUMENT_CHARS, skip_chars: int = 0,
+               join: str = "\n\n"
                ) -> Tuple[str, bool, int]:
     """The whole text of a text-like file, read in pieces.
 
@@ -343,7 +348,9 @@ def read_text_all(path: Path, budget: Optional[Budget] = None,
     ``read`` is how many characters were taken (the next run continues there).
     2026-11-30: a large file is read piece by piece instead of being cut at
     ``MAX_TEXT_CHARS``, so a 5 MB Markdown book or a 20 MB log is imported
-    whole.
+    whole. ``join`` is what the pieces are joined with: prose gets a blank
+    line, CSV a line break and JSON nothing (a blank line inside a JSON string
+    would make the file invalid).
     """
     parts: List[str] = []
     total = 0
@@ -368,16 +375,62 @@ def read_text_all(path: Path, budget: Optional[Budget] = None,
         if total >= max_chars:
             more = True
             break
-    return "\n\n".join(parts), more, read
+    return join.join(parts), more, read
 
 
-def _mark_resume(doc: Document, more: bool, read: int) -> None:
-    """Say that the rest of the file was not read, and where to continue."""
+def _file_size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+def _prefix_text(path: Path, chars: int) -> str:
+    """The first ``chars`` characters of a file (what an earlier pass read)."""
+    if chars <= 0:
+        return ""
+    with open(path, "rb") as f:
+        raw = f.read(chars * 4 + 4)   # a UTF-8 character is at most 4 bytes
+    # 2026-11-30: the read can end in the middle of a character, so a strict
+    # decode is retried without the last few bytes before falling back to
+    # Latin-1 (a whole-prefix Latin-1 decode would corrupt a UTF-8 file).
+    for drop in range(4):
+        try:
+            return raw[:len(raw) - drop].decode("utf-8")[:chars]
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1")[:chars]
+
+
+def _mark_resume(doc: Document, more: bool, read: int, text: str = "",
+                 total_bytes: int = 0, path: Optional[Path] = None,
+                 skip_chars: int = 0, can_resume: bool = True) -> None:
+    """Say that the rest of the file was not read, and where to continue.
+
+    2026-11-30: also fills the coverage ledger (``unit``/``read_units``/
+    ``total_units``) with the bytes of the file that were read, so the run can
+    say how much of it it actually read. A file read to the end reports
+    ``read_units == total_units``; a resumed pass counts the part an earlier
+    pass read, so the number only grows.
+    """
+    doc.unit = "bytes"
+    doc.total_units = max(0, int(total_bytes))
     if not more:
+        doc.read_units = doc.total_units
         return
-    doc.resume = read
-    doc.skipped.append("the rest of the file was not read (size or time limit); "
-                       "run it again to continue where this run stopped")
+    read_bytes = len((text or "").encode("utf-8", "replace"))
+    if skip_chars and path is not None:
+        read_bytes += len(_prefix_text(path, skip_chars).encode("utf-8", "replace"))
+    doc.read_units = min(read_bytes, doc.total_units) if doc.total_units else read_bytes
+    if can_resume:
+        doc.resume = read
+        doc.skipped.append("the rest of the file was not read (size or time limit); "
+                           "run it again to continue where this run stopped")
+    else:
+        # 2026-11-30: a JSON file cannot be parsed from the middle, so it is
+        # read from the start each time instead of resuming at an offset.
+        doc.skipped.append("the rest of the file was not read (size or time limit); a JSON "
+                           "file must be read in one piece, so raise the run's size limit")
     doc.stopped = doc.stopped or "size or time limit reached"
 
 
@@ -392,7 +445,7 @@ def _markdown(path: Path, doc: Document, budget: Optional[Budget] = None,
     if not sections:
         doc.summary = ""
     _md_links(text, doc)
-    _mark_resume(doc, more, read)
+    _mark_resume(doc, more, read, text, _file_size(path), path, skip_chars)
 
 
 _MD_LINK = re.compile(r"\[[^\]]*\]\((https?://[^)\s]+)\)")
@@ -408,7 +461,7 @@ def _text(path: Path, doc: Document, budget: Optional[Budget] = None,
           skip_chars: int = 0) -> None:
     text, more, read = read_text_all(path, budget, skip_chars=skip_chars)
     doc.sections = _paragraph_sections(text, doc.title, skip_chars)
-    _mark_resume(doc, more, read)
+    _mark_resume(doc, more, read, text, _file_size(path), path, skip_chars)
 
 
 def _paragraph_sections(text: str, title: str, offset: int = 0) -> List[Section]:
@@ -458,7 +511,7 @@ def _code(path: Path, doc: Document, budget: Optional[Budget] = None,
     doc.kind = "code"
     doc.facts.append(("language", lang or "text"))
     doc.sections = [Section(heading=path.name, text=f"```{lang}\n{text.rstrip()}\n```", key=path.name)]
-    _mark_resume(doc, more, read)
+    _mark_resume(doc, more, read, text, _file_size(path), path, skip_chars)
 
 
 def _html(path: Path, doc: Document, budget: Optional[Budget] = None,
@@ -467,7 +520,7 @@ def _html(path: Path, doc: Document, budget: Optional[Budget] = None,
 
     html, more, read = read_text_all(path, budget, skip_chars=skip_chars)
     html_to_document(html, doc, base_url="")
-    _mark_resume(doc, more, read)
+    _mark_resume(doc, more, read, html, _file_size(path), path, skip_chars)
 
 
 # ── tables ───────────────────────────────────────────────────────────────────
@@ -506,43 +559,144 @@ def _table_section(name: str, rows: List[List[Any]], total_rows: int) -> Section
     return Section(heading=name, text=markdown_table(rows, total_rows), key=name, facts=facts)
 
 
+def _rows_before(path: Path, skip_chars: int, delim: str, header: bool = True) -> int:
+    """Rows an earlier pass already read (so the row numbers keep counting).
+
+    2026-11-30: ``iter_text_chunks`` cuts at a line break, so the prefix ends
+    on a row boundary; parsing it with the same delimiter counts the rows
+    exactly (a quoted field may hold a line break of its own).
+    """
+    if skip_chars <= 0:
+        return 0
+    prefix = _prefix_text(path, skip_chars)
+    n = sum(1 for _ in csv.reader(io.StringIO(prefix), delimiter=delim))
+    return max(0, n - (1 if header else 0))
+
+
 def _csv(path: Path, doc: Document, budget: Optional[Budget] = None,
          skip_chars: int = 0) -> None:
-    text, more, read = read_text_all(path, budget, skip_chars=skip_chars)
+    text, more, read = read_text_all(path, budget, skip_chars=skip_chars, join="\n")
     delim = "\t" if path.suffix.lower() == ".tsv" else None
+    # 2026-11-30: a resumed pass starts after the header row, so the header is
+    # taken from the first line of the file instead of the chunk's first row.
+    head_line = (_prefix_text(path, 8192).split("\n", 1)[0].rstrip("\r")
+                 if skip_chars else "")
     if delim is None:
         try:
-            delim = csv.Sniffer().sniff(text[:4096], delimiters=",;\t|").delimiter
+            delim = csv.Sniffer().sniff(text[:4096] or head_line,
+                                        delimiters=",;\t|").delimiter
         except csv.Error:
             delim = ","
-    reader = csv.reader(io.StringIO(text), delimiter=delim)
-    rows: List[List[Any]] = []
-    total = -1
-    for row in reader:
-        total += 1
-        if len(rows) <= MAX_TABLE_ROWS:
-            rows.append(row)
-    doc.sections = [_table_section(doc.title, rows, max(0, total))]
-    _mark_resume(doc, more, read)
+    header: List[Any] = []
+    if head_line.strip():
+        header = next(csv.reader([head_line], delimiter=delim), [])
+    rows = list(csv.reader(io.StringIO(text), delimiter=delim))
+    if not skip_chars and rows:
+        header, rows = rows[0], rows[1:]
+    total = len(rows)
+    # 2026-11-30: every row that was read is kept (was the first 200 rows), in
+    # sections of MAX_TABLE_ROWS rows; the first one keeps the header row. The
+    # numbering continues from the rows an earlier pass read, so a key never
+    # repeats (a repeated key would look like a part already written).
+    sections: List[Section] = []
+    start = _rows_before(path, skip_chars, delim) + 1
+    for i in range(0, total, MAX_TABLE_ROWS):
+        group = rows[i:i + MAX_TABLE_ROWS]
+        end = start + len(group) - 1
+        sec = _table_section(doc.title, ([header] if header else []) + group, len(group))
+        sec.heading = f"{doc.title} — rows {start}–{end}"
+        sec.key = f"rows-{start}"
+        sections.append(sec)
+        start = end + 1
+    if not sections:
+        if more:
+            # 2026-11-30: nothing was read in this pass (the first piece did
+            # not fit the run's limit), so there is no section to write; the
+            # next run starts at the beginning and writes them all.
+            doc.sections = []
+            _mark_resume(doc, more, read, text, _file_size(path), path, skip_chars)
+            return
+        sec = _table_section(doc.title, [header] if header else [], 0)
+        sec.heading, sec.key = doc.title, f"rows-{start}"
+        sections = [sec]
+    if len(sections) > 1:
+        doc.facts.append(("rows", f"{doc.title}: {total} rows in this part"))
+    doc.sections = sections
+    _mark_resume(doc, more, read, text, _file_size(path), path, skip_chars)
+
+
+def _json_groups(data: Any, limit: int) -> List[Any]:
+    """Split a large JSON value into groups of top-level keys (dict) or items (list).
+
+    2026-11-30: a JSON file bigger than one note is kept whole in several
+    notes instead of being cut; each group is a valid JSON value of its own.
+    """
+    if isinstance(data, dict):
+        items: List[Any] = list(data.items())
+        is_dict = True
+    elif isinstance(data, list):
+        items = list(data)
+        is_dict = False
+    else:
+        return [data]
+
+    def make(group: List[Any]) -> Any:
+        return dict(group) if is_dict else list(group)
+
+    groups: List[Any] = []
+    current: List[Any] = []
+    size = 2  # "{}" or "[]"
+    for item in items:
+        item_size = len(json.dumps(make([item]), indent=2, ensure_ascii=False, default=str))
+        if current and size + item_size > limit:
+            groups.append(make(current))
+            current, size = [item], item_size
+        else:
+            current.append(item)
+            size += item_size
+    if current:
+        groups.append(make(current))
+    return groups or [data]
 
 
 def _json(path: Path, doc: Document, budget: Optional[Budget] = None,
           skip_chars: int = 0) -> None:
-    text, more, read = read_text_all(path, budget, skip_chars=skip_chars)
-    if path.suffix.lower() == ".jsonl":
+    # 2026-11-30: the pieces of a .json file are joined with nothing, so a
+    # JSON string that spans a piece boundary stays valid (a blank line would
+    # break it); .jsonl records are lines, so they are joined with a newline.
+    is_jsonl = path.suffix.lower() == ".jsonl"
+    text, more, read = read_text_all(path, budget, skip_chars=skip_chars,
+                                     join="\n" if is_jsonl else "")
+    if is_jsonl:
         lines = [ln for ln in text.splitlines() if ln.strip()]
         doc.facts.append(("records", f"{len(lines)} lines"))
-        doc.sections = [Section(heading=doc.title, key="data",
-                                text="```json\n" + "\n".join(lines[:300]) + "\n```")]
-        _mark_resume(doc, more, read)
+        # 2026-11-30: every record that was read is kept (was the first 300
+        # lines), in sections of JSONL_RECORDS records. The numbering
+        # continues from the records an earlier pass read, so a key never
+        # repeats (a repeated key would look like a part already written).
+        before = (sum(1 for ln in _prefix_text(path, skip_chars).splitlines() if ln.strip())
+                  if skip_chars else 0)
+        sections: List[Section] = []
+        for i in range(0, len(lines), JSONL_RECORDS):
+            group = lines[i:i + JSONL_RECORDS]
+            start, end = before + i + 1, before + i + len(group)
+            sections.append(Section(heading=f"{doc.title} — records {start}–{end}",
+                                    key=f"jsonl-{start}",
+                                    text="```json\n" + "\n".join(group) + "\n```"))
+        doc.sections = sections or ([Section(heading=doc.title, key=f"jsonl-{before + 1}",
+                                             text="```json\n\n```")] if not more else [])
+        _mark_resume(doc, more, read, text, _file_size(path), path, skip_chars)
         return
     try:
         data = json.loads(text)
     except ValueError as e:
         if more:  # a large file read only in part is not broken JSON
             doc.sections = [Section(heading=doc.title, key="data",
-                                    text="```json\n" + text[:60_000] + "\n```")]
-            _mark_resume(doc, more, read)
+                                    text="```json\n" + text + "\n```")]
+            # 2026-11-30: JSON cannot be parsed from the middle, so the next
+            # run reads it from the start instead of resuming at an offset.
+            _mark_resume(doc, more, read, text, _file_size(path), path, skip_chars,
+                         can_resume=False)
             return
         raise IngestError(f"'{path.name}' is not valid JSON ({e}).") from e
     if isinstance(data, dict):
@@ -551,9 +705,21 @@ def _json(path: Path, doc: Document, budget: Optional[Budget] = None,
     elif isinstance(data, list):
         doc.facts.append(("records", f"{len(data)} items"))
     pretty = json.dumps(data, indent=2, ensure_ascii=False, default=str)
-    if len(pretty) > 60_000:
-        pretty = pretty[:60_000] + "\n… (cut)"
-    doc.sections = [Section(heading=doc.title, key="data", text=f"```json\n{pretty}\n```")]
+    # 2026-11-30: the whole JSON is kept (was cut at 60 000 characters); a
+    # large one becomes several notes, split at top-level keys or items.
+    limit = MAX_NOTE_CHARS * 4
+    if len(pretty) <= limit:
+        doc.sections = [Section(heading=doc.title, key="data", text=f"```json\n{pretty}\n```")]
+    else:
+        groups = _json_groups(data, limit)
+        doc.sections = [
+            Section(heading=f"{doc.title} — part {n}", key=f"json-{n}",
+                    text="```json\n"
+                         + json.dumps(g, indent=2, ensure_ascii=False, default=str) + "\n```")
+            for n, g in enumerate(groups, 1)]
+        doc.facts.append(("parts", f"{len(groups)} parts"))
+    _mark_resume(doc, more, read, text, _file_size(path), path, skip_chars,
+                 can_resume=False)
 
 
 # ── optional readers ─────────────────────────────────────────────────────────
@@ -588,12 +754,17 @@ def _pdf(path: Path, doc: Document, budget: Optional[Budget] = None,
             doc.facts.append(("author", author))
         pages = len(reader.pages)
         doc.facts.append(("pages", str(pages)))
+        # 2026-11-30: the coverage ledger of a PDF counts pages, not bytes.
+        doc.unit = "pages"
+        doc.total_units = pages
+        doc.read_units = min(first_page - 1, pages)
         if first_page > 1:
             doc.facts.append(("continued_from_page", str(first_page)))
         sections: List[Section] = []
         buf: List[str] = []
         start = first_page
         total = 0
+        last_read = first_page - 1
         for i in range(first_page, pages + 1):
             if i > MAX_PDF_PAGES or (budget is not None and budget.out_of_time(margin=10.0)):
                 doc.skipped.append(f"pages {i}–{pages} not read "
@@ -609,6 +780,7 @@ def _pdf(path: Path, doc: Document, budget: Optional[Budget] = None,
             except Exception as e:  # one broken page must not stop the others
                 doc.errors.append(f"page {i}: {e}")
                 text = ""
+            last_read = i
             text = re.sub(r"[ \t]+\n", "\n", text).strip()
             buf.append(text)
             total += len(text)
@@ -623,6 +795,7 @@ def _pdf(path: Path, doc: Document, budget: Optional[Budget] = None,
                 doc.stopped = doc.stopped or "text limit reached"
                 doc.resume = i + 1
                 break
+        doc.read_units = min(last_read, pages)
     except IngestError:
         raise
     except Exception as e:

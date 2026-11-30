@@ -89,7 +89,7 @@ def test_links_of_notes_used_together_get_stronger_once(home):  # noqa: F811
 
 
 def _fake(monkeypatch, answer, seen=None):
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         if seen is not None:
             seen.append(messages)
         if isinstance(answer, Exception):

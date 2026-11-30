@@ -119,7 +119,7 @@ def test_ai_suggest_reads_measurements_and_keeps_to_the_rules(tuned, monkeypatch
     _note("Weather today", "rain", ["news"])
     seen: list = []
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         seen.append(messages)
         return json.dumps({"summary": "Old news is rarely used.", "changes": [
             {"key": "decay_half_life_days", "value": 180, "why": "most notes are older than a year"},

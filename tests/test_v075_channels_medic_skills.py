@@ -186,7 +186,7 @@ def test_diagnose_uses_a_model_and_keeps_only_safe_changes(home, monkeypatch):  
     run = store.start_run(job["id"])
     store.finish_run(run, "error", "", "Error code: 500 something odd")
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         assert "weather status" in messages[1]["content"]
         return (json.dumps({"cause": "The prompt is too vague.", "category": "prompt", "explanation": "x",
                             "job_changes": {"prompt": "Get the weather for Bucharest from wttr.in",

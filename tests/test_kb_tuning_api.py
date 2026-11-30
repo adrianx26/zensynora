@@ -59,7 +59,7 @@ def test_test_bench_feedback_and_decay_digest(client):
 
 
 def test_ai_suggest_route_and_unavailable_model(client, monkeypatch):
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         return json.dumps({"summary": "s", "changes": [{"key": "decay_floor", "value": 0.5, "why": "w"}]}), "p", "m"
 
     monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)

@@ -108,7 +108,7 @@ def test_ai_mode_adds_model_issues_and_quotes_the_note(home, monkeypatch):  # no
     _w("Python", content="Python is a snake.", tags=("programming", "ok"))
     seen = []
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         seen.append(messages)
         return json.dumps({"valid": False, "issues": [
             {"kind": "tag", "item": "programming", "reason": "The note is about the animal.", "fix": "remove_tag"},

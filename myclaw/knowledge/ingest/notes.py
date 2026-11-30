@@ -264,7 +264,8 @@ class _Plan:
 
     def __init__(self, permalink: str, title: str, body: str, tags: List[str],
                  facts: List[Tuple[str, str]], links: List[Tuple[str, str]],
-                 key: str = "", heading: str = ""):
+                 key: str = "", heading: str = "", source: str = "",
+                 sources: Optional[Dict[Tuple[str, str], str]] = None):
         self.permalink = permalink
         self.key = key          # the section this note comes from (continuation)
         self.heading = heading
@@ -273,6 +274,11 @@ class _Plan:
         self.tags = tags
         self.facts = facts
         self.links = links  # (relation, target permalink)
+        # 2026-11-30: where each fact came from (``source#locator``). A fact
+        # without a source is not a source of truth, so the writer puts it on
+        # the fact line and the parser reads it back as ``provenance_path``.
+        self.source = source
+        self.sources = sources or {}
 
 
 def _norm_tags(tags: Sequence[str]) -> List[str]:
@@ -402,7 +408,7 @@ def plan_document(doc: Document, max_notes: int, max_chars: int = MAX_NOTE_CHARS
             body = f"{_source_line(doc)} · part of [[{over_perm}]]\n\n{chunk}"
             parts.append(_Plan(perm, part_title, body, _norm_tags([*tags, *s.tags]),
                                [f for f in facts if f[1]], rels, key=s.key or s.heading,
-                               heading=s.heading))
+                               heading=s.heading, source=doc.source))
 
     # the overview
     diagram = (doc.diagram or "").strip()
@@ -433,6 +439,15 @@ def plan_document(doc: Document, max_notes: int, max_chars: int = MAX_NOTE_CHARS
                   + "; ".join(left_out[:30]) + (" …" if len(left_out) > 30 else "")]
     if diagram:
         lines += ["", "## Diagram", "", "```mermaid", diagram, "```"]
+    # 2026-11-30: the dated events of the source, oldest first, each with the
+    # place it was read from — a date alone is a weak fact, a dated sentence
+    # is an event a reader can use.
+    from .timeline import build_timeline, timeline_markdown
+
+    timeline_body = timeline_markdown(build_timeline(doc))
+    if timeline_body:
+        lines += ["", "## Timeline", "", timeline_body]
+
     if doc.links:
         from .safety import clean_url
 
@@ -462,6 +477,29 @@ def plan_document(doc: Document, max_notes: int, max_chars: int = MAX_NOTE_CHARS
         t = clean_fact(t)
         if t and (c, t) not in facts:
             facts.append((slug(c, 30).replace("-", "_") or "fact", t))
+    # 2026-11-30: every element keeps the place it was read from, so the fact
+    # line says ``(source: <url>#<section>@<offset>)`` and the note can be
+    # checked against the text it came from.
+    fact_sources: Dict[Tuple[str, str], str] = {}
+    for element in getattr(doc, "elements", None) or []:
+        category = slug(element.category, 30).replace("-", "_") or "fact"
+        value = clean_fact(element.value)
+        if not value:
+            continue
+        where = f"{doc.source}#{element.locator}" if element.locator else doc.source
+        fact_sources.setdefault((category, value), where)
+        if len(element.locators) > 1:
+            fact_sources[(category, value)] = where + f" (+{len(element.locators) - 1} more)"
+    # 2026-11-30: the timeline events are facts too, each with the place it was
+    # read from (the sentence around the date).
+    from .timeline import build_timeline, timeline_observations
+
+    for category, value, locator in timeline_observations(build_timeline(doc)):
+        value = clean_fact(value)
+        if value:
+            facts.append((category, value))
+            fact_sources.setdefault((category, value),
+                                    f"{doc.source}#{locator}" if locator else doc.source)
     # 2026-11-30: the overview links to the notes it made (``has_part``), so the
     # graph and the backlinks show the document as one thing instead of a set
     # of notes that only point upwards.
@@ -473,7 +511,8 @@ def plan_document(doc: Document, max_notes: int, max_chars: int = MAX_NOTE_CHARS
         perm = str(info.get("perm") or "")
         if perm and ("has_part", perm) not in overview_links:
             overview_links.append(("has_part", perm))
-    overview = _Plan(over_perm, title, body, tags, facts, overview_links[:MAX_LINKS_LISTED])
+    overview = _Plan(over_perm, title, body, tags, facts, overview_links[:MAX_LINKS_LISTED],
+                     source=doc.source, sources=fact_sources)
     return overview, parts, left_out, diagram
 
 
@@ -549,7 +588,15 @@ def _write(plan: _Plan, base: str, metadata: Dict[str, object],
     old = hit[1] if hit is not None else (None if db is not None else read_note(plan.permalink, base))
     # facts go through the parser, exactly as they will be read back (a
     # trailing "(source: …)" becomes the fact's provenance once KB phase 2 is in)
-    facts = parse_observations("\n".join(f"- [{c}] {t}" for c, t in plan.facts if t and c))
+    # 2026-11-30: the source is written on the fact line, so it survives the
+    # round trip. Before, the line was built without it and every ingested fact
+    # came back with ``provenance_path = None`` — a fact with no source is not
+    # a source of truth.
+    from myclaw.knowledge.parser import format_source
+
+    facts = parse_observations("\n".join(
+        f"- [{c}] {t}" + format_source(plan.sources.get((c, t)) or plan.source)
+        for c, t in plan.facts if t and c))
     rels = [Relation(relation_type=r, target=t) for r, t in plan.links]
     tags = list(plan.tags)
     meta = dict(metadata)
@@ -659,6 +706,55 @@ def save_state(base: str, source: str, done: Dict[str, Dict[str, object]], compl
         logger.info("Ingest: could not save the progress of %s: %s", source, e)
 
 
+def _write_entities(doc: Document, base: str, budget: Optional[Budget],
+                    result: IngestResult) -> List[Tuple[str, str]]:
+    """Write the entity notes of a source and return ``(mentions, permalink)`` links.
+
+    2026-11-30: a name the source really uses becomes a note of its own, so the
+    graph shows the things a document is about instead of only the document.
+    The note says what the source says and where (``mentioned_in`` facts with
+    the locator); nothing is invented. An entity that already exists is not
+    rewritten — the source's mention is added to it.
+    """
+    from .entities import entity_note, extract_entities, find_existing
+    from myclaw.knowledge.parser import Observation, Relation
+    from myclaw.knowledge.storage import read_note, write_note
+
+    entities = extract_entities(doc)
+    if not entities:
+        return []
+    result.entities = len(entities)
+    links: List[Tuple[str, str]] = []
+    for entity in entities:
+        if budget is not None and (budget.room() <= 0 or budget.out_of_time(margin=3.0)):
+            result.skipped.append(f"{len(entities) - len(links)} entity note(s) not written "
+                                  "(note or time limit)")
+            break
+        permalink, title, tags, facts = entity_note(entity, doc.source)
+        existing = find_existing(base, entity)
+        if existing:
+            links.append(("mentions", existing))
+            continue
+        observations = [Observation(category=c, content=t, provenance_path=doc.source)
+                        for c, t in facts]
+        relations = [Relation(relation_type="mentioned_by", target=overview_permalink(doc))]
+        try:
+            write_note(name=permalink, title=title, content=f"*Entity named in {doc.source}*",
+                       tags=tags, observations=observations, relations=relations,
+                       user_id=base, origin="import",
+                       metadata={"source": doc.source, "ingest_kind": "entity",
+                                 "entity_kind": entity.kind,
+                                 "aliases": entity.aliases})
+            if budget is not None:
+                budget.notes_written += 1
+            result.notes.append(NoteRef(permalink, title, "created"))
+            links.append(("mentions", permalink))
+        except Exception as e:  # one entity must not stop the import
+            logger.info("Ingest: could not write entity %s: %s", title, e)
+            result.errors.append(f"could not write the entity note '{title}': {e}")
+    return links
+
+
 def _squash(text: str) -> str:
     return re.sub(r"\s+", " ", text or "").strip()
 
@@ -686,9 +782,25 @@ def write_document_notes(doc: Document, base: str = "default", max_notes: int = 
     from .formats import apply_important_elements
 
     apply_important_elements(doc)
+    # 2026-11-30: the dated events of the source become a timeline, and the
+    # names it uses become entity notes the source links to. Both are built
+    # from the elements that were really read (with their locators), so
+    # nothing is invented.
+    from .timeline import build_timeline, timeline_markdown, timeline_observations
+
+    timeline = build_timeline(doc)
+    if timeline:
+        doc.metadata["timeline_entries"] = len(timeline)
     budget = budget or Budget(max_notes=max_notes, seconds=None)
     result = result or IngestResult(base=base, source=doc.source, kind=doc.kind)
     result.source = doc.source
+    # 2026-11-30: the coverage ledger travels to the result, so the report can
+    # say how much of the source was read instead of claiming success blindly.
+    result.unit = getattr(doc, "unit", "") or ""
+    result.read_units = int(getattr(doc, "read_units", 0) or 0)
+    result.total_units = int(getattr(doc, "total_units", 0) or 0)
+    result.elements = len(getattr(doc, "elements", None) or [])
+    result.timeline = len(timeline)
     # 2026-11-30: the run's limit and this source's limit both apply; the
     # budget's own limit is never lowered (it belongs to the whole run).
     if budget.room() <= 0:
@@ -792,6 +904,15 @@ def write_document_notes(doc: Document, base: str = "default", max_notes: int = 
     if kept:
         result.skipped.append(f"kept your edits: {kept} notes were changed by hand and were not "
                               "updated (move or delete them to get the new version)")
+    # 2026-11-30: the names the source uses become entity notes, and the
+    # overview links to them with ``mentions``. An entity note is written once
+    # per name (its permalink comes from the name), so a second source that
+    # names the same thing adds a mention instead of a duplicate note.
+    entity_links = _write_entities(doc, base, budget, result)
+    if entity_links:
+        overview.links = list(overview.links) + entity_links
+        overview.body += ("\n\n## Entities\n\n"
+                          + "\n".join(f"- [[{target}]]" for _rel, target in entity_links))
     if len(written_parts) < len(parts):
         # list only the notes that exist
         exist = {p.permalink for p in written_parts} | {str(v.get("perm")) for v in earlier.values()}

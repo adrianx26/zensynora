@@ -9,6 +9,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Knowledge base: **every fact keeps its source**. The ingester writes the
+  place a fact was read from on the fact line
+  (`- [date] 2026-11-05 (source: https://example.com/nas#setup@13)`), so
+  `provenance_path` survives the round trip. Before, the line was built
+  without it and every ingested fact came back with no source. The same
+  element found twice is one fact with both places (`… (+1 more)`), and dates
+  written differently (`2026-01-02`, `2 Jan 2026`, `Jan 2, 2026`) are one
+  element.
+- Knowledge base: **elements are capped per category**, not by one global 40,
+  so a long document keeps all its dates and numbers and a procedure keeps
+  every step. Each element carries a locator (section key + character offset,
+  a page for a PDF).
+- Knowledge base: a source gets a **timeline** (`## Timeline`) of its dated
+  events, oldest first, each with its locator; a bare year or a version number
+  is not an event.
+- Knowledge base: the names a source really uses become **entity notes**
+  (`entity-<name>-<hash>`, tags `entity` + kind) and the source links to them
+  with `mentions`. Two spellings of one name are one entity (aliases); a
+  fragment of a longer name is not a second one.
+- Knowledge base: two sources that share a name, a version, a date or an
+  address are linked with `mentions` / `same_version` / `same_date` /
+  `same_address` (not the vague `related_to`), with a strength from the number
+  of shared elements.
+- Knowledge base: the assimilation **model reads the whole source**. The text
+  is given in chunks (`knowledge.assimilation_chunk_chars`, 12 000 by default,
+  at most `knowledge.assimilation_max_chunks` per source) instead of the first
+  6 000 characters, and each call is fitted to the model's real context.
+- Knowledge base: the summary is **checked against the sources**. Every date,
+  number, version, address and URL in it is looked up in the text that was
+  read; what is not there is removed and reported
+  (`knowledge.assimilation_verify`, on by default).
+- Knowledge base: the research questions are **planned from what the source
+  says** (its names, dates and numbers), not only from its title.
+- Knowledge base: the report says **how much of the source was read**
+  (`Read 1 234 567 of 1 234 567 bytes (100 %)`), how many elements, entities
+  and timeline entries it gave, and what was left out of the summary. A
+  partial read is not counted as a success.
+- Knowledge base: a **document behind a URL is downloaded once** (streamed to
+  a file) and then read in passes like a local file, so a 200 MB PDF is
+  continued by the next pass instead of being downloaded again.
+- Knowledge base: **CSV/TSV, JSONL and JSON are read whole** — no 200-row cut,
+  no 300-line cut, no 60 000-character cut; a file of a repository or folder is
+  kept in parts of 10 500 characters instead of being truncated to one.
+- Knowledge base: `read_knowledge` returns a long note in **pages** and says
+  the offset for the next one, instead of cutting the rest away.
+- Settings: `knowledge.assimilation_chunk_chars`,
+  `knowledge.assimilation_max_chunks`, `knowledge.assimilation_verify`.
+
+### Fixed
+
+- Knowledge base: an ingested fact no longer loses its provenance on write
+  (`notes._write` built the fact line without `(source: …)`).
+- Knowledge base: the overview's facts no longer claim the request as their
+  source when a page said them.
+- Knowledge base: assimilation no longer stops at 8 passes of a named file
+  (the pass count is a safety stop, not a content limit).
+
+### Added (earlier in this release)
+
 - Knowledge base: **a batch of several files/URLs has no time limit**. The job
   ends when every request is done instead of being stopped at 30 minutes and
   told to run again. A single request keeps the limit, now a setting

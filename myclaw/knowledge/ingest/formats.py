@@ -35,7 +35,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .model import Document, IngestError, MissingDependency, Section
+from .model import Document, Element, IngestError, MissingDependency, Section
 
 logger = logging.getLogger(__name__)
 
@@ -130,68 +130,166 @@ _NAME_STOP = frozenset({
     "october", "november", "december",
 })
 _SOURCE_LINE_RX = re.compile(r"^\*Source:.*\*$", re.MULTILINE)
+# 2026-11-30: the cap is per category, not one global 40. A page with sixty
+# dates used to lose forty of them because a handful of names filled the list;
+# now each kind of element has its own room, so a long document keeps its
+# dates, its numbers and its names.
+ELEMENT_CAPS: Dict[str, int] = {
+    "date": 200, "number": 200, "version": 120, "email": 60, "url": 120,
+    "section": 120, "code": 40, "step": 60, "name": 200, "event": 120,
+}
+MAX_ELEMENTS = 40  # kept for callers that only want a short list (see ``important_elements``)
+_MONTHS = {m: i for i, m in enumerate(
+    ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+
+
+def normalize_date(value: str) -> str:
+    """An ISO date (``YYYY-MM-DD``) for a date written in any of the forms we read.
+
+    ``2026-01-02``, ``2 Jan 2026``, ``Jan 2, 2026`` and ``02/01/2026`` all
+    become ``2026-01-02``, so the same date found in two sources is one
+    element instead of three. A form that cannot be read is returned as it is
+    (lower-cased and squashed) — never guessed.
+    """
+    text = re.sub(r"\s+", " ", (value or "").strip())
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", text)
+    if m:
+        return text
+    m = re.match(r"^(\d{1,2})\s+([A-Za-z]{3,})\.?\s+(\d{4})$", text)
+    if m and m.group(2)[:3].lower() in _MONTHS:
+        return f"{int(m.group(3)):04d}-{_MONTHS[m.group(2)[:3].lower()]:02d}-{int(m.group(1)):02d}"
+    m = re.match(r"^([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})$", text)
+    if m and m.group(1)[:3].lower() in _MONTHS:
+        return f"{int(m.group(3)):04d}-{_MONTHS[m.group(1)[:3].lower()]:02d}-{int(m.group(2)):02d}"
+    m = re.match(r"^(\d{1,2})[./](\d{1,2})[./](\d{2,4})$", text)
+    if m:
+        day, month, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if year < 100:
+            year += 2000
+        if 1 <= month <= 12 and 1 <= day <= 31:
+            return f"{year:04d}-{month:02d}-{day:02d}"
+    return text.casefold()
+
+
+def normalize_element(category: str, value: str) -> str:
+    """The comparable form of an element (used to merge the same one twice)."""
+    text = re.sub(r"\s+", " ", (value or "").strip())
+    if category == "date":
+        return normalize_date(text)
+    if category == "version":
+        return text.lower().lstrip("v")
+    if category == "number":
+        return text.replace(" ", "").lower()
+    if category in ("name", "section", "event"):
+        return text.casefold()
+    return text.casefold()
+
+
+def _locator(section: Section, offset: int) -> str:
+    """Where in the source an element was read (``key@offset``)."""
+    key = section.key or section.heading or "text"
+    return f"{key}@{max(0, int(offset))}"
+
+
+def extract_elements(doc: Document) -> List[Element]:
+    """Every element of a document, with the place it came from.
+
+    2026-11-30: this replaces the single global list. Each section is scanned
+    on its own, so an element carries a locator (``section-key@offset``) and a
+    fact in a note can be traced back to the text that says it. The caps are
+    per category (``ELEMENT_CAPS``), so a long document keeps all its dates
+    instead of losing them to a handful of names. Deterministic: no model
+    call, works offline.
+    """
+    from .model import Element
+
+    found: List[Element] = []
+    by_key: Dict[Tuple[str, str], Element] = {}
+
+    def add(category: str, value: str, locator: str) -> None:
+        value = re.sub(r"\s+", " ", value or "").strip(" .,;:")
+        if not value or len(value) > 200:
+            return
+        normalized = normalize_element(category, value)
+        key = (category, normalized)
+        hit = by_key.get(key)
+        if hit is not None:
+            if locator and locator not in hit.locators and len(hit.locators) < 20:
+                hit.locators.append(locator)
+            return
+        cap = ELEMENT_CAPS.get(category, 100)
+        if sum(1 for e in found if e.category == category) >= cap:
+            return
+        element = Element(category=category, value=value, locator=locator,
+                          normalized=normalized, locators=[locator] if locator else [])
+        by_key[key] = element
+        found.append(element)
+
+    blocks: List[Tuple[Section, str]] = []
+    if (doc.summary or "").strip():
+        blocks.append((Section(heading="summary", text=doc.summary, key="summary"), doc.summary))
+    for section in doc.norm_sections():
+        blocks.append((section, section.text or ""))
+
+    for section, text in blocks:
+        text = _SOURCE_LINE_RX.sub("", text or "")
+        if not text.strip():
+            continue
+        for m in _DATE_RX.finditer(text):
+            add("date", m.group(0), _locator(section, m.start()))
+        for m in _NUMBER_RX.finditer(text):
+            add("number", m.group(0), _locator(section, m.start()))
+        for m in _VERSION_RX.finditer(text):
+            add("version", m.group(0), _locator(section, m.start()))
+        for m in _EMAIL_RX.finditer(text):
+            add("email", m.group(0), _locator(section, m.start()))
+        for m in _URL_RX.finditer(text):
+            add("url", m.group(0).rstrip(".,;:)"), _locator(section, m.start()))
+        for m in _HEADING_RX.finditer(text):
+            add("section", m.group(2), _locator(section, m.start()))
+        for m in _CODE_RX.finditer(text):
+            if m.group(1):
+                add("code", m.group(1), _locator(section, m.start()))
+        steps = [m.group(1) for m in _STEP_RX.finditer(text)]
+        if len(steps) >= 3:  # a procedure: keep every step, in order
+            for i, step in enumerate(steps, 1):
+                add("step", f"{i}. {step}", _locator(section, 0))
+        # names: capitalised words in the middle of a sentence (not a sentence
+        # start, not a heading, not a common word)
+        for m in re.finditer(r"(?<=[a-z,;:]\s)\b([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,}){0,2})\b", text):
+            name = m.group(1)
+            if name.split()[0].casefold() in _NAME_STOP:
+                continue
+            add("name", name, _locator(section, m.start()))
+    return found
 
 
 def important_elements(doc: Document) -> List[Tuple[str, str]]:
     """The facts a reader would note down from this source (category, text).
 
     Dates, numbers with units, versions, addresses, names, key terms, the
-    structure (headings), code languages and the steps of a procedure. Bounded
-    and deduplicated; never raises.
+    structure (headings), code languages and the steps of a procedure.
+    Deduplicated and bounded per category; never raises. Use
+    :func:`extract_elements` when the place each element came from matters.
     """
-    text = "\n".join([doc.summary or ""] + [s.text for s in doc.norm_sections()])
-    text = _SOURCE_LINE_RX.sub("", text)   # the generated source line is metadata
-    if not text.strip():
-        return []
-    found: List[Tuple[str, str]] = []
-    seen: set = set()
-
-    def add(category: str, value: str) -> None:
-        value = re.sub(r"\s+", " ", value or "").strip(" .,;:")
-        if not value or len(value) > 200:
-            return
-        key = (category, value.casefold())
-        if key in seen or len(found) >= MAX_ELEMENTS:
-            return
-        seen.add(key)
-        found.append((category, value))
-
-    for m in _DATE_RX.finditer(text):
-        add("date", m.group(0))
-    for m in _NUMBER_RX.finditer(text):
-        add("number", m.group(0))
-    for m in _VERSION_RX.finditer(text):
-        add("version", m.group(0))
-    for m in _EMAIL_RX.finditer(text):
-        add("email", m.group(0))
-    for m in _URL_RX.finditer(text):
-        add("url", m.group(0).rstrip(".,;:)"))
-    for m in _HEADING_RX.finditer(text):
-        add("section", m.group(2))
-    for m in _CODE_RX.finditer(text):
-        if m.group(1):
-            add("code", m.group(1))
-    steps = [m.group(1) for m in _STEP_RX.finditer(text)]
-    if len(steps) >= 3:  # a procedure: keep its steps in order
-        for i, step in enumerate(steps[:12], 1):
-            add("step", f"{i}. {step}")
-    # names: capitalised words in the middle of a sentence (not a sentence
-    # start, not a heading, not a common word)
-    for m in re.finditer(r"(?<=[a-z,;:]\s)\b([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,}){0,2})\b", text):
-        name = m.group(1)
-        if name.split()[0].casefold() in _NAME_STOP:
-            continue
-        add("name", name)
-    return found
+    return [(e.category, e.value) for e in extract_elements(doc)]
 
 
 def apply_important_elements(doc: Document) -> None:
-    """Add :func:`important_elements` to the document's facts (once)."""
+    """Add the document's elements to its facts (once), keeping their locators.
+
+    2026-11-30: the elements are kept on the document (``doc.elements``) so the
+    note writer can write each fact with the place it came from; ``doc.facts``
+    stays the (category, text) view for the existing callers.
+    """
+    if not doc.elements:
+        doc.elements = extract_elements(doc)
     existing = {(c, t.casefold()) for c, t in doc.facts}
-    for category, value in important_elements(doc):
-        if (category, value.casefold()) not in existing:
-            doc.facts.append((category, value))
-            existing.add((category, value.casefold()))
+    for element in doc.elements:
+        key = (element.category, element.value.casefold())
+        if key not in existing:
+            doc.facts.append((element.category, element.value))
+            existing.add(key)
 
 
 # ── PowerPoint ───────────────────────────────────────────────────────────────

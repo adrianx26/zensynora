@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from tests.test_kb_phase5_ingest import home, kdir, note  # noqa: F401  (fixture)
+from tests.test_kb_phase5_ingest import home, kdir, local_server, note  # noqa: F401  (fixture)
 
 
 # ── 1. one identity per source ──────────────────────────────────────────────
@@ -83,7 +83,7 @@ def test_a_note_of_the_user_is_never_taken_over_by_another_source(home):  # noqa
 
 # ── 2. AI link discovery, in parallel ───────────────────────────────────────
 def _links_fake(monkeypatch, answer, seen=None, delay=0.0):
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         if delay:
             await asyncio.sleep(delay)
         if seen is not None:
@@ -200,7 +200,7 @@ def test_assimilation_plans_reads_and_writes_one_overview(home, monkeypatch):  #
     ])
     seen: list = []
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         seen.append(messages)
         return next(answers), "p", "m"
 
@@ -240,7 +240,7 @@ def test_assimilation_reports_pages_it_could_not_read(home, monkeypatch):  # noq
     from myclaw.knowledge.assimilation import run
     from myclaw.knowledge.ingest import IngestError
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
 
     monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
@@ -273,7 +273,7 @@ def test_assimilation_reads_pages_a_few_at_a_time(home, monkeypatch):  # noqa: F
                     json.dumps({"enough": True, "score": 8, "missing": [], "reason": "ok"}),
                     "Overview."])
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         return next(answers), "p", "m"
 
     monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
@@ -370,7 +370,7 @@ def test_assimilation_researches_again_when_the_ai_says_it_is_not_enough(home, m
     ])
     asked: list = []
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         return next(answers), "p", "m"
 
     monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
@@ -405,7 +405,7 @@ def test_assimilation_stops_after_the_round_limit(home, monkeypatch):  # noqa: F
         "Partial.",
     ])
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         return next(answers), "p", "m"
 
     monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
@@ -432,7 +432,7 @@ def test_assimilation_succeeds_when_no_model_can_judge(home, monkeypatch):  # no
 
     calls = {"n": 0}
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         calls["n"] += 1
         if calls["n"] == 1:
             return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
@@ -659,7 +659,7 @@ def test_assimilation_reads_a_file_the_user_names(home, monkeypatch):  # noqa: F
     answers = iter([json.dumps({"questions": ["What else is known?"], "scope": "the report"}),
                     "Summary of the report."])
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         return next(answers), "p", "m"
 
     monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
@@ -750,7 +750,7 @@ def test_every_page_contributes_its_own_elements_to_the_overview(home, monkeypat
     from myclaw.knowledge.assimilation import run
     from myclaw.knowledge.ingest import IngestResult, NoteRef
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
 
     monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
@@ -780,7 +780,7 @@ def test_the_same_text_under_another_address_is_counted_once(home, monkeypatch):
     from myclaw.knowledge.assimilation import run
     from myclaw.knowledge.ingest import IngestResult, NoteRef
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
 
     monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
@@ -805,7 +805,7 @@ def test_the_same_address_in_another_form_is_read_once(home, monkeypatch):  # no
     from myclaw.knowledge.assimilation import run
     from myclaw.knowledge.ingest import IngestResult, NoteRef
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
 
     monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
@@ -833,7 +833,7 @@ def test_a_run_respects_the_shared_time_limit(home, monkeypatch):  # noqa: F811
     from myclaw.knowledge.assimilation import run
     from myclaw.knowledge.ingest import Budget, IngestResult, NoteRef
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
 
     monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
@@ -1012,7 +1012,7 @@ def test_a_large_file_is_read_in_passes_before_the_research(home, tmp_path, monk
     from myclaw.knowledge.assimilation import run
     from myclaw.knowledge.ingest import Budget, IngestResult, NoteRef
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
 
     monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
@@ -1040,10 +1040,14 @@ def test_a_document_behind_a_url_may_be_larger_than_a_web_page(home, monkeypatch
 
     seen: list = []
 
-    def fake_get(url, headers=None, max_bytes=sources.MAX_PAGE_BYTES, timeout=20.0, budget=None):
+    def fake_get(url, headers=None, max_bytes=sources.MAX_PAGE_BYTES, timeout=20.0, budget=None,
+                 sink=None):
         seen.append(max_bytes)
-        return sources.HttpResponse(200, url, b"%PDF-1.4 test",
-                                    {"content-type": "application/pdf"})
+        body = b"%PDF-1.4 test"
+        if sink is not None:
+            sink.write(body)
+            body = b""
+        return sources.HttpResponse(200, url, body, {"content-type": "application/pdf"})
 
     monkeypatch.setattr(sources, "http_get", fake_get)
     monkeypatch.setattr(sources, "read_document",
@@ -1053,6 +1057,83 @@ def test_a_document_behind_a_url_may_be_larger_than_a_web_page(home, monkeypatch
     sources.fetch_url("https://example.com/article", sources.Budget())
     assert seen == [sources.MAX_DOC_BYTES, sources.MAX_PAGE_BYTES]
 
+
+# ── 8. a document behind a URL is downloaded once and read in passes ────────
+def _fake_doc_get(monkeypatch, body: bytes, ctype: str = "application/pdf") -> list:
+    """``http_get`` that writes ``body`` to the sink (or returns it in memory)."""
+    from myclaw.knowledge.ingest import sources
+
+    calls: list = []
+
+    def fake_get(url, headers=None, max_bytes=sources.MAX_PAGE_BYTES, timeout=20.0, budget=None,
+                 sink=None):
+        calls.append(url)
+        if sink is not None:
+            sink.write(body)
+            return sources.HttpResponse(200, url, b"", {"content-type": ctype})
+        return sources.HttpResponse(200, url, body, {"content-type": ctype})
+
+    monkeypatch.setattr(sources, "http_get", fake_get)
+    return calls
+
+
+def test_http_get_with_a_sink_writes_the_body_to_the_file(home, monkeypatch, local_server):  # noqa: F811
+    """2026-11-30: a 200 MB PDF must never be held in memory."""
+    from tests.test_kb_phase5_ingest import _fake_dns
+
+    from myclaw.knowledge.ingest import sources
+
+    monkeypatch.setattr(sources.socket, "getaddrinfo", _fake_dns(lambda h: "127.0.0.1"))
+    monkeypatch.setattr(sources, "ip_is_public", lambda ip: True)
+    monkeypatch.setattr(sources, "_proxy_for", lambda url: None)
+    out = home / "body.bin"
+    with open(out, "wb") as sink:
+        r = sources.http_get(f"http://sink.example:{local_server}/", timeout=5, sink=sink)
+    assert r.status == 200 and r.content == b""
+    assert b"hello" in out.read_bytes()
+
+
+def test_a_document_behind_a_url_is_downloaded_once(home, tmp_path, monkeypatch):  # noqa: F811
+    """2026-11-30: the second pass reuses the file and continues from ``resume``."""
+    from myclaw.knowledge.ingest import sources
+
+    calls = _fake_doc_get(monkeypatch, b"%PDF-1.4 test")
+    seen: list = []
+
+    def fake_read(path, budget=None, source="", title="", resume=0):
+        seen.append((path, resume))
+        return sources.Document(title="doc", source=source, kind="pdf", resume=resume + 7)
+
+    monkeypatch.setattr(sources, "read_document", fake_read)
+    work = tmp_path / "downloads"
+    work.mkdir()
+    first = sources.download_document("https://example.com/paper.pdf", sources.Budget(), work)
+    second = sources.download_document("https://example.com/paper.pdf", sources.Budget(), work,
+                                       resume=first.resume)
+    assert len(calls) == 1, "the second pass must not download the document again"
+    assert [r for _, r in seen] == [0, first.resume]
+    assert first.resume == 7 and second.resume == 14
+    assert seen[0][0] == seen[1][0] and seen[0][0].is_file()
+    assert work.is_dir(), "the caller's folder is never deleted"
+
+
+def test_a_document_behind_a_url_is_read_in_passes(home, tmp_path, monkeypatch):  # noqa: F811
+    """2026-11-30: a document larger than one pass says where to continue."""
+    from myclaw.knowledge.ingest import sources
+
+    body = "\n\n".join(f"Chapter {i}. " + "word " * 400 for i in range(400)).encode("utf-8")
+    calls = _fake_doc_get(monkeypatch, body, ctype="text/plain")
+    work = tmp_path / "downloads"
+    work.mkdir()
+    url = "https://example.com/book.txt"
+    first = sources.download_document(url, sources.Budget(max_bytes=300_000, seconds=None), work)
+    assert first.resume > 0 and first.stopped
+    second = sources.download_document(url, sources.Budget(max_bytes=300_000, seconds=None), work,
+                                       resume=first.resume)
+    assert second.resume > first.resume
+    assert len(calls) == 1, "the file is downloaded once, not once per pass"
+    assert "Chapter 0." not in "\n".join(s.text for s in second.norm_sections())
+
 def test_the_source_the_user_named_is_never_dropped_as_a_duplicate(home, monkeypatch):  # noqa: F811
     """2026-11-30: the named source's own fingerprint was in the seen list, so
     it always looked like a duplicate of itself and left the overview."""
@@ -1060,7 +1141,7 @@ def test_the_source_the_user_named_is_never_dropped_as_a_duplicate(home, monkeyp
     from myclaw.knowledge.assimilation import run
     from myclaw.knowledge.ingest import IngestResult, NoteRef
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
 
     monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)

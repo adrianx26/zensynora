@@ -178,7 +178,7 @@ def test_enrich_adds_tags_facts_links_without_changing_text(home, monkeypatch):
     write_note("ZenSynora", content="Multi-agent assistant.", tags=["app"])
     assert needs_structure(read_note("mindy01"))
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         assert "ZenSynora" in messages[1]["content"]  # existing notes offered as link targets
         return ('{"tags": "homelab, hardware", "facts": [{"category": "spec", "text": "32 GB RAM"}],'
                 ' "links": [{"type": "runs", "target": "ZenSynora"}]}', "p", "m")
@@ -203,7 +203,7 @@ def test_enrich_api_batches_and_stops_on_model_errors(home, monkeypatch):
         write_note(f"Note {i}", content=f"text {i}")
     calls = []
 
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         calls.append(1)
         if len(calls) == 2:
             raise RuntimeError("Error code: 429 - temporarily rate-limited upstream")

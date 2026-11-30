@@ -126,7 +126,7 @@ def test_agents_only_propose_and_the_user_decides(cz, request):
 
 
 def _fake(monkeypatch, answer, seen=None):
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         if seen is not None:
             seen.append(messages)
         if isinstance(answer, Exception):

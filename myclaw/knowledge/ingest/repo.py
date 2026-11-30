@@ -25,10 +25,12 @@ from .safety import is_secret_file, skip_dir
 
 logger = logging.getLogger(__name__)
 
-MAX_FILE_BYTES = 200_000       # larger files are listed, not read
+MAX_FILE_BYTES = 2_000_000     # larger files are listed, not read
 # 2026-10-24 (KB phase 5, review): one file = one note, so "max_notes" is
 # also the number of files read
-MAX_PART_CHARS = 10_500        # text kept from one file
+# 2026-11-30: a file bigger than one part is kept in several parts of this
+# size (was cut at 10 500 characters), bounded by the run's byte/time limit.
+MAX_PART_CHARS = 10_500        # text kept in one part of a file
 MAX_READ_FILES = 80
 PREFETCH_FILES = 600           # local folders: code files read to rank them by imports
 PREFETCH_BYTES = 4_000_000
@@ -143,14 +145,19 @@ def category(e: TreeEntry) -> str:
     return "other"
 
 
-def _readable(e: TreeEntry) -> bool:
+def _readable_kind(e: TreeEntry) -> bool:
+    """Is this a file whose text can be read (not a lock file, binary or minified)?"""
     name = e.path.rsplit("/", 1)[-1].lower()
     if name in LOCK_NAMES or name.endswith(".min.js") or name.endswith(".min.css"):
         return False
     ext = posixpath.splitext(name)[1]
     if ext in BINARY_EXT and ext not in {".pdf"}:
         return False
-    return e.size <= MAX_FILE_BYTES
+    return True
+
+
+def _readable(e: TreeEntry) -> bool:
+    return _readable_kind(e) and e.size <= MAX_FILE_BYTES
 
 
 # ── manifests ────────────────────────────────────────────────────────────────
@@ -390,6 +397,12 @@ def analyze_repo(*, title: str, source: str, kind: str, permalink_hint: str,
     entry_points: List[str] = []
     texts: Dict[str, str] = {}
     readable = [e for e in entries if _readable(e)]
+    # 2026-11-30: a file over MAX_FILE_BYTES is listed but not read; say so
+    # instead of leaving it out silently.
+    for e in entries:
+        if e.size > MAX_FILE_BYTES and _readable_kind(e):
+            doc.skipped.append(f"{e.path} ({_size(e.size)}, over the "
+                               f"{_size(MAX_FILE_BYTES)} limit for one file)")
     cats = {e.path: category(e) for e in readable}
     for e in readable:
         if cats[e.path] != "manifest":
@@ -531,23 +544,25 @@ def analyze_repo(*, title: str, source: str, kind: str, permalink_hint: str,
         texts[e.path] = text
         lang = language_of(e.path)
         ext = posixpath.splitext(e.path)[1].lower()
-        body = text
-        cut = len(body) > MAX_PART_CHARS
-        if cut:
-            body = body[:MAX_PART_CHARS]
-        if lang and ext not in MD_EXT:
-            body = f"```{lang}\n{body.rstrip()}\n```"
-        if cut:
-            body += f"\n\n(… only the first {MAX_PART_CHARS:,} characters of {len(text):,})"
-        if link_base:
-            body = f"Original: <{link_base}{e.path}>\n\n{body}"
+        # 2026-11-30: a file bigger than one part is kept in several parts
+        # (was cut at MAX_PART_CHARS), as far as the run's byte/time limit
+        # allows; a part that is still not read is named in ``doc.skipped``.
+        bodies, kept, why = _file_parts(text, lang, ext, budget)
+        if why:
+            doc.skipped.append(f"{e.path}: {why}")
         links = [("imports", p) for p in find_imports(e.path, text, paths, py_roots)]
         for m in re.findall(r"\]\(([^)\s#]+\.md)\)", text) if ext in MD_EXT else []:
             target = posixpath.normpath(posixpath.join(posixpath.dirname(e.path), m))
             if target in paths:
                 links.append(("links_to", target))
-        sections.append(Section(heading=e.path, text=body, key=e.path, links=links,
-                                tags=content_tags(e.path, text)))
+        tags = content_tags(e.path, text)
+        for n, body in enumerate(bodies, 1):
+            if link_base:
+                body = f"Original: <{link_base}{e.path}>\n\n{body}"
+            heading = e.path if len(bodies) == 1 else f"{e.path} — part {n}/{len(bodies)}"
+            key = e.path if len(bodies) == 1 else f"{e.path}#part-{n}"
+            sections.append(Section(heading=heading, text=body, key=key,
+                                    links=links if n == 1 else [], tags=tags))
         add_edges(e.path, text, [t for r, t in links if r == "imports"])
         budget.report(f"read {len(sections)}/{len(chosen)} files")
     doc.sections = sections
@@ -567,7 +582,7 @@ def analyze_repo(*, title: str, source: str, kind: str, permalink_hint: str,
         names = [_DEP_NAME.split(d, maxsplit=1)[0] for d, _ in deps[:25]]
         arch.append(f"**Dependencies ({len(deps)}):** " + ", ".join(f"`{n}`" for n in names)
                     + (" …" if len(deps) > 25 else ""))
-    arch.append(f"**Files:** {len(entries)} ({_size(doc.size)}); {len(sections)} read into notes")
+    arch.append(f"**Files:** {len(entries)} ({_size(doc.size)}); {len(chosen)} read into notes")
     parts = [description.strip()] if description.strip() else []
     parts.append("\n".join(arch))  # before the README, so it is never cut
     if readme:
@@ -612,6 +627,52 @@ def _readme_intro(text: str, limit: int = 1500) -> str:
         cut = text.rfind("\n\n", 0, limit)
         text = text[: cut if cut > limit // 2 else limit].rstrip() + "\n\n…"
     return text
+
+
+def _file_parts(text: str, lang: str, ext: str, budget: Budget
+                ) -> Tuple[List[str], int, str]:
+    """The body of a file's notes: one part, or several of ``MAX_PART_CHARS``.
+
+    2026-11-30: a file bigger than one part is no longer cut at
+    ``MAX_PART_CHARS`` — it is kept in as many parts as the run's byte/time
+    limit allows, each a valid Markdown block (a code fence is closed and
+    reopened). Returns ``(bodies, characters_kept, why_not_all)``; the last
+    item is a sentence for ``doc.skipped`` when part of the file was not kept.
+    """
+    if len(text) <= MAX_PART_CHARS:
+        body = text
+        if lang and ext not in MD_EXT:
+            body = f"```{lang}\n{body.rstrip()}\n```"
+        return [body], len(text), ""
+    bodies: List[str] = []
+    kept = 0
+    rest = text
+    # 2026-11-30: ``_read`` already charged the file's size to the run, so the
+    # parts are bounded by the room that is left, not charged a second time.
+    room = max(0, budget.max_bytes - budget.bytes_read)
+    while rest:
+        if budget.out_of_time(margin=10.0):
+            return bodies, kept, (f"only the first {kept:,} of {len(text):,} characters were "
+                                  "read (time limit); run it again to read the rest")
+        if len(rest) <= MAX_PART_CHARS:
+            piece, rest = rest, ""
+        else:
+            cut = rest.rfind("\n\n", 0, MAX_PART_CHARS)
+            if cut < MAX_PART_CHARS // 2:
+                cut = rest.rfind("\n", 0, MAX_PART_CHARS)
+            if cut < MAX_PART_CHARS // 2:
+                cut = MAX_PART_CHARS
+            cut = max(1, min(cut, len(rest)))
+            piece, rest = rest[:cut], rest[cut:].lstrip("\n")
+        if kept and kept + len(piece) > room:
+            return bodies, kept, (f"only the first {kept:,} of {len(text):,} characters were "
+                                  "read (size limit of this run); raise the limit or run it again")
+        kept += len(piece)
+        body = piece
+        if lang and ext not in MD_EXT:
+            body = f"```{lang}\n{body.rstrip()}\n```"
+        bodies.append(body)
+    return bodies, kept, ""
 
 
 def _read(read: Callable[[str], Optional[str]], e: TreeEntry, budget: Budget,

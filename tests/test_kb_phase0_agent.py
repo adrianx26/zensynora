@@ -131,13 +131,18 @@ def test_read_knowledge_shows_text_and_backlinks(home):
     assert "Tags: #homelab" in out
 
 
-def test_read_knowledge_caps_long_text(home):
+def test_read_knowledge_pages_long_text(home):
+    """2026-11-30: a long note is read in pages, not cut at 6 000 characters."""
     from myclaw.knowledge import write_note
     from myclaw.tools.kb import READ_TEXT_CHARS, read_knowledge
 
     write_note("Big", content="word " * 5000)
-    out = read_knowledge("big")
-    assert "(text shortened" in out and len(out) < READ_TEXT_CHARS + 300
+    first = read_knowledge("big")
+    assert "of 24999 characters" in first
+    assert len(first) < READ_TEXT_CHARS + 400
+    assert "read the next page with offset=" in first
+    second = read_knowledge("big", offset=READ_TEXT_CHARS)
+    assert "word" in second and second != first
 
 
 def test_search_knowledge_or_tag_filter_and_snippet(home):

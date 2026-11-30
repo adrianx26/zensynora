@@ -196,6 +196,19 @@ def format_summary(verb: str, what: str, r: IngestResult, with_diagram: bool = T
     if r.overview:
         lines.append(f"Overview note: [{r.overview.title}](memory://{r.overview.permalink}) — "
                      f"read it with read_knowledge('{r.overview.permalink}').")
+    # 2026-11-30: how much of the source was really read, and what it gave the
+    # base beyond its text. A partial read says so instead of looking complete.
+    if r.total_units:
+        unit = "pages" if r.unit == "pages" else "bytes"
+        lines.append(f"Read {r.read_units:,} of {r.total_units:,} {unit} "
+                     f"({r.coverage() * 100:.0f} %)"
+                     + (f" in {r.parts} parts" if r.parts > 1 else ""))
+    if r.elements or r.entities or r.timeline:
+        lines.append(f"Elements: {r.elements} facts, {r.entities} entities, "
+                     f"{r.timeline} timeline entries")
+    if r.dropped_unsupported:
+        lines.append(f"Left out of the summary: {r.dropped_unsupported} item(s) the sources do "
+                     "not contain")
     others = [n for n in r.notes if not r.overview or n.permalink != r.overview.permalink]
     if others:
         lines.append("Notes:")

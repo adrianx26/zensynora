@@ -13,12 +13,12 @@ the sync. Every run is logged in ``~/.myclaw/logs/knowledge_ingest.jsonl``.
 """
 
 from .model import (
-    Budget, Document, IngestError, IngestResult, MissingDependency, NoteRef, Section,
+    Budget, Document, Element, IngestError, IngestResult, MissingDependency, NoteRef, Section,
 )
 from .notes import write_document_notes
 from .run import assimilate, import_file, run_bounded
 
 __all__ = [
-    "Budget", "Document", "IngestError", "IngestResult", "MissingDependency", "NoteRef",
-    "Section", "assimilate", "import_file", "run_bounded", "write_document_notes",
+    "Budget", "Document", "Element", "IngestError", "IngestResult", "MissingDependency",
+    "NoteRef", "Section", "assimilate", "import_file", "run_bounded", "write_document_notes",
 ]

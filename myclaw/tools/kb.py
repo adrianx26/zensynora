@@ -424,13 +424,17 @@ def _unresolved_links(permalink: str, user_id: str) -> list:
         return []
 
 
-def read_knowledge(permalink: str, user_id: str = "default") -> str:
+def read_knowledge(permalink: str, user_id: str = "default", offset: int = 0) -> str:
     """
     Read a specific knowledge note by permalink: its text, facts, links,
     tags and the notes that link to it.
 
+    A long note is returned in pages of about 6 000 characters; the answer
+    says which part it is and the offset to ask for the next one.
+
     permalink: The note's permalink/identifier
     user_id: User ID for multi-user isolation
+    offset: character to start at (0 = the beginning; the answer gives the next one)
     """
     try:
         note = read_note(permalink, user_id)
@@ -464,10 +468,22 @@ def read_knowledge(permalink: str, user_id: str = "default") -> str:
 
         text = note_text(note)
         if text:
-            if len(text) > READ_TEXT_CHARS:
-                text = shorten_text(text, READ_TEXT_CHARS, collapse=False)
-                text += f"\n\n(text shortened — the whole note has {len(note_text(note))} characters)"
-            lines.append(text)
+            # 2026-11-30: a long note is read in pages instead of being cut at
+            # 6 000 characters — the rest of the note is not lost, the agent
+            # asks for the next page (``offset``).
+            total = len(text)
+            start = max(0, int(offset or 0))
+            if start >= total and total:
+                lines.append(f"(offset {start} is past the end of the note, which has {total} "
+                             "characters; read it from offset 0)")
+                start = 0
+            page = text[start:start + READ_TEXT_CHARS]
+            if start or len(page) < total:
+                end = start + len(page)
+                lines.append(f"(text {start + 1}–{end} of {total} characters"
+                             + (f"; read the next page with offset={end}" if end < total else "")
+                             + ")")
+            lines.append(page)
             lines.append("")
 
         if note.observations:

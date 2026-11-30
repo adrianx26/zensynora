@@ -43,6 +43,28 @@ class MissingDependency(IngestError):
 
 
 @dataclass
+class Element:
+    """One element a source gives the knowledge base, and where it came from.
+
+    2026-11-30: an element is a date, a number, a version, an address, a name,
+    a step or a timeline event. ``locator`` is the place in the source it was
+    read from (a section key, a page, a row, a character offset), so every
+    fact in a note can be traced back to the text that says it — the source of
+    truth, not a guess. ``normalized`` is the comparable form (an ISO date, a
+    lower-case name) used to merge the same element found twice.
+    """
+    category: str
+    value: str
+    locator: str = ""
+    normalized: str = ""
+    confidence: float = 1.0
+    locators: List[str] = field(default_factory=list)  # every place it was found (bounded)
+
+    def key(self) -> Tuple[str, str]:
+        return (self.category, self.normalized or self.value.casefold())
+
+
+@dataclass
 class Section:
     """One part of a document: a chapter, a page range, a file of a repository."""
     heading: str
@@ -81,6 +103,21 @@ class Document:
     # next run continues where this one stopped instead of reading the same
     # beginning again.
     resume: int = 0
+    # 2026-11-30: how much of the source was read (coverage ledger). Real
+    # numbers only: bytes for text-like files, pages for a PDF.
+    unit: str = ""            # "bytes" | "pages"
+    read_units: int = 0
+    total_units: int = 0
+    # 2026-11-30: the elements read from this source (dates, numbers, versions,
+    # addresses, names, steps, timeline events) with the place they came from.
+    # ``facts`` stays the (category, text) view the note writer uses.
+    elements: List[Element] = field(default_factory=list)
+
+    def coverage(self) -> float:
+        """Share of the source that was read (1.0 when the size is unknown)."""
+        if self.total_units <= 0:
+            return 1.0
+        return max(0.0, min(1.0, self.read_units / self.total_units))
 
     def norm_sections(self) -> List[Section]:
         """Sections as :class:`Section` objects ((heading, text) tuples accepted)."""
@@ -116,8 +153,25 @@ class IngestResult:
     # 2026-11-30: where reading stopped in a large file (characters of a text
     # file, pages of a PDF); the next run continues there.
     resume: int = 0
+    # 2026-11-30: how much of the source was read, so the report can say
+    # "read 100 %" instead of claiming success on a partial read.
+    unit: str = ""
+    read_units: int = 0
+    total_units: int = 0
+    # 2026-11-30: what the source gave the base beyond its text.
+    elements: int = 0
+    entities: int = 0
+    timeline: int = 0
+    dropped_unsupported: int = 0
+    parts: int = 1
     duration: float = 0.0
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def coverage(self) -> float:
+        """Share of the source that was read (1.0 when the size is unknown)."""
+        if self.total_units <= 0:
+            return 1.0
+        return max(0.0, min(1.0, self.read_units / self.total_units))
 
     def count(self, action: str) -> int:
         return sum(1 for n in self.notes if n.action == action)
@@ -134,6 +188,11 @@ class IngestResult:
             "diagram": self.diagram, "errors": list(self.errors),
             "skipped": list(self.skipped), "stopped": self.stopped,
             "resume": self.resume,
+            "unit": self.unit, "read_units": self.read_units,
+            "total_units": self.total_units, "coverage": round(self.coverage(), 4),
+            "elements": self.elements, "entities": self.entities,
+            "timeline": self.timeline, "dropped_unsupported": self.dropped_unsupported,
+            "parts": self.parts,
             "duration": round(self.duration, 2), **self.extra,
         }
 

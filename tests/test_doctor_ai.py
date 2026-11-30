@@ -15,7 +15,7 @@ from tests.test_doctor_report import _rec, _write_log  # noqa: E402
 
 
 def _fake(monkeypatch, answer="1. The model server is down.", seen=None):
-    async def fake(config, messages, provider=None, model=None):
+    async def fake(config, messages, provider=None, model=None, **kwargs):
         if seen is not None:
             seen.append(messages)
         if isinstance(answer, Exception):
