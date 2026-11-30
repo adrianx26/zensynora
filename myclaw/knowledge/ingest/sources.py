@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote, urljoin, urlparse
 
-from .documents import kind_of, read_document, read_text_file
+from .documents import kind_of, read_document, read_text_all
 from .model import Budget, Document, IngestError
 from .repo import TreeEntry, analyze_repo
 from .safety import (
@@ -43,6 +43,10 @@ logger = logging.getLogger(__name__)
 
 USER_AGENT = "ZenSynora-knowledge-import/1.0 (+https://github.com/adrianx26/zensynora)"
 MAX_PAGE_BYTES = 10_000_000
+# 2026-11-30: a document behind a URL (PDF, Word, Excel, e-book…) is often
+# much larger than a web page; it is downloaded up to this size and then read
+# in parts like a local file (see ``documents.iter_text_chunks``).
+MAX_DOC_BYTES = 200_000_000
 MAX_WALK_ENTRIES = 20_000
 HTTP_TIMEOUT = 20.0
 
@@ -231,7 +235,12 @@ def fetch_url(url: str, budget: Budget) -> Document:
     from .html_text import html_to_document
 
     shown = clean_url(url)  # never store / show credentials of the URL
-    r = http_get(url, budget=budget)
+    # 2026-11-30: a document behind a URL (PDF, Word, Excel, e-book…) is often
+    # much larger than a web page, so it is downloaded up to ``MAX_DOC_BYTES``
+    # and then read in parts like a local file.
+    looks_like_doc = kind_of(Path(urlparse(url).path)) not in ("", "html", "code")
+    r = http_get(url, budget=budget,
+                 max_bytes=MAX_DOC_BYTES if looks_like_doc else MAX_PAGE_BYTES)
     if r.status == 404:
         raise IngestError(f"'{shown}' was not found (404). Check the address.")
     if r.status in (401, 403):
@@ -456,16 +465,17 @@ def _flatten(doc: Document) -> str:
 
 
 def local_source(raw: str, budget: Budget, max_files: int, trusted: bool = False,
-                 base: Optional[str] = None) -> Document:
+                 base: Optional[str] = None, resume: int = 0) -> Document:
     """A local file or folder as a :class:`Document`.
 
     ``trusted`` (CLI, uploads): the path may be outside the allowed roots
-    (hidden folders and secret files are still never read).
+    (hidden folders and secret files are still never read). ``resume``: where
+    an earlier run stopped in a large file (see :attr:`Document.resume`).
     """
     # 2026-10-24 (KB phase 5, review): the same hidden/secret rules for every caller
     path = check_local_path(raw, trusted=trusted)
     if path.is_file():
-        return read_document(path, budget)
+        return read_document(path, budget, resume=resume)
     if not path.is_dir():
         raise IngestError(f"'{raw}' is neither a file nor a folder.")
     budget.report("listing the folder")
@@ -478,7 +488,10 @@ def local_source(raw: str, budget: Budget, max_files: int, trusted: bool = False
             return _flatten(read_document(full, budget))
         if kind == "image":
             return None
-        return read_text_file(full, 300_000)
+        # 2026-11-30: a large file of a folder is read in parts too (the run's
+        # byte limit decides how much of it is read).
+        text, _more, _read = read_text_all(full, budget, max_chars=300_000)
+        return text
 
     doc = analyze_repo(title=f"{path.name}/ (folder)", source=str(path), kind="folder",
                        permalink_hint=f"folder-{path.name}", entries=entries, read=read,

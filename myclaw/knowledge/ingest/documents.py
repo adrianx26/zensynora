@@ -9,6 +9,7 @@ no OCR).
 
 from __future__ import annotations
 
+import codecs
 import csv
 import io
 import json
@@ -16,14 +17,23 @@ import logging
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from .model import Budget, Document, IngestError, MissingDependency, Section
 
 logger = logging.getLogger(__name__)
 
-MAX_FILE_BYTES = 50_000_000      # a document larger than this is refused
-MAX_TEXT_CHARS = 400_000         # text kept from one document
+MAX_FILE_BYTES = 2_000_000_000   # a document larger than this is refused
+MAX_TEXT_CHARS = 400_000         # text of a document read in one piece
+# 2026-11-30: a larger document is read in parts of about this size instead of
+# being cut at MAX_TEXT_CHARS. The parts become sections, so the number of
+# notes follows the content and nothing is silently lost; the run's byte and
+# time limits decide how much of a very large file is read (and the next run
+# continues where this one stopped).
+CHUNK_CHARS = 40_000
+# 2026-11-30: the most text one document gives (a very large file is read as
+# far as this, and the run's byte/time limit, allow; the rest is reported).
+MAX_DOCUMENT_CHARS = 4_000_000
 MAX_TABLE_ROWS = 200
 MAX_TABLE_COLS = 30
 PAGE_GROUP_CHARS = 10_000        # PDF pages are grouped into sections of about this size
@@ -69,6 +79,9 @@ CODE_LANG = {
 }
 DOC_EXT = {".pdf", ".docx", ".xlsx", ".xlsm", ".csv", ".tsv", ".json", ".jsonl"}
 SUPPORTED = TEXT_EXT | MD_EXT | HTML_EXT | IMAGE_EXT | DOC_EXT | set(CODE_LANG)
+# 2026-11-30: kinds read piece by piece (they are charged as they are read, so
+# a large one is read as far as the run's byte limit allows).
+TEXT_LIKE = {"text", "markdown", "code", "html", "csv", "json"}
 SPECIAL_NAMES = {"dockerfile": "dockerfile", "makefile": "makefile", "justfile": "makefile",
                  "procfile": "text", "gemfile": "ruby", "rakefile": "ruby", "license": "text",
                  "readme": "text", "changelog": "text", "contributing": "text", "notice": "text"}
@@ -124,11 +137,104 @@ def read_text_file(path: Path, limit: int = MAX_TEXT_CHARS) -> str:
     return text[:limit]
 
 
+def iter_text_chunks(path: Path, chunk_chars: int = CHUNK_CHARS,
+                     budget: Optional[Budget] = None,
+                     max_chars: int = 0, skip_chars: int = 0
+                     ) -> Iterator[Tuple[str, int]]:
+    """Read a text file in pieces of about ``chunk_chars`` characters.
+
+    2026-11-30: a large file is no longer cut at ``MAX_TEXT_CHARS`` — it is
+    read piece by piece, so a 20 MB log or a 5 MB Markdown book is imported
+    whole (bounded by the run's byte and time limits, and by ``max_chars``
+    when the caller wants only the beginning). A piece ends at a paragraph or
+    line break when there is one, so a note never starts mid-sentence.
+
+    Yields ``(piece, end)``: ``end`` is the position in the file just after
+    the piece, which is where the next pass continues. The offset counts the
+    file's own characters, so the ``"\\n\\n"`` a caller joins the pieces with
+    is not part of it — otherwise every pass would skip a few characters more
+    than the last one read. The offset travels with the piece (it is not kept
+    on the function), so two imports running at the same time cannot clobber
+    each other's resume point.
+
+    ``skip_chars``: characters an earlier run already read (the next run
+    continues where it stopped instead of reading the same beginning again).
+
+    Raises :class:`IngestError` for a binary file (checked on the first piece).
+    """
+    chunk_chars = max(1_000, int(chunk_chars))
+    pending = ""
+    skip = max(0, int(skip_chars))
+    # 2026-11-30: ``pos`` is the file position of the start of ``pending``.
+    # The offset of the next pass is ``pos`` after the last piece was taken,
+    # so the newlines dropped between two pieces (part of the file) are
+    # counted and a later pass starts exactly where this one stopped.
+    pos = 0
+    with open(path, "rb") as f:
+        head = f.read(chunk_chars)
+        if not head:
+            return
+        if b"\x00" in head[:8192]:
+            raise IngestError(f"'{path.name}' is a binary file, not text.")
+        try:
+            head.decode("utf-8")
+            encoding = "utf-8"
+        except UnicodeDecodeError:
+            encoding = "latin-1"
+        # a multi-byte character can straddle two reads: decode incrementally
+        decoder = codecs.getincrementaldecoder(encoding)("replace")
+        raw: Optional[bytes] = head
+        while raw:
+            if budget is not None and budget.out_of_time(margin=5.0):
+                return
+            pending += decoder.decode(raw)
+            while len(pending) >= chunk_chars:
+                cut = pending.rfind("\n\n", 0, chunk_chars)
+                if cut < chunk_chars // 2:
+                    cut = pending.rfind("\n", 0, chunk_chars)
+                if cut < chunk_chars // 2:
+                    cut = chunk_chars
+                # 2026-11-30: ``cut`` is at least ``chunk_chars // 2`` (or
+                # ``chunk_chars``), so ``pending`` always shrinks and this loop
+                # cannot spin on a file with no line break at all.
+                piece, rest = pending[:cut], pending[cut:]
+                stripped = rest.lstrip("\n")
+                gap = len(rest) - len(stripped)
+                pending = stripped
+                # 2026-11-30: the dropped newlines are part of the file, so
+                # they are skipped like the piece itself — otherwise a later
+                # pass starts a few characters too far and loses text.
+                if skip:
+                    if len(piece) + gap <= skip:
+                        skip -= len(piece) + gap
+                        pos += len(piece) + gap
+                        continue
+                    if skip <= len(piece):
+                        piece, skip = piece[skip:], 0
+                    else:
+                        skip -= len(piece) + gap
+                        pos += len(piece) + gap
+                        continue
+                pos += len(piece) + gap
+                if piece.strip():
+                    yield piece, pos
+                    if max_chars and len(piece) >= max_chars:
+                        return
+            raw = f.read(chunk_chars)
+        rest = pending + decoder.decode(b"", final=True)
+        if skip:
+            rest = rest[skip:] if len(rest) > skip else ""
+        if rest.strip():
+            yield rest, pos + len(rest)
+
+
 def read_document(path: Path, budget: Optional[Budget] = None, source: str = "",
-                  title: str = "") -> Document:
+                  title: str = "", resume: int = 0) -> Document:
     """Read a supported file into a :class:`Document`.
 
     ``source`` is what the notes show as the source (default: the path).
+    ``resume``: characters an earlier run already read (a large text file is
+    continued where that run stopped; see :attr:`Document.resume`).
     """
     from .safety import is_secret_file
 
@@ -149,8 +255,15 @@ def read_document(path: Path, budget: Optional[Budget] = None, source: str = "",
     if size > MAX_FILE_BYTES:
         raise IngestError(f"'{path.name}' is {size // 1_000_000} MB; files over "
                           f"{MAX_FILE_BYTES // 1_000_000} MB are not imported.")
-    if budget is not None and kind != "image" and not budget.take_bytes(min(size, MAX_TEXT_CHARS * 2)):
-        raise IngestError("The size limit of this run is reached; import the rest in another run.")
+    # 2026-11-30: a text-like file is charged as it is read (see
+    # ``iter_text_chunks``), so a large one is read as far as the run's byte
+    # limit allows instead of being refused or silently cut. A binary reader
+    # loads the whole file, so it is charged up front — as before, by the text
+    # it can give (its own page/character limits bound the work).
+    if budget is not None and kind not in TEXT_LIKE and not budget.take_bytes(
+            min(size, MAX_TEXT_CHARS * 2)):
+        raise IngestError(f"The size limit of this run ({budget.max_bytes // 1_000_000} MB) is "
+                          f"reached before '{path.name}'; import it in another run.")
     doc = Document(title=title or path.stem.replace("_", " ").strip() or path.name,
                    source=source or str(path), kind=kind, size=size, date=_date(path),
                    permalink_hint=f"{kind}-{path.stem}")
@@ -162,10 +275,14 @@ def read_document(path: Path, budget: Optional[Budget] = None, source: str = "",
 
         if not read_extra(path, doc):
             raise IngestError(f"'{path.name}' has a format that cannot be imported.")
-    elif kind in ("pdf", "docx", "xlsx"):
+    elif kind == "pdf":
+        reader(path, doc, budget, resume)  # type: ignore[operator]
+    elif kind in ("docx", "xlsx"):
         reader(path, doc, budget)  # type: ignore[operator]
+    elif kind in TEXT_LIKE and resume > 0:
+        reader(path, doc, budget, resume)  # type: ignore[operator]
     else:
-        reader(path, doc)  # type: ignore[operator]
+        reader(path, doc, budget)  # type: ignore[operator]
     if not title and doc.metadata.get("doc_title"):
         doc.title = str(doc.metadata.pop("doc_title"))
     return doc
@@ -216,8 +333,57 @@ def split_markdown(text: str) -> Tuple[str, List[Section], str]:
     return title, sections, "\n".join(intro).strip()
 
 
-def _markdown(path: Path, doc: Document) -> None:
-    text = read_text_file(path)
+def read_text_all(path: Path, budget: Optional[Budget] = None,
+               max_chars: int = MAX_DOCUMENT_CHARS, skip_chars: int = 0
+               ) -> Tuple[str, bool, int]:
+    """The whole text of a text-like file, read in pieces.
+
+    Returns ``(text, more, read)``; ``more`` is True when the file was longer
+    than what was read (the run's byte/time limit or ``max_chars``) and
+    ``read`` is how many characters were taken (the next run continues there).
+    2026-11-30: a large file is read piece by piece instead of being cut at
+    ``MAX_TEXT_CHARS``, so a 5 MB Markdown book or a 20 MB log is imported
+    whole.
+    """
+    parts: List[str] = []
+    total = 0
+    more = False
+    # 2026-11-30: the offset is the file's own characters (the newlines the
+    # pieces are joined with are not in the file), so the next pass starts
+    # exactly where this one stopped. It comes with the piece, so a piece
+    # refused by the byte limit is read next time.
+    read = 0
+    for piece, end in iter_text_chunks(path, CHUNK_CHARS, budget, max_chars, skip_chars):
+        cost = len(piece.encode("utf-8", "replace"))
+        # 2026-11-30: a piece that does not fit the run's byte limit is not
+        # taken at all, so ``resume`` stays where the next run can continue.
+        if budget is not None and budget.bytes_read + cost > budget.max_bytes:
+            more = True
+            break
+        if budget is not None:
+            budget.take_bytes(cost)
+        parts.append(piece)
+        read = end
+        total += len(piece)
+        if total >= max_chars:
+            more = True
+            break
+    return "\n\n".join(parts), more, read
+
+
+def _mark_resume(doc: Document, more: bool, read: int) -> None:
+    """Say that the rest of the file was not read, and where to continue."""
+    if not more:
+        return
+    doc.resume = read
+    doc.skipped.append("the rest of the file was not read (size or time limit); "
+                       "run it again to continue where this run stopped")
+    doc.stopped = doc.stopped or "size or time limit reached"
+
+
+def _markdown(path: Path, doc: Document, budget: Optional[Budget] = None,
+              skip_chars: int = 0) -> None:
+    text, more, read = read_text_all(path, budget, skip_chars=skip_chars)
     title, sections, intro = split_markdown(text)
     if title:
         doc.metadata["doc_title"] = title
@@ -226,6 +392,7 @@ def _markdown(path: Path, doc: Document) -> None:
     if not sections:
         doc.summary = ""
     _md_links(text, doc)
+    _mark_resume(doc, more, read)
 
 
 _MD_LINK = re.compile(r"\[[^\]]*\]\((https?://[^)\s]+)\)")
@@ -237,29 +404,70 @@ def _md_links(text: str, doc: Document) -> None:
             doc.links.append(url)
 
 
-def _text(path: Path, doc: Document) -> None:
-    text = read_text_file(path)
-    doc.sections = _paragraph_sections(text, doc.title)
+def _text(path: Path, doc: Document, budget: Optional[Budget] = None,
+          skip_chars: int = 0) -> None:
+    text, more, read = read_text_all(path, budget, skip_chars=skip_chars)
+    doc.sections = _paragraph_sections(text, doc.title, skip_chars)
+    _mark_resume(doc, more, read)
 
 
-def _paragraph_sections(text: str, title: str) -> List[Section]:
-    """Plain text: one section, split later into notes by size."""
-    return [Section(heading=title, text=text.strip(), key="text")] if text.strip() else []
+def _paragraph_sections(text: str, title: str, offset: int = 0) -> List[Section]:
+    """Plain text: one section, split later into notes by size.
+
+    2026-11-30: a long text (a log, a book, a transcript) is split into parts
+    of about ``CHUNK_CHARS`` here, each named after its first line, so every
+    part gets a readable note title and the heaviest parts are kept when the
+    run's room is small — instead of one huge section that is cut in the
+    middle. ``offset`` is where this text starts in the file, so the keys of
+    the parts stay unique when a later run continues the same file (a key
+    that repeats would look like a part an earlier run already wrote).
+    """
+    text = (text or "").strip()
+    if not text:
+        return []
+    if len(text) <= CHUNK_CHARS:
+        return [Section(heading=title, text=text, key=f"text-{offset}")]
+    sections: List[Section] = []
+    rest = text
+    n = 0
+    while rest:
+        n += 1
+        if len(rest) <= CHUNK_CHARS:
+            piece, rest = rest, ""
+        else:
+            cut = rest.rfind("\n\n", 0, CHUNK_CHARS)
+            if cut < CHUNK_CHARS // 2:
+                cut = rest.rfind("\n", 0, CHUNK_CHARS)
+            if cut < CHUNK_CHARS // 2:
+                cut = CHUNK_CHARS
+            # 2026-11-30: ``cut`` is at least ``CHUNK_CHARS // 2``, so ``rest``
+            # always shrinks; the guard makes that explicit (a file with no
+            # line break at all must not spin here).
+            cut = max(1, min(cut, len(rest)))
+            piece, rest = rest[:cut], rest[cut:].lstrip("\n")
+        first = next((ln.strip() for ln in piece.split("\n") if ln.strip()), "")
+        heading = f"{title} — {first[:80]}" if first else f"{title} — part {n}"
+        sections.append(Section(heading=heading, text=piece.strip(), key=f"part-{offset}-{n}"))
+    return sections
 
 
-def _code(path: Path, doc: Document) -> None:
-    text = read_text_file(path)
+def _code(path: Path, doc: Document, budget: Optional[Budget] = None,
+          skip_chars: int = 0) -> None:
+    text, more, read = read_text_all(path, budget, skip_chars=skip_chars)
     lang = CODE_LANG.get(path.suffix.lower()) or SPECIAL_NAMES.get(path.name.lower(), "")
     doc.kind = "code"
     doc.facts.append(("language", lang or "text"))
     doc.sections = [Section(heading=path.name, text=f"```{lang}\n{text.rstrip()}\n```", key=path.name)]
+    _mark_resume(doc, more, read)
 
 
-def _html(path: Path, doc: Document) -> None:
+def _html(path: Path, doc: Document, budget: Optional[Budget] = None,
+          skip_chars: int = 0) -> None:
     from .html_text import html_to_document
 
-    html = read_text_file(path)
+    html, more, read = read_text_all(path, budget, skip_chars=skip_chars)
     html_to_document(html, doc, base_url="")
+    _mark_resume(doc, more, read)
 
 
 # ── tables ───────────────────────────────────────────────────────────────────
@@ -298,8 +506,9 @@ def _table_section(name: str, rows: List[List[Any]], total_rows: int) -> Section
     return Section(heading=name, text=markdown_table(rows, total_rows), key=name, facts=facts)
 
 
-def _csv(path: Path, doc: Document) -> None:
-    text = read_text_file(path)
+def _csv(path: Path, doc: Document, budget: Optional[Budget] = None,
+         skip_chars: int = 0) -> None:
+    text, more, read = read_text_all(path, budget, skip_chars=skip_chars)
     delim = "\t" if path.suffix.lower() == ".tsv" else None
     if delim is None:
         try:
@@ -314,19 +523,27 @@ def _csv(path: Path, doc: Document) -> None:
         if len(rows) <= MAX_TABLE_ROWS:
             rows.append(row)
     doc.sections = [_table_section(doc.title, rows, max(0, total))]
+    _mark_resume(doc, more, read)
 
 
-def _json(path: Path, doc: Document) -> None:
-    text = read_text_file(path)
+def _json(path: Path, doc: Document, budget: Optional[Budget] = None,
+          skip_chars: int = 0) -> None:
+    text, more, read = read_text_all(path, budget, skip_chars=skip_chars)
     if path.suffix.lower() == ".jsonl":
         lines = [ln for ln in text.splitlines() if ln.strip()]
         doc.facts.append(("records", f"{len(lines)} lines"))
         doc.sections = [Section(heading=doc.title, key="data",
                                 text="```json\n" + "\n".join(lines[:300]) + "\n```")]
+        _mark_resume(doc, more, read)
         return
     try:
         data = json.loads(text)
     except ValueError as e:
+        if more:  # a large file read only in part is not broken JSON
+            doc.sections = [Section(heading=doc.title, key="data",
+                                    text="```json\n" + text[:60_000] + "\n```")]
+            _mark_resume(doc, more, read)
+            return
         raise IngestError(f"'{path.name}' is not valid JSON ({e}).") from e
     if isinstance(data, dict):
         keys = list(data)[:40]
@@ -340,11 +557,20 @@ def _json(path: Path, doc: Document) -> None:
 
 
 # ── optional readers ─────────────────────────────────────────────────────────
-def _pdf(path: Path, doc: Document, budget: Optional[Budget] = None) -> None:
+def _pdf(path: Path, doc: Document, budget: Optional[Budget] = None,
+         skip_chars: int = 0) -> None:
+    """Read a PDF page by page, in groups of about ``PAGE_GROUP_CHARS``.
+
+    2026-11-30: a long PDF is no longer cut at ``MAX_TEXT_CHARS``; it is read
+    as far as the run's byte/time limit allows and ``doc.resume`` says which
+    page the next run continues from. ``skip_chars`` is that page number (a
+    PDF resumes by page, not by character).
+    """
     try:
         from pypdf import PdfReader
     except ImportError as e:
         raise MissingDependency("PDF", "pypdf>=4.0") from e
+    first_page = max(1, int(skip_chars or 1))
     try:
         reader = PdfReader(str(path))
         if reader.is_encrypted:
@@ -362,20 +588,24 @@ def _pdf(path: Path, doc: Document, budget: Optional[Budget] = None) -> None:
             doc.facts.append(("author", author))
         pages = len(reader.pages)
         doc.facts.append(("pages", str(pages)))
+        if first_page > 1:
+            doc.facts.append(("continued_from_page", str(first_page)))
         sections: List[Section] = []
         buf: List[str] = []
-        start = 1
+        start = first_page
         total = 0
-        for i, page in enumerate(reader.pages, 1):
+        for i in range(first_page, pages + 1):
             if i > MAX_PDF_PAGES or (budget is not None and budget.out_of_time(margin=10.0)):
-                doc.skipped.append(f"pages {i}–{pages} not read ({'page limit' if i > MAX_PDF_PAGES else 'time limit'})")
+                doc.skipped.append(f"pages {i}–{pages} not read "
+                                   f"({'page limit' if i > MAX_PDF_PAGES else 'time limit'})")
                 doc.stopped = "" if i > MAX_PDF_PAGES else (budget.stop_reason() if budget else "")
+                doc.resume = i
                 if sum(len(b) for b in buf):
                     sections.append(Section(heading=f"Pages {start}–{i - 1}",
                                             text="\n\n".join(b for b in buf if b), key=f"pages-{start}"))
                 break
             try:
-                text = page.extract_text() or ""
+                text = reader.pages[i - 1].extract_text() or ""
             except Exception as e:  # one broken page must not stop the others
                 doc.errors.append(f"page {i}: {e}")
                 text = ""
@@ -388,8 +618,10 @@ def _pdf(path: Path, doc: Document, budget: Optional[Budget] = None) -> None:
                 if body:
                     sections.append(Section(heading=label, text=body, key=f"pages-{start}"))
                 buf, start = [], i + 1
-            if total >= MAX_TEXT_CHARS:
-                doc.skipped.append(f"pages after {i} (text limit)")
+            if total >= MAX_DOCUMENT_CHARS:
+                doc.skipped.append(f"pages after {i} (text limit); run it again to continue")
+                doc.stopped = doc.stopped or "text limit reached"
+                doc.resume = i + 1
                 break
     except IngestError:
         raise
@@ -523,7 +755,7 @@ def _xlsx(path: Path, doc: Document, budget: Optional[Budget] = None) -> None:
             pass
 
 
-def _image(path: Path, doc: Document) -> None:
+def _image(path: Path, doc: Document, budget: Optional[Budget] = None) -> None:
     doc.kind = "image"
     info: Dict[str, str] = {"format": path.suffix.lstrip(".").upper()}
     try:

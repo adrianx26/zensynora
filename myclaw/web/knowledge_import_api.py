@@ -198,6 +198,9 @@ async def deep_assimilation(body: DeepAssimilateIn) -> Dict[str, Any]:
 
     def work(budget):
         results = []
+        # 2026-11-30: every request of the batch gets its own share of the
+        # job's notes, so the first one cannot take the whole room.
+        share = max(1, budget.max_notes // max(1, len(items)))
         for i, item in enumerate(items, 1):
             if budget.cancel.is_set():
                 break
@@ -205,7 +208,7 @@ async def deep_assimilation(body: DeepAssimilateIn) -> Dict[str, Any]:
                 budget._progress(f"assimilation {i}/{len(items)}: {item[:80]}")
             results.append(asyncio.run(run_assimilation(
                 cfg, item, base, max_questions=questions, max_pages=pages,
-                seconds=JOB_SECONDS, budget=budget, rounds=rounds)))
+                seconds=JOB_SECONDS, budget=budget, rounds=rounds, max_notes=share)))
         if len(results) == 1:
             return results[0]
         return _BatchResult(results)

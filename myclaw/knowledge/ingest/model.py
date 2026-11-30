@@ -76,6 +76,11 @@ class Document:
     permalink_hint: str = ""      # readable start of the permalinks (e.g. "github-owner-repo")
     split_all: bool = False       # every section gets its own note (files of a repository)
     stopped: str = ""             # reading stopped early (time / size limit)
+    # 2026-11-30: how far the source was read (characters of a text file, pages
+    # of a PDF). A run that stopped at its byte/time limit saves it, so the
+    # next run continues where this one stopped instead of reading the same
+    # beginning again.
+    resume: int = 0
 
     def norm_sections(self) -> List[Section]:
         """Sections as :class:`Section` objects ((heading, text) tuples accepted)."""
@@ -108,6 +113,9 @@ class IngestResult:
     errors: List[str] = field(default_factory=list)
     skipped: List[str] = field(default_factory=list)
     stopped: str = ""             # why the run stopped early ("time limit", "note limit"…)
+    # 2026-11-30: where reading stopped in a large file (characters of a text
+    # file, pages of a PDF); the next run continues there.
+    resume: int = 0
     duration: float = 0.0
     extra: Dict[str, Any] = field(default_factory=dict)
 
@@ -125,6 +133,7 @@ class IngestResult:
                          if self.overview else None),
             "diagram": self.diagram, "errors": list(self.errors),
             "skipped": list(self.skipped), "stopped": self.stopped,
+            "resume": self.resume,
             "duration": round(self.duration, 2), **self.extra,
         }
 
@@ -152,6 +161,17 @@ class Budget:
         if self.deadline is None:
             return float("inf")
         return self.deadline - time.monotonic()
+
+    def room(self) -> int:
+        """Notes this run may still write (the run's limit minus what it wrote).
+
+        2026-11-30: one budget is shared by every source of a run (a research
+        run reads many pages, an import many conversations). ``max_notes`` is
+        the limit of the **run**; a caller that also has a per-source limit
+        takes the smaller of the two and never lowers ``max_notes`` itself —
+        doing that made the second page of a run write a single note.
+        """
+        return max(0, int(self.max_notes) - int(self.notes_written))
 
     def out_of_time(self, margin: float = 0.0) -> bool:
         return self.cancel.is_set() or self.time_left() <= margin

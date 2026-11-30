@@ -680,3 +680,439 @@ def test_assimilation_reads_a_file_the_user_names(home, monkeypatch):  # noqa: F
     assert read[0] == str(report)          # the named file is read first
     assert r.pages[0]["direct"] is True
     assert r.overview and note(r.overview) is not None
+
+# ── 6. how many notes a source gets (2026-11-30) ────────────────────────────
+def _page(url: str, sections: int = 6, chars: int = 1500, text: str = ""):
+    from myclaw.knowledge.ingest import Document, Section
+
+    return Document(
+        title=url.rsplit("/", 1)[-1], source=url, kind="web",
+        sections=[Section(f"Section {j}", text or ("word " * (chars // 5)), key=f"s{j}")
+                  for j in range(sections)])
+
+
+def test_a_shared_budget_does_not_starve_the_pages_after_the_first(home):  # noqa: F811
+    """2026-11-30: ``assimilate`` lowered the run's note limit to the page's
+    own limit, so the second page of a research run wrote a single note."""
+    from myclaw.knowledge.ingest import Budget, assimilate
+
+    budget = Budget(max_notes=96, seconds=600)
+    counts = []
+    for i in range(4):
+        budget.max_notes = max(budget.max_notes, 8)   # what assimilate does now
+        r = assimilate.__globals__["write_document_notes"](
+            _page(f"https://example.com/p{i}"), "default", max_notes=8, budget=budget)
+        counts.append(len(r.notes))
+    assert counts == [7, 7, 7, 7], counts
+    assert budget.max_notes == 96
+
+
+def test_the_note_count_follows_the_content_not_a_fixed_number(home):  # noqa: F811
+    from myclaw.knowledge.ingest import Budget, write_document_notes
+
+    def count(sections: int, chars: int) -> int:
+        return len(write_document_notes(_page("https://example.com/x", sections, chars),
+                                        "default", max_notes=40,
+                                        budget=Budget(max_notes=96, seconds=600)).notes)
+
+    thin = count(12, 120)        # twelve one-line headings: one note is enough
+    rich = count(12, 3000)       # twelve real sections: twelve notes
+    assert thin == 1 and rich == 13, (thin, rich)
+
+
+def test_the_heaviest_sections_are_kept_when_the_room_is_small(home):  # noqa: F811
+    from myclaw.knowledge.ingest import Document, Section, write_document_notes
+
+    doc = Document(title="Guide", source="https://example.com/guide", kind="web", sections=[
+        Section("Appendix", "short note. " * 5, key="appendix"),
+        Section("Main chapter", "important text. " * 200, key="main"),
+        Section("Second chapter", "more text. " * 200, key="second"),
+    ])
+    r = write_document_notes(doc, "default", max_notes=3)
+    titles = {n.title for n in r.notes}
+    assert any("Main chapter" in t for t in titles)
+    assert any("Second chapter" in t for t in titles)
+    assert not any("Appendix" in t for t in titles)
+
+
+def test_the_overview_links_to_its_parts(home):  # noqa: F811
+    from myclaw.knowledge.ingest import write_document_notes
+
+    r = write_document_notes(_page("https://example.com/doc", 3), "default")
+    over = note(r.overview.permalink)
+    parts = {n.permalink for n in r.notes if n.permalink != r.overview.permalink}
+    assert {rel.target for rel in over.relations if rel.relation_type == "has_part"} == parts
+
+
+def test_every_page_contributes_its_own_elements_to_the_overview(home, monkeypatch):  # noqa: F811
+    """2026-11-30: one long page used to fill the whole fact list."""
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+    from myclaw.knowledge.ingest import IngestResult, NoteRef
+
+    async def fake(config, messages, provider=None, model=None):
+        return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
+
+    texts = {
+        "https://example.com/a": "Released on 2026-01-02 with firmware 7.2.1. " * 40,
+        "https://example.com/b": "Contact ana@example.com about version 9.9.9. " * 40,
+    }
+
+    async def search(query, limit=5):
+        return [{"url": u, "title": u} for u in texts]
+
+    def ingest(url, base, max_notes, budget):
+        r = IngestResult(base=base, source=url, kind="web")
+        r.notes = [NoteRef(f"web-{url.rsplit('/', 1)[-1]}", "P", "created")]
+        return r
+
+    monkeypatch.setattr("myclaw.knowledge.assimilation._page_text", lambda _r: texts[_r.source])
+    r = asyncio.run(run(AppConfig(), "topic", "default", search=search, ingest=ingest))
+    facts = {(o.category, o.content) for o in note(r.overview).observations}
+    assert ("date", "2026-01-02") in facts
+    assert ("email", "ana@example.com") in facts
+
+
+def test_the_same_text_under_another_address_is_counted_once(home, monkeypatch):  # noqa: F811
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+    from myclaw.knowledge.ingest import IngestResult, NoteRef
+
+    async def fake(config, messages, provider=None, model=None):
+        return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
+    same = "The NAS in the attic has four disks and runs nightly backups. " * 20
+
+    async def search(query, limit=5):
+        return [{"url": f"https://mirror{i}.example.com/a", "title": "same"} for i in range(3)]
+
+    def ingest(url, base, max_notes, budget):
+        r = IngestResult(base=base, source=url, kind="web")
+        r.notes = [NoteRef(f"web-{url.rsplit('/', 1)[-1]}", "P", "created")]
+        return r
+
+    monkeypatch.setattr("myclaw.knowledge.assimilation._page_text", lambda _r: same)
+    r = asyncio.run(run(AppConfig(), "topic", "default", search=search, ingest=ingest))
+    assert len(r.pages) == 1
+    assert sum("same text" in s for s in r.skipped) == 2
+
+
+def test_the_same_address_in_another_form_is_read_once(home, monkeypatch):  # noqa: F811
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+    from myclaw.knowledge.ingest import IngestResult, NoteRef
+
+    async def fake(config, messages, provider=None, model=None):
+        return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
+    read: list = []
+
+    async def search(query, limit=5):
+        return [{"url": "https://example.com/a", "title": "A"},
+                {"url": "http://www.example.com/a/?utm_source=x", "title": "A again"}]
+
+    def ingest(url, base, max_notes, budget):
+        read.append(url)
+        r = IngestResult(base=base, source=url, kind="web")
+        r.notes = [NoteRef("web-a", "A", "created")]
+        return r
+
+    asyncio.run(run(AppConfig(), "topic", "default", search=search, ingest=ingest))
+    assert read == ["https://example.com/a"]
+
+
+def test_a_run_respects_the_shared_time_limit(home, monkeypatch):  # noqa: F811
+    """2026-11-30: every request of a batch got the full job time again."""
+    import time as _time
+
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+    from myclaw.knowledge.ingest import Budget, IngestResult, NoteRef
+
+    async def fake(config, messages, provider=None, model=None):
+        return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
+
+    async def search(query, limit=5):
+        return [{"url": f"https://example.com/{i}", "title": "p"} for i in range(12)]
+
+    def ingest(url, base, max_notes, budget):
+        _time.sleep(0.05)
+        r = IngestResult(base=base, source=url, kind="web")
+        r.notes = [NoteRef(f"web-{url.rsplit('/', 1)[-1]}", "P", "created")]
+        return r
+
+    budget = Budget(max_notes=96, seconds=0.1)
+    r = asyncio.run(run(AppConfig(), "topic", "default", search=search, ingest=ingest,
+                        seconds=600, max_pages=12, budget=budget))
+    assert len(r.pages) < 12 and r.stopped
+
+def test_a_batch_gives_every_request_its_own_share_of_the_notes(home, monkeypatch):  # noqa: F811
+    """2026-11-30: the first request of a batch could take the whole room."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from myclaw.web import knowledge_import_api
+
+    seen: list = []
+
+    async def fake_run(config, request, base, **kw):
+        from myclaw.knowledge.assimilation import AssimilationResult
+
+        seen.append(kw.get("max_notes"))
+        return AssimilationResult(base=base, request=request, created=1, success=True)
+
+    monkeypatch.setattr("myclaw.knowledge.assimilation.run", fake_run)
+    app = FastAPI()
+    app.include_router(knowledge_import_api.router)
+    c = TestClient(app, headers={"X-ZenSynora-UI": "1"})
+    r = c.post("/api/knowledge/assimilation", json={"requests": ["a", "b", "c", "d"]})
+    _wait(c, r.json()["job_id"])
+    assert len(seen) == 4 and len(set(seen)) == 1 and seen[0] > 0
+
+# ── 7. a large file is read in parts (2026-11-30) ───────────────────────────
+def _big_text(path, chapters: int = 400, words: int = 400):
+    path.write_text("\n\n".join(f"Chapter {i}. " + "word " * words for i in range(chapters)),
+                    encoding="utf-8")
+    return path
+
+
+def test_a_large_text_file_is_read_whole_not_cut_at_the_text_limit(home, tmp_path):  # noqa: F811
+    """2026-11-30: ``read_text_file`` cut every text file at 400 000 characters."""
+    from myclaw.knowledge.ingest.documents import MAX_TEXT_CHARS, read_document
+
+    p = _big_text(tmp_path / "book.txt", chapters=600, words=400)
+    assert p.stat().st_size > MAX_TEXT_CHARS
+    doc = read_document(p)
+    text = "\n\n".join(s.text for s in doc.norm_sections())
+    assert len(text) > MAX_TEXT_CHARS * 2
+    assert "Chapter 599." in text          # the end of the file is there
+    assert not doc.skipped and not doc.resume
+
+
+def test_a_large_text_file_becomes_several_readable_parts(home, tmp_path):  # noqa: F811
+    from myclaw.knowledge.ingest.documents import read_document
+
+    doc = read_document(_big_text(tmp_path / "log.txt", chapters=200, words=400))
+    sections = doc.norm_sections()
+    assert len(sections) > 1
+    assert all(s.heading.startswith("log") for s in sections)
+    assert len({s.key for s in sections}) == len(sections)
+
+
+def test_a_file_bigger_than_the_run_is_continued_by_the_next_run(home, tmp_path):  # noqa: F811
+    """2026-11-30: a file over the run's byte limit is read in parts; the next
+    run continues where this one stopped instead of reading the start again."""
+    from myclaw.knowledge.ingest import Budget, assimilate
+
+    p = _big_text(tmp_path / "huge.txt", chapters=4000, words=400)
+    first = assimilate(str(p), base="default", max_notes=60,
+                       budget=Budget(max_notes=60, max_bytes=1_500_000, seconds=600))
+    assert first.resume > 0 and first.stopped
+    second = assimilate(str(p), base="default", max_notes=60,
+                        budget=Budget(max_notes=60, max_bytes=1_500_000, seconds=600))
+    assert second.resume > first.resume
+    # the second run wrote the next part, not the same notes again (the
+    # overview note belongs to the source and is updated, not duplicated)
+    first_parts = {n.permalink for n in first.notes if n.permalink != first.overview.permalink}
+    second_parts = {n.permalink for n in second.notes if n.permalink != second.overview.permalink}
+    assert first_parts and second_parts
+    assert first_parts & second_parts == set()
+
+
+def test_the_resume_point_does_not_drift_between_passes(home, tmp_path):  # noqa: F811
+    """2026-11-30: the offset counts the file's own characters.
+
+    The pieces are joined with ``"\\n\\n"``, and those newlines are part of the
+    file too. Counting only the pieces made every pass skip a few characters
+    more than the last one read, so text was lost between two passes.
+    """
+    from myclaw.knowledge.ingest.documents import read_document
+    from myclaw.knowledge.ingest.model import Budget
+
+    p = _big_text(tmp_path / "drift.txt", chapters=400, words=400)
+    original = " ".join(p.read_text(encoding="utf-8").split())
+
+    read: list = []
+    resume = 0
+    for _ in range(20):
+        doc = read_document(p, Budget(max_notes=100, max_bytes=300_000, seconds=None),
+                            resume=resume)
+        read.append("\n\n".join(s.text for s in doc.norm_sections()))
+        if not doc.resume:
+            break
+        assert doc.resume > resume, "the resume point must move forward"
+        resume = doc.resume
+
+    assert len(read) > 1, "the file should need more than one pass"
+    assert " ".join("\n\n".join(read).split()) == original
+
+
+def test_a_file_with_no_line_break_is_read_without_spinning(home, tmp_path):  # noqa: F811
+    """2026-11-30: a 5 MB single line has no paragraph or line break to cut at.
+
+    The chunker must fall back to a hard cut at ``CHUNK_CHARS`` and still
+    finish, and the resume point must move forward on every pass.
+    """
+    from myclaw.knowledge.ingest.documents import CHUNK_CHARS, read_document
+    from myclaw.knowledge.ingest.model import Budget
+
+    p = tmp_path / "oneline.txt"
+    p.write_text("x" * (CHUNK_CHARS * 5), encoding="utf-8")
+
+    doc = read_document(p, Budget(max_notes=100, max_bytes=2_000_000_000, seconds=None))
+    assert sum(len(s.text) for s in doc.norm_sections()) == CHUNK_CHARS * 5
+    assert not doc.resume
+
+    resume = 0
+    for _ in range(10):
+        part = read_document(p, Budget(max_notes=100, max_bytes=CHUNK_CHARS, seconds=None),
+                             resume=resume)
+        if not part.resume:
+            break
+        assert part.resume > resume, "the resume point must move forward"
+        resume = part.resume
+    assert resume > 0
+
+
+def test_two_imports_at_once_do_not_share_a_resume_point(home, tmp_path):  # noqa: F811
+    """2026-11-30: the offset travels with the piece, not on the function.
+
+    Two imports run at the same time (the docs allow it, and assimilation calls
+    ingest from a worker thread). A module-level offset let one import read the
+    other's position and skip text.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    from myclaw.knowledge.ingest.documents import read_document
+    from myclaw.knowledge.ingest.model import Budget
+
+    a = _big_text(tmp_path / "a.txt", chapters=300, words=300)
+    b = _big_text(tmp_path / "b.txt", chapters=300, words=300)
+
+    def read(path):
+        return read_document(path, Budget(max_notes=100, max_bytes=300_000, seconds=None))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = list(pool.map(read, [a, b]))
+
+    assert first.resume > 0 and second.resume > 0
+    # both files are the same shape, so both must stop at the same offset
+    assert first.resume == second.resume
+
+
+def test_a_large_file_is_read_in_passes_before_the_research(home, tmp_path, monkeypatch):  # noqa: F811
+    """2026-11-30: assimilation reads a named file in several passes."""
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+    from myclaw.knowledge.ingest import Budget, IngestResult, NoteRef
+
+    async def fake(config, messages, provider=None, model=None):
+        return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
+    p = _big_text(tmp_path / "report.txt", chapters=50, words=100)
+    passes: list = []
+
+    def ingest(source, base, max_notes, budget):
+        passes.append(max_notes)
+        r = IngestResult(base=base, source=str(source), kind="text")
+        r.notes = [NoteRef(f"part-{len(passes)}", "Part", "created")]
+        r.resume = 1000 * len(passes) if len(passes) < 3 else 0
+        return r
+
+    async def search(query, limit=5):
+        return []
+
+    r = asyncio.run(run(AppConfig(), str(p), "default", search=search, ingest=ingest,
+                        budget=Budget(max_notes=200, seconds=600), rounds=1))
+    assert len(passes) == 3 and r.pages[0]["parts"] == 3
+    assert r.pages[0]["created"] == 3 and r.overview
+
+
+def test_a_document_behind_a_url_may_be_larger_than_a_web_page(home, monkeypatch):  # noqa: F811
+    from myclaw.knowledge.ingest import sources
+
+    seen: list = []
+
+    def fake_get(url, headers=None, max_bytes=sources.MAX_PAGE_BYTES, timeout=20.0, budget=None):
+        seen.append(max_bytes)
+        return sources.HttpResponse(200, url, b"%PDF-1.4 test",
+                                    {"content-type": "application/pdf"})
+
+    monkeypatch.setattr(sources, "http_get", fake_get)
+    monkeypatch.setattr(sources, "read_document",
+                        lambda path, budget=None, source="", title="", resume=0: sources.Document(
+                            title="doc", source=source, kind="pdf"))
+    sources.fetch_url("https://example.com/paper.pdf", sources.Budget())
+    sources.fetch_url("https://example.com/article", sources.Budget())
+    assert seen == [sources.MAX_DOC_BYTES, sources.MAX_PAGE_BYTES]
+
+def test_the_source_the_user_named_is_never_dropped_as_a_duplicate(home, monkeypatch):  # noqa: F811
+    """2026-11-30: the named source's own fingerprint was in the seen list, so
+    it always looked like a duplicate of itself and left the overview."""
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+    from myclaw.knowledge.ingest import IngestResult, NoteRef
+
+    async def fake(config, messages, provider=None, model=None):
+        return json.dumps({"questions": ["q1"], "scope": ""}), "p", "m"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
+    report = home / "notes.txt"
+    report.write_text("Some real text about the subject. " * 40, encoding="utf-8")
+
+    def ingest(source, base, max_notes, budget):
+        r = IngestResult(base=base, source=str(source), kind="text")
+        r.notes = [NoteRef("text-notes", "Notes", "created")]
+        return r
+
+    async def search(query, limit=5):
+        return []
+
+    r = asyncio.run(run(AppConfig(), str(report), "default", search=search, ingest=ingest,
+                        rounds=1))
+    assert len(r.pages) == 1 and r.pages[0]["direct"] is True
+    assert r.overview and not any("not counted twice" in s for s in r.skipped)
+
+
+def test_a_pdf_is_read_page_by_page_and_continued_by_the_next_run(home, tmp_path, monkeypatch):  # noqa: F811
+    """2026-11-30: a long PDF is read in page groups; ``resume`` is the page
+    the next run continues from."""
+    import sys
+    import types
+
+    from myclaw.knowledge.ingest import documents
+
+    class Page:
+        def __init__(self, n):
+            self.n = n
+
+        def extract_text(self):
+            return f"Page {self.n} heading\n" + ("line of text " * 200)
+
+    class Reader:
+        def __init__(self, path):
+            self.pages = [Page(i) for i in range(1, 301)]
+            self.is_encrypted = False
+            self.metadata = {}
+
+        def decrypt(self, pw):
+            return 1
+
+    mod = types.ModuleType("pypdf")
+    mod.PdfReader = Reader
+    monkeypatch.setitem(sys.modules, "pypdf", mod)
+    p = tmp_path / "long.pdf"
+    p.write_bytes(b"%PDF-1.4")
+    doc = documents.read_document(p)
+    assert len(doc.norm_sections()) > 1 and ("pages", "300") in doc.facts
+    assert doc.resume == 0
+    later = documents.read_document(p, resume=200)
+    assert later.norm_sections()[0].heading.startswith("Pages 200")
+    assert ("continued_from_page", "200") in later.facts

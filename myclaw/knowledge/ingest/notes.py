@@ -32,6 +32,11 @@ SMALL_IN_OVERVIEW = 4_000    # at most this much short-section text in the overv
 SUMMARY_CHARS = 2_500        # summary text in the overview
 MAX_DIAGRAM_NODES = 40
 MAX_LINKS_LISTED = 40
+# 2026-11-30: how much of a source is worth a note of its own. A note is
+# written for a section that carries real text (or links/facts of its own);
+# a heading with a line under it stays in the overview. The number of notes
+# therefore follows the content, not a fixed count per source.
+MIN_NOTE_LINES = 3
 
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 _FACT_LINE = re.compile(r"^(\s*)- \[(?![ xX]\])([^\]]+)\] ")
@@ -70,6 +75,57 @@ def _clip_title(text: str, limit: int = 120) -> str:
     text = re.sub(r"\s+", " ", text or "").strip()
     text = text.replace("[[", "[").replace("]]", "]")
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+# ── how much of a source deserves its own note (2026-11-30) ──────────────────
+def section_weight(section: Section) -> int:
+    """How much a section is worth as a note of its own (0 = keep it in the overview).
+
+    The weight is the text it carries, plus what a reader would look up
+    separately: its own links, its own facts, a code block, a table. A section
+    that is only a heading with a line under it weighs nothing, so a page with
+    a dozen one-line headings no longer produces a dozen empty notes.
+    """
+    text = (section.text or "").strip()
+    if not text:
+        return 0
+    lines = [line for line in text.split("\n") if line.strip()]
+    if len(text) < MIN_PART_CHARS and len(lines) < MIN_NOTE_LINES:
+        return 0
+    weight = len(text)
+    weight += 400 * len(section.links or ())
+    weight += 200 * len(section.facts or ())
+    if "```" in text:
+        weight += 600
+    if re.search(r"^\s*\|.*\|\s*$", text, re.MULTILINE):
+        weight += 400
+    return weight
+
+
+def _ranked(sections: Sequence[Section]) -> List[Section]:
+    """Sections in the order they are worth a note (heaviest first, ties in document order)."""
+    order = sorted(range(len(sections)), key=lambda i: (-section_weight(sections[i]), i))
+    return [sections[i] for i in order]
+
+
+def _select_sections(sections: Sequence[Section], room: int) -> Tuple[List[Section], List[str]]:
+    """The sections that get notes (at most ``room``) and the headings left out.
+
+    ``room`` is the number of notes the run may still write. When the source
+    has more substance than that, the heaviest sections are kept — a long
+    appendix no longer pushes the main chapters out — and the rest is named in
+    the overview so the next run can continue with it. The kept sections stay
+    in document order, so the overview's contents read like the source.
+    """
+    keep = [s for s in sections if section_weight(s) > 0]
+    if room <= 0:
+        return [], [s.heading for s in keep]
+    if len(keep) <= room:
+        return keep, []
+    chosen = _ranked(keep)[:room]
+    chosen_ids = {id(s) for s in chosen}
+    left = [s.heading for s in keep if id(s) not in chosen_ids]
+    return [s for s in keep if id(s) in chosen_ids], left
 
 
 # ── text hygiene ─────────────────────────────────────────────────────────────
@@ -264,24 +320,33 @@ def plan_document(doc: Document, max_notes: int, max_chars: int = MAX_NOTE_CHARS
 
     # sections → part notes; short ones stay in the overview (up to
     # SMALL_IN_OVERVIEW chars in all — beyond that they get notes too)
-    is_big = [len(s.text.strip()) >= MIN_PART_CHARS or bool(s.links) or bool(s.facts)
-              for s in sections]
-    small_total = sum(len(s.text) for s, b in zip(sections, is_big) if not b)
-    if small_total > SMALL_IN_OVERVIEW or doc.split_all:
-        is_big = [True] * len(sections)
-    if (not doc.split_all and sum(is_big) == 1 and len(sections) == 1
+    # 2026-11-30: which sections get a note follows their content (see
+    # ``section_weight``), and when the run's room is smaller than the source
+    # the heaviest sections are kept instead of the first ones.
+    room = max(0, max_notes - 1)
+    big, left_out = _select_sections(sections, room)
+    if doc.split_all:
+        big = list(sections)
+        left_out = []
+    big_ids = {id(s) for s in big}
+    small = [s for s in sections if id(s) not in big_ids]
+    small_total = sum(len(s.text) for s in small)
+    if small_total > SMALL_IN_OVERVIEW and not doc.split_all:
+        # too much short text for one overview: the heaviest of them get notes
+        extra, still_left = _select_sections(small, max(0, room - len(big)))
+        big += extra
+        left_out += still_left
+        big_ids = {id(s) for s in big}
+        small = [s for s in sections if id(s) not in big_ids]
+    if (not doc.split_all and len(big) == 1 and len(sections) == 1
             and len(sections[0].text) <= max_chars // 2):
-        is_big = [False]  # a short single-part document: one note is enough
-    big = [s for s, b in zip(sections, is_big) if b]
-    small = [s for s, b in zip(sections, is_big) if not b]
+        big, small = [], list(sections)  # a short single-part document: one note is enough
 
     used: Dict[str, int] = {}
     key_to_perm: Dict[str, str] = {}
     first_perm: Dict[str, str] = {}
     parts: List[_Plan] = []
-    left_out: List[str] = []
     titles_used: Dict[str, int] = {}
-    room = max(0, max_notes - 1)
     planned: List[Tuple[Section, List[str], List[str]]] = []  # (section, perms, chunks)
     for s in big:
         key = s.key or s.heading
@@ -397,7 +462,18 @@ def plan_document(doc: Document, max_notes: int, max_chars: int = MAX_NOTE_CHARS
         t = clean_fact(t)
         if t and (c, t) not in facts:
             facts.append((slug(c, 30).replace("-", "_") or "fact", t))
-    overview = _Plan(over_perm, title, body, tags, facts, [])
+    # 2026-11-30: the overview links to the notes it made (``has_part``), so the
+    # graph and the backlinks show the document as one thing instead of a set
+    # of notes that only point upwards.
+    overview_links: List[Tuple[str, str]] = []
+    for s, perms, _chunks in planned:
+        if perms and (("has_part", perms[0]) not in overview_links):
+            overview_links.append(("has_part", perms[0]))
+    for k, info in earlier.items():
+        perm = str(info.get("perm") or "")
+        if perm and ("has_part", perm) not in overview_links:
+            overview_links.append(("has_part", perm))
+    overview = _Plan(over_perm, title, body, tags, facts, overview_links[:MAX_LINKS_LISTED])
     return overview, parts, left_out, diagram
 
 
@@ -467,7 +543,7 @@ def _write(plan: _Plan, base: str, metadata: Dict[str, object],
     """
     from myclaw.knowledge.parser import Relation, extract_body, parse_observations
     from myclaw.knowledge.storage import _resolve_note, read_note, write_note
-    from myclaw.knowledge.validation import MAX_IMPORT_FACTS, normalize_note_input
+    from myclaw.knowledge.validation import MAX_IMPORT_FACTS, MAX_IMPORT_RELATIONS, normalize_note_input
 
     hit = _resolve_note(plan.permalink, base, db=db) if db is not None else None
     old = hit[1] if hit is not None else (None if db is not None else read_note(plan.permalink, base))
@@ -503,6 +579,7 @@ def _write(plan: _Plan, base: str, metadata: Dict[str, object],
     normalized = normalize_note_input(
         title=plan.title, content=plan.body, tags=tags,
         observations=facts, relations=rels, strict=False, max_facts=MAX_IMPORT_FACTS,
+        max_relations=MAX_IMPORT_RELATIONS,
     )
     # 2026-10-25 (KB phase 6): an import is a background writer — one note at a
     # time under the base's slot of the shared write budget
@@ -550,14 +627,32 @@ def earlier_parts(base: str, source: str) -> Dict[str, Dict[str, object]]:
     return dict(done) if isinstance(done, dict) else {}
 
 
-def save_state(base: str, source: str, done: Dict[str, Dict[str, object]], complete: bool) -> None:
+def resume_point(base: str, source: str) -> int:
+    """Where an unfinished earlier run stopped in a large file (0 = the start).
+
+    2026-11-30: a file bigger than one run's byte/time limit is read in parts;
+    the next run continues where this one stopped instead of reading the same
+    beginning again (a character offset for text, a page number for a PDF).
+    """
+    state = load_state(base, source)
+    if not state or state.get("complete", True):
+        return 0
+    try:
+        return max(0, int(state.get("resume") or 0))  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        return 0
+
+
+def save_state(base: str, source: str, done: Dict[str, Dict[str, object]], complete: bool,
+               resume: int = 0) -> None:
     import json
 
     path = _state_path(base, source)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"source": source, "complete": complete, "done": done}),
+        tmp.write_text(json.dumps({"source": source, "complete": complete, "done": done,
+                                   "resume": 0 if complete else max(0, int(resume or 0))}),
                        encoding="utf-8")
         tmp.replace(path)
     except OSError as e:  # only continuation is lost
@@ -592,15 +687,22 @@ def write_document_notes(doc: Document, base: str = "default", max_notes: int = 
 
     apply_important_elements(doc)
     budget = budget or Budget(max_notes=max_notes, seconds=None)
-    max_notes = max(1, min(int(max_notes), budget.max_notes - budget.notes_written))
     result = result or IngestResult(base=base, source=doc.source, kind=doc.kind)
     result.source = doc.source
+    # 2026-11-30: the run's limit and this source's limit both apply; the
+    # budget's own limit is never lowered (it belongs to the whole run).
+    if budget.room() <= 0:
+        result.stopped = result.stopped or f"note limit ({budget.max_notes})"
+        result.skipped.append("the run's note limit is used up; nothing more was written")
+        return result
+    max_notes = max(1, min(int(max_notes), budget.room()))
     if earlier is None:
         earlier = earlier_parts(base, doc.source) if track else {}
     overview, parts, left_out, diagram = plan_document(doc, max_notes, max_chars, earlier)
     result.diagram = diagram
     result.errors.extend(doc.errors)
     result.skipped.extend(doc.skipped)
+    result.resume = int(getattr(doc, "resume", 0) or 0)
     if doc.stopped:
         result.stopped = doc.stopped
     if left_out:
@@ -714,5 +816,5 @@ def write_document_notes(doc: Document, base: str = "default", max_notes: int = 
     result.notes.insert(0, ref)
     result.overview = ref
     if track:
-        save_state(base, doc.source, done, complete=not result.stopped)
+        save_state(base, doc.source, done, complete=not result.stopped, resume=doc.resume)
     return result

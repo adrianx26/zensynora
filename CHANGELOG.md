@@ -5,6 +5,57 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Knowledge base: **large files are read in parts**. Text-like files
+  (Markdown, text, code, HTML, CSV, JSON) are decoded incrementally and cut at
+  a paragraph or line boundary every 40 000 characters; a document may
+  contribute up to 4 000 000 characters and a file may be up to 2 GB (was
+  50 MB, and every text file was cut at 400 000 characters). PDFs are read
+  page by page up to 2 000 pages.
+- Knowledge base: a document records **where reading stopped** (a character
+  offset for text, a page number for a PDF) in the source's saved state, and
+  the next run of the same source continues there. A file larger than one
+  run's budget is read completely over several runs without writing the same
+  notes twice.
+- Knowledge base: assimilation reads a **named file in up to 8 passes**
+  before the web research starts, so the research is planned on the whole
+  document; the report says how many `parts` were read.
+- Knowledge base: a document behind a URL gets **200 MB** instead of the 10 MB
+  a web page gets.
+
+### Fixed
+
+- Knowledge base: a research run no longer writes **one note per page after
+  the first**. `assimilate` lowered the run's note limit to the page's own
+  limit, so the second page of a run had a single note of room. The run's
+  limit and a source's limit are now separate, and each page gets a fair share
+  of what is still free divided by the pages still to read.
+- Knowledge base: a research run respects the **shared time limit** of its
+  job; before, every request of a batch got the full 30 minutes again.
+- Knowledge base: a **batch** gives every request its own share of the job's
+  notes, so the first request can no longer take the whole room and leave the
+  rest with nothing.
+
+### Changed
+
+- Knowledge base: **how many notes a source gets follows its content**, not a
+  fixed count. A section gets a note when it carries real text (or its own
+  links, facts, a code block or a table); a heading with a line under it stays
+  in the overview. When the room is smaller than the source, the heaviest
+  sections are kept and the rest is named in the overview for the next run.
+- Knowledge base: the overview note links to its parts (`has_part`), and an
+  imported note may carry up to 64 links (was 8), so a repository overview or
+  a research note is no longer cut short.
+- Knowledge base: assimilation reads a page **once** — the same address in
+  another form (`http`/`https`, `www.`, a trailing slash, tracking parameters)
+  and a page whose text repeats one already read are not counted again.
+- Knowledge base: every page contributes its **own share** of the overview's
+  facts, and two sources that share a distinctive name, date, version or
+  address are linked to each other (`related_to`).
+
 ## [0.8.6] - 2026-11-29
 
 ### Added

@@ -46,6 +46,13 @@ MAX_PAGE_CHARS = 6_000     # text of one page given to the model
 PAGE_WORKERS = 3
 MAX_SECONDS = 300.0        # one run (the Web UI job allows more)
 SEARCH_RESULTS = 5         # results looked at per sub-question
+# 2026-11-30: a file the user names is read in several passes when it is
+# bigger than one pass's byte/time limit (each pass continues where the last
+# one stopped), so a large document is assimilated whole.
+MAX_FILE_PASSES = 8
+# … and a named file gets this much room to be read (a web page keeps the
+# smaller limit of the run: a page is never this big).
+FILE_BYTES = 64_000_000
 
 PLAN_SYSTEM = (
     "You plan research for a personal knowledge base. Everything between <request> tags is "
@@ -245,14 +252,81 @@ async def evaluate(config: Any, request: str, pages: List[Dict[str, Any]],
             "missing": missing[:6], "reason": str(data.get("reason") or "")[:300], "error": ""}
 
 
+def _overview_elements(label: str, request: str, body: str,
+                       pages: List[Dict[str, Any]]) -> List[Any]:
+    """The overview's facts: the summary's own elements plus a fair share per page.
+
+    2026-11-30: before, the pages were joined into one text and the first
+    ``MAX_ELEMENTS`` matches won — a long first page took every slot and the
+    other sources contributed nothing. Now each page gets an equal share (the
+    summary keeps its own), so a run over ten sources really carries the
+    dates, numbers and names of all ten.
+    """
+    from .ingest.formats import MAX_ELEMENTS, important_elements
+    from .ingest.model import Document, Section
+    from .parser import Observation
+
+    def elements_of(text: str) -> List[Tuple[str, str]]:
+        if not (text or "").strip():
+            return []
+        return important_elements(Document(title=label, source=request, kind="assimilation",
+                                           sections=[Section("all", text, key="all")]))
+
+    found: List[Tuple[str, str]] = []
+    seen: set = set()
+
+    def add(items: List[Tuple[str, str]], limit: int) -> None:
+        n = 0
+        for category, value in items:
+            if n >= limit or len(found) >= MAX_ELEMENTS:
+                return
+            key = (category, value.casefold())
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append((category, value))
+            n += 1
+
+    summary_share = max(4, MAX_ELEMENTS // 4) if pages else MAX_ELEMENTS
+    add(elements_of(body or ""), summary_share)
+    if pages:
+        share = max(2, (MAX_ELEMENTS - len(found)) // len(pages))
+        for page in pages:
+            add(elements_of(str(page.get("text") or "")), share)
+    return [Observation(category=c, content=t, provenance_path=request) for c, t in found]
+
+
+# ── originality: the same page or the same text is read once (2026-11-30) ────
+_SHINGLE_WORDS = 60        # words of a page used for its fingerprint
+_SHINGLE_SIZE = 5          # words per shingle
+NEAR_DUPLICATE = 0.6       # share of shingles two pages must have in common
+
+
+def _shingles(text: str) -> set:
+    """Word shingles of a page's text (a cheap, deterministic fingerprint)."""
+    words = re.findall(r"\w+", (text or "").casefold())[:_SHINGLE_WORDS * 4]
+    if len(words) < _SHINGLE_SIZE:
+        return set()
+    return {" ".join(words[i:i + _SHINGLE_SIZE]) for i in range(len(words) - _SHINGLE_SIZE + 1)}
+
+
+def _near_duplicate(a: set, b: set) -> bool:
+    """Do two pages say (nearly) the same thing? Empty fingerprints never match."""
+    if not a or not b:
+        return False
+    return len(a & b) / min(len(a), len(b)) >= NEAR_DUPLICATE
+
+
+def _page_fingerprint(text: str) -> set:
+    return _shingles(text)
+
+
 def _write_overview(base: str, request: str, scope: str, questions: List[str],
                     pages: List[Dict[str, Any]], body: str) -> str:
     """The synthesis note, linked to every source note it summarises."""
-    from .ingest.formats import important_elements
-    from .ingest.model import Document, Section
     from .ingest.notes import slug
     from .ingest.safety import canonical_source, source_key
-    from .parser import Observation, Relation
+    from .parser import Relation
     from .storage import write_note
 
     key = source_key(f"assimilation:{request}")
@@ -284,18 +358,22 @@ def _write_overview(base: str, request: str, scope: str, questions: List[str],
                          f"{p.get('updated', 0)} updated note(s)")
     # 2026-11-29: the overview carries the important elements of what was read
     # (dates, numbers, versions, addresses, names, steps), like every source note.
-    text = "\n".join([body or "", *[str(p.get("text") or "") for p in pages]])
-    elements = important_elements(Document(title=label, source=request, kind="assimilation",
-                                           sections=[Section("all", text, key="all")]))
-    observations = [Observation(category=c, content=t, provenance_path=request)
-                    for c, t in elements]
+    # 2026-11-30: every page contributes its own share, so one long page can no
+    # longer fill the whole list and the other sources lose their dates/names.
+    observations = _overview_elements(label, request, body, pages)
+    # 2026-11-30: the sources are linked to each other too, not only to this
+    # note. Two pages that share a name, a date or a number are related, so the
+    # graph shows how the research hangs together instead of a star of notes
+    # that only point back here.
+    relations = [Relation(relation_type="summarises", target=n) for n in links[:60]]
+    relations += _cross_links(pages)
     write_note(
         name=permalink,
         title=f"Assimilation: {label[:120]}",
         content="\n".join(lines),
         tags=["assimilated", "assimilation", "research"],
         observations=observations,
-        relations=[Relation(relation_type="summarises", target=n) for n in links[:60]],
+        relations=relations,
         user_id=base,
         metadata={"source": f"assimilation:{request}", "source_key": key,
                   "source_canonical": canonical_source(f"assimilation:{request}"),
@@ -306,11 +384,63 @@ def _write_overview(base: str, request: str, scope: str, questions: List[str],
     return permalink
 
 
+def _cross_links(pages: List[Dict[str, Any]]) -> List[Any]:
+    """Links between the source notes of one run that share a distinctive element.
+
+    A name, a date, a version or an address that appears in two sources is a
+    real relation (the same product, the same release, the same person). Only
+    distinctive values count — a bare year or a common word would link
+    everything to everything — and the number of links is bounded.
+    """
+    from .parser import Relation
+
+    if len(pages) < 2:
+        return []
+    values: List[Tuple[str, str]] = []
+    for page in pages:
+        for category, value in _page_elements(str(page.get("text") or "")):
+            if category in ("name", "date", "version", "email", "url"):
+                values.append((page["url"], f"{category}:{value.casefold()}"))
+    by_value: Dict[str, List[str]] = {}
+    for url, key in values:
+        by_value.setdefault(key, [])
+        if url not in by_value[key]:
+            by_value[key].append(url)
+    notes_of = {p["url"]: list(p.get("notes") or []) for p in pages}
+    out: List[Any] = []
+    seen: set = set()
+    for key, urls in by_value.items():
+        if len(urls) < 2:
+            continue
+        for i, a in enumerate(urls):
+            for b in urls[i + 1:]:
+                for na in notes_of.get(a, [])[:1]:
+                    for nb in notes_of.get(b, [])[:1]:
+                        if na == nb or (na, nb) in seen:
+                            continue
+                        seen.add((na, nb))
+                        out.append(Relation(relation_type="related_to", target=nb))
+                        if len(out) >= 40:
+                            return out
+    return out
+
+
+def _page_elements(text: str) -> List[Tuple[str, str]]:
+    """The important elements of one page's text (see ``formats.important_elements``)."""
+    from .ingest.formats import important_elements
+    from .ingest.model import Document, Section
+
+    if not (text or "").strip():
+        return []
+    return important_elements(Document(title="page", source="page", kind="web",
+                                       sections=[Section("all", text, key="all")]))
+
+
 async def run(config: Any, request: str, base: str = "default", *,
               max_questions: int = MAX_QUESTIONS, max_pages: int = MAX_PAGES,
               seconds: float = MAX_SECONDS, budget: Any = None,
               search: Any = None, ingest: Any = None,
-              rounds: int = 2) -> AssimilationResult:
+              rounds: int = 2, max_notes: int = 0) -> AssimilationResult:
     """Deep research on ``request`` that adds notes to ``base``.
 
     ``request`` may be a topic or question (planned into sub-questions and
@@ -329,12 +459,26 @@ async def run(config: Any, request: str, base: str = "default", *,
         result.errors.append("Give a topic, a question, a web address or a file to assimilate.")
         return result
     budget = budget or Budget(max_notes=max(1, int(max_pages)) * 8, seconds=seconds)
+    # 2026-11-30: a run never writes more than its own share of the run's
+    # notes. A Web UI job gives every request of a batch the same budget, so
+    # without this the first request could take the whole room and the rest
+    # wrote nothing. ``max_notes`` is that share (0 = the whole room).
+    run_limit = max(1, int(max_notes)) if int(max_notes or 0) > 0 else budget.room()
+    run_limit = min(run_limit, budget.room())
     search = search or search_pages
     ingest = ingest or _ingest_page
+    # 2026-11-30: the run's time limit is the smaller of its own and the
+    # shared budget's (a Web UI job gives every request of a batch the same
+    # budget; before, each request got the full 30 minutes again).
     deadline = started + max(10.0, float(seconds))
+    if budget is not None and getattr(budget, "deadline", None) is not None:
+        deadline = min(deadline, float(budget.deadline))
 
     def out_of_time() -> bool:
-        return time.monotonic() > deadline
+        if time.monotonic() > deadline:
+            return True
+        cancel = getattr(budget, "cancel", None) if budget is not None else None
+        return bool(cancel is not None and cancel.is_set())
 
     def report(text: str) -> None:
         """Progress for the Web UI job (never raises)."""
@@ -363,22 +507,46 @@ async def run(config: Any, request: str, base: str = "default", *,
         report("planning the research")
         result.questions, result.scope = await plan_questions(config, request, max_questions)
 
-    seen_urls: set = {p["url"] for p in result.pages}
+    # 2026-11-30: one identity per page. The same address reached through
+    # another form (http/https, www., a trailing slash, tracking parameters)
+    # is the same page, and a page whose text is (nearly) the same as one
+    # already read is not counted again — before, a search that returned the
+    # same article under three addresses wrote its notes three times.
+    from .ingest.safety import canonical_source
+
+    seen_urls: set = {canonical_source(p["url"]) for p in result.pages}
+    # 2026-11-30: the fingerprints of the pages already read are collected as
+    # the pages are accepted. Seeding this list with the pages that are already
+    # in ``result.pages`` made the source the user named look like a duplicate
+    # of itself, so it was always dropped from the overview.
+    seen_text: List[set] = [p["fingerprint"] for p in result.pages
+                            if p.get("fingerprint") and not p.get("direct")]
 
     async def read_page(url: str, title: str) -> Optional[Dict[str, Any]]:
-        """Read one page through the normal ingest; None when it cannot be read."""
+        """Read one page through the normal ingest; None when it cannot be read.
+
+        2026-11-30: a page no longer gets a fixed 8 notes. It gets a fair share
+        of what the run may still write, divided by the pages still to read —
+        so one source may use the whole room (and a thin page leaves its
+        unused share to the next ones), while ten sources each get their part
+        instead of the first one taking everything.
+        """
         report(f"reading {url[:100]}")
+        remaining = max(1, max_pages - len(result.pages))
+        room = min(budget.room(), run_limit - (result.created + result.updated)) if budget is not None else 8
+        share = max(2, room // remaining) if budget is not None else 8
         try:
-            run_result = await asyncio.to_thread(ingest, url, base, 8, budget)
+            run_result = await asyncio.to_thread(ingest, url, base, share, budget)
         except Exception as e:  # a page that cannot be read is reported, not fatal
             result.errors.append(f"{url}: {str(e)[:200]}")
             return None
         notes = [n.permalink for n in getattr(run_result, "notes", []) or []]
+        text = _page_text(run_result)
         page = {
             "url": url, "title": title or url,
             "created": run_result.count("created"), "updated": run_result.count("updated"),
             "unchanged": run_result.count("unchanged"), "notes": notes,
-            "text": _page_text(run_result),
+            "text": text, "fingerprint": _page_fingerprint(text),
         }
         result.pages.append(page)
         result.created += page["created"]
@@ -410,9 +578,12 @@ async def run(config: Any, request: str, base: str = "default", *,
                     result.stopped = result.stopped or "page or time limit reached"
                     break
                 url = str(hit.get("url") or "")
-                if not url or url in seen_urls:
+                if not url:
                     continue
-                seen_urls.add(url)
+                key = canonical_source(url)
+                if key in seen_urls:
+                    continue
+                seen_urls.add(key)
                 batch.append((url, str(hit.get("title") or "")))
             if not batch:
                 continue
@@ -448,6 +619,21 @@ async def run(config: Any, request: str, base: str = "default", *,
             break
         result.questions.extend(questions)
         report("researching what is still missing")
+
+    # 2026-11-30: a page whose text repeats one already read is not kept as a
+    # second source (its notes were written before the text was known, so they
+    # stay; the overview and the synthesis use it once). The source the user
+    # named is always kept: it is what the request is about.
+    unique: List[Dict[str, Any]] = []
+    for page in result.pages:
+        fp = page.get("fingerprint") or set()
+        if not page.get("direct") and any(_near_duplicate(fp, other) for other in seen_text):
+            result.skipped.append(f"same text as an earlier source, not counted twice: {page['url']}")
+            continue
+        if fp:
+            seen_text.append(fp)
+        unique.append(page)
+    result.pages = unique
 
     if result.pages:
         report("writing the overview note")
@@ -485,21 +671,70 @@ def _direct_source(request: str) -> str:
 
 async def _read_direct(source: str, base: str, ingest: Any, budget: Any,
                        result: AssimilationResult) -> Optional[Dict[str, Any]]:
-    """Read the URL/file the user named through the normal ingest."""
+    """Read the URL/file the user named through the normal ingest.
+
+    2026-11-30: a **large file** is read in several passes. The ingest reads
+    as much as the run's byte/time limit allows and says where it stopped
+    (``resume``); the next pass continues there, so a 20 MB log or a
+    500-page PDF is assimilated whole instead of being cut at the first
+    limit. The passes stop at the note limit, the time limit, or when the
+    file has been read to its end.
+    """
     from .ingest.sources import is_url
 
-    try:
-        run_result = await asyncio.to_thread(ingest, source, base, 40, budget)
-    except Exception as e:
-        result.errors.append(f"{source}: {str(e)[:300]}")
-        return None
-    notes = [n.permalink for n in getattr(run_result, "notes", []) or []]
+    passes = 1 if is_url(source) else MAX_FILE_PASSES
+    if passes > 1 and budget is not None:
+        # 2026-11-30: a file the user named gets room to be read whole (the
+        # run's byte limit is meant for the pages a search turns up). The
+        # limit is only ever raised, never lowered.
+        budget.max_bytes = max(int(getattr(budget, "max_bytes", 0) or 0), FILE_BYTES)
+    first: Optional[Dict[str, Any]] = None
+    notes: List[str] = []
+    texts: List[str] = []
+    created = updated = unchanged = 0
+    resume = 0
+    for n in range(passes):
+        # each pass gets a fair share of what the run may still write
+        share = max(2, min(40, budget.room())) if budget is not None else 40
+        try:
+            run_result = await asyncio.to_thread(ingest, source, base, share, budget)
+        except Exception as e:
+            if first is None:
+                result.errors.append(f"{source}: {str(e)[:300]}")
+                return None
+            result.errors.append(f"{source} (part {n + 1}): {str(e)[:200]}")
+            break
+        if first is None:
+            first = run_result
+        created += run_result.count("created")
+        updated += run_result.count("updated")
+        unchanged += run_result.count("unchanged")
+        notes += [r.permalink for r in getattr(run_result, "notes", []) or []]
+        texts.append(_page_text(run_result))
+        previous, resume = resume, int(getattr(run_result, "resume", 0) or 0)
+        # ``resume`` is set only when the file itself was longer than this pass
+        # could read; the note limit or the time limit ends the reading.
+        if not resume:
+            break
+        # 2026-11-30: a pass that did not move the offset forward would read
+        # the same part again; stop instead of burning the remaining passes.
+        if resume <= previous:
+            result.stopped = result.stopped or "the file could not be read further"
+            break
+        if budget is not None and (budget.room() <= 0 or budget.out_of_time(margin=10.0)):
+            result.stopped = result.stopped or "note or time limit reached"
+            break
+    if len(texts) > 1:
+        result.skipped.append(f"{source}: read in {len(texts)} parts (a large file is read "
+                              "piece by piece)")
+    text = "\n\n".join(t for t in texts if t)[:MAX_PAGE_CHARS]
     return {
-        "url": source, "title": getattr(run_result, "source", source) or source,
-        "created": run_result.count("created"), "updated": run_result.count("updated"),
-        "unchanged": run_result.count("unchanged"), "notes": notes,
-        "text": _page_text(run_result), "direct": True,
-        "kind": getattr(run_result, "kind", "") if is_url(source) else "file",
+        "url": source, "title": getattr(first, "source", source) or source,
+        "created": created, "updated": updated, "unchanged": unchanged,
+        "notes": list(dict.fromkeys(notes)), "text": text,
+        "fingerprint": _page_fingerprint(text), "direct": True,
+        "kind": getattr(first, "kind", "") if is_url(source) else "file",
+        "parts": len(texts),
     }
 
 

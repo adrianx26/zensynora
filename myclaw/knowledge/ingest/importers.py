@@ -1061,8 +1061,12 @@ def import_export(path: Path, base: str, kind: str, budget: Budget, result: Inge
         import_markdown(path, base, budget, result, folder_name=display_name)
     else:  # a single document
         from .documents import read_document
+        from .notes import resume_point
 
-        doc = read_document(path, budget, source=display_name or str(path))
+        # 2026-11-30: a large document is read in parts; a run that stopped at
+        # its byte/time limit is continued by the next one.
+        doc = read_document(path, budget, source=display_name or str(path),
+                            resume=resume_point(base, display_name or str(path)))
         if display_name:
             doc.permalink_hint = f"{doc.kind}-{Path(display_name).stem}"
             if doc.title == path.stem.replace("_", " "):

@@ -16,6 +16,10 @@ MAX_IMPORT_FACTS = 64
 MAX_FACT_CATEGORY_CHARS = 30
 MAX_FACT_TEXT_CHARS = 400
 MAX_RELATIONS = 8
+# 2026-11-30: an imported document links to its own parts and to the notes it
+# refers to; 8 links cut a repository overview or a research note short. The
+# limit is per note and still bounded.
+MAX_IMPORT_RELATIONS = 64
 MAX_RELATION_TYPE_CHARS = 50
 MAX_RELATION_TARGET_CHARS = 120
 MAX_PROVENANCE_CHARS = 1_000
@@ -77,6 +81,7 @@ def normalize_note_input(
     relations: Sequence[Any] = (),
     strict: bool,
     max_facts: int = MAX_FACTS,
+    max_relations: int = MAX_RELATIONS,
 ) -> NormalizedNote:
     """Validate or safely normalize a note before it reaches storage.
 
@@ -149,13 +154,13 @@ def normalize_note_input(
         ))
 
     raw_relations = list(relations or [])
-    if strict and len(raw_relations) > MAX_RELATIONS:
+    if strict and len(raw_relations) > max_relations:
         raise NoteValidationError(
             f"relations contains {len(raw_relations)} links; the maximum is "
-            f"{MAX_RELATIONS}. Split the note or reduce the relation list."
+            f"{max_relations}. Split the note or reduce the relation list."
         )
     clean_relations = []
-    for index, relation in enumerate(raw_relations[:MAX_RELATIONS], 1):
+    for index, relation in enumerate(raw_relations[:max_relations], 1):
         if not hasattr(relation, "relation_type") or not hasattr(relation, "target"):
             if strict:
                 raise NoteValidationError(

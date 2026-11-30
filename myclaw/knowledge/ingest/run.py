@@ -61,7 +61,11 @@ def assimilate(source: str, base: str = "default", max_notes: int = 40,
     base = check_base(base)
     max_notes = _clamp(max_notes, 40, MAX_NOTES_LIMIT)
     budget = budget or Budget(max_notes=max_notes)
-    budget.max_notes = min(budget.max_notes, max_notes)
+    # 2026-11-30: ``max_notes`` is this source's limit; the budget's own limit
+    # belongs to the whole run (a research run reads many pages with one
+    # budget). Lowering ``budget.max_notes`` here made every page after the
+    # first write a single note.
+    budget.max_notes = max(budget.max_notes, max_notes)
     from .safety import clean_source
 
     shown = clean_source(source)  # credentials in a URL are never stored or logged
@@ -80,8 +84,13 @@ def assimilate(source: str, base: str = "default", max_notes: int = 40,
                 doc = fetch_url(source, budget)
         else:
             result.kind = "local"
+            # 2026-11-30: a file bigger than one run's byte/time limit is read
+            # in parts; the next run continues where this one stopped.
+            from .notes import resume_point
+
             doc = local_source(source, budget, max_files=max(1, max_notes - 1),
-                               trusted=trusted, base=base)
+                               trusted=trusted, base=base,
+                               resume=resume_point(base, source))
         result.kind = doc.kind
         result.source = doc.source
         budget.report("writing notes")
@@ -119,7 +128,9 @@ def import_file(path: str, base: str = "default", kind: str = "auto",
         check_policy(Path(display_name), display_name)  # an uploaded ".env" / "id_rsa"
     max_notes = _clamp(max_notes, MAX_IMPORT_NOTES, 50_000)
     budget = budget or Budget(max_notes=max_notes, max_bytes=2_000_000_000, seconds=None)
-    budget.max_notes = min(budget.max_notes, max_notes)
+    # 2026-11-30: as in ``assimilate`` — the budget's limit is the run's, this
+    # call's ``max_notes`` is its own; never lower the run's limit.
+    budget.max_notes = max(budget.max_notes, max_notes)
     result = IngestResult(base=base, source=display_name or str(p), kind=kind)
     started = time.monotonic()
     error = ""

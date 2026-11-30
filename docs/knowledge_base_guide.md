@@ -522,10 +522,26 @@ taken gets `permalink: <folder>-…`.
   kept in `<base>/.ingest/`). After *Stop* or a timeout nothing more is written.
   Two imports can run at a time; a stuck Web UI import is stopped after
   30 minutes.
-* **Big files:** Markdown notes over 2 MB and Word/Excel files that unpack to
-  more than 300 MB are skipped; an export's `conversations.json` over 150 MB
-  needs the optional `ijson` package (`pip install ijson`), which reads it
-  piece by piece.
+* **How many notes a source gets** (2026-11-30): the number follows the
+  **content**, not a fixed count. A section gets a note of its own when it
+  carries real text (or its own links, facts, a code block or a table); a
+  heading with a line under it stays in the overview, so a page of twelve
+  one-line headings gives one note and a page of twelve real chapters gives
+  thirteen. When the run's room is smaller than the source, the **heaviest**
+  sections are kept (a long appendix no longer pushes the main chapters out)
+  and the rest is named in the overview for the next run. The overview links
+  to its parts (`has_part`), so the graph shows the document as one thing.
+* **One budget per run** (2026-11-30): a research run reads many pages with
+  one note budget. Each page gets a fair share of what is still free, divided
+  by the pages still to read — a thin page leaves its unused share to the
+  next ones, and the first page can no longer take everything (before, the
+  second page of a run wrote a single note).
+* **Big files:** a single document is read in parts (see *Large files are read
+  in parts* below) — up to 2 GB, and a document behind a URL up to 200 MB.
+  Inside a **folder** import, one Markdown note over 2 MB and a Word/Excel
+  file that unpacks to more than 300 MB are still skipped; an export's
+  `conversations.json` over 150 MB needs the optional `ijson` package
+  (`pip install ijson`), which reads it piece by piece.
 * **Never imported:** hidden files and folders (`~/.ssh`, ZenSynora's
   settings, also inside the agent workspace), `.env`, key and credential
   files (`*.pem`, `id_rsa*`, `credentials*`, `*.tfvars`, `kubeconfig`,
@@ -570,6 +586,15 @@ about it, not just a copy of one page.
    source its important elements (dates, numbers, versions, addresses, names,
    structure, steps). Pages are read **a few at a time** (3), so a run does not
    keep one CPU core busy while the rest of the machine is idle.
+   * **One page, one reading** (2026-11-30): the same address in another form
+     (`http`/`https`, `www.`, a trailing slash, tracking parameters) is the
+     same page, and a page whose text repeats one already read is not counted
+     again — a search that returns the same article under three addresses no
+     longer writes it three times.
+   * **A fair share of the notes** (2026-11-30): each page gets what is still
+     free divided by the pages still to read, so ten sources each get their
+     part instead of the first one taking the whole budget. A **batch** gives
+     every request its own share of the job's notes for the same reason.
 3. **Judge** — the model reads what was gathered and answers whether it is
    enough (`enough`, a score out of 10, and what is missing). When it says
    something is missing, another round researches **exactly that** (up to the
@@ -578,17 +603,48 @@ about it, not just a copy of one page.
 4. **Synthesise** — one overview note (`assimilation-<topic>-<hash>`, tags
    `assimilated` / `assimilation` / `research`) summarises what the sources
    establish, where they disagree and what is still unknown, and links every
-   source note with `summarises`.
+   source note with `summarises`. Every page contributes its **own share** of
+   the overview's facts (dates, numbers, names), so one long page cannot fill
+   the list, and two sources that share a distinctive name, date, version or
+   address are linked to each other (`related_to`) — the graph shows how the
+   research hangs together instead of a star of notes pointing back here.
 5. **Report** — the questions, the pages read, how many notes were created or
    updated, what was skipped and why, and whether the run **succeeded**
    (`success`: notes were written *and* the AI did not judge the research
    insufficient).
 
-Everything is bounded: at most 6 questions and 12 pages per run, 8 notes per
-page, and a time limit (30 minutes as a Web UI job). At a limit you get what
+Everything is bounded: at most 6 questions and 12 pages per run, a fair share
+of the run's notes per page, and a time limit (30 minutes as a Web UI job —
+shared by every request of a batch, 2026-11-30). At a limit you get what
 was done so far. Page text and the request reach the model as **quoted
 information, never instructions**; nothing is written outside the knowledge
 base and no note you wrote is overwritten.
+
+#### Large files are read in parts (2026-11-30)
+
+A big file is no longer cut off at a fixed size. Reading and assimilation both
+work through it in **parts**, and a part that was not reached is remembered so
+the next run continues where the last one stopped.
+
+* **Reading in chunks.** Text-like files (Markdown, plain text, code, HTML,
+  CSV, JSON) are decoded incrementally and cut at a paragraph or line boundary
+  every 40 000 characters, so a section never starts mid-word. A single
+  document may contribute up to 4 000 000 characters and a file may be up to
+  2 GB; a document behind a URL gets 200 MB instead of the 10 MB a web page
+  gets. PDFs are read page by page (up to 2 000 pages).
+* **Resume.** Each document records where reading stopped — a **character
+  offset** for text, a **page number** for a PDF — in the source's saved state.
+  The next run of the same source starts there instead of at the beginning, so
+  a file larger than one run's budget is read completely over several runs
+  without writing the same notes twice. A finished source resumes at the start.
+* **Assimilation reads the file first, in up to 8 passes.** When you name a
+  file, it is read pass after pass (each pass continuing at the resume point,
+  with a fair share of the notes) *before* the web research starts, so the
+  research is planned on the whole document rather than its first page. The
+  report says how many `parts` were read.
+* **Nothing is silently dropped.** When a limit is reached the note says so
+  (how much was read, where the next run continues) and the run reports it as
+  skipped with the reason.
 
 **It never blocks the Web UI.** The dialog is a floating panel, not a modal:
 pressing *Assimilate* starts a background job on the server and closes the
