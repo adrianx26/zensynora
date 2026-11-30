@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Knowledge base: **a batch of several files/URLs has no time limit**. The job
+  ends when every request is done instead of being stopped at 30 minutes and
+  told to run again. A single request keeps the limit, now a setting
+  (`knowledge.assimilation_job_seconds`, 30 minutes by default, 0 = no limit),
+  so a stuck download cannot hold one of the two job slots. The user can still
+  stop a batch from the Jobs panel.
 - Knowledge base: **large files are read in parts**. Text-like files
   (Markdown, text, code, HTML, CSV, JSON) are decoded incrementally and cut at
   a paragraph or line boundary every 40 000 characters; a document may

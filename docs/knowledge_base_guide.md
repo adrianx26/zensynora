@@ -521,7 +521,7 @@ taken gets `permalink: <folder>-…`.
   same call again **continues** with the next files or parts (the progress is
   kept in `<base>/.ingest/`). After *Stop* or a timeout nothing more is written.
   Two imports can run at a time; a stuck Web UI import is stopped after
-  30 minutes.
+  `knowledge.assimilation_job_seconds` (30 minutes by default, 0 = no limit).
 * **How many notes a source gets** (2026-11-30): the number follows the
   **content**, not a fixed count. A section gets a note of its own when it
   carries real text (or its own links, facts, a code block or a table); a
@@ -614,11 +614,18 @@ about it, not just a copy of one page.
    insufficient).
 
 Everything is bounded: at most 6 questions and 12 pages per run, a fair share
-of the run's notes per page, and a time limit (30 minutes as a Web UI job —
-shared by every request of a batch, 2026-11-30). At a limit you get what
-was done so far. Page text and the request reach the model as **quoted
-information, never instructions**; nothing is written outside the knowledge
-base and no note you wrote is overwritten.
+of the run's notes per page, and a time limit for a single request
+(`knowledge.assimilation_job_seconds`, 30 minutes by default). At a limit you
+get what was done so far. Page text and the request reach the model as
+**quoted information, never instructions**; nothing is written outside the
+knowledge base and no note you wrote is overwritten.
+
+**A batch has no time limit** (2026-11-30). When you give more than one file
+or URL, the job ends when **every request is done** — a fixed 30 minutes cut a
+long batch short and told you to run it again, which is exactly what a batch is
+meant to avoid. The user can still stop it from the Jobs panel, and the note
+limit still applies. A single request keeps the time limit so a stuck download
+cannot hold one of the two job slots.
 
 #### Large files are read in parts (2026-11-30)
 

@@ -652,6 +652,12 @@ class KnowledgeConfig(BaseModel):
     # 2026-11-11: what the AI and agents may do with these values: "suggest" (only
     # propose; you approve) or "safe" (change inside each value's safe limits; logged, undoable)
     tuning_ai: Literal["suggest", "safe"] = "suggest"
+    # 2026-11-30: how long one Web UI assimilation job may run before the
+    # watchdog stops it (0 = no limit). A batch of several files/URLs is never
+    # stopped by time — it ends when every request is done — because a fixed
+    # limit cut a long batch short and told the user to run it again. A single
+    # request keeps this limit so a stuck download cannot hold a job slot.
+    assimilation_job_seconds: int = Field(1800, ge=0, le=86400)
 
     def model_post_init(self, __context) -> None:
         """Materialize legacy auto_extract values before the next config save."""

@@ -1073,7 +1073,8 @@ def test_6_stuck_web_jobs_time_out_and_free_their_slot(web, monkeypatch):
     for jid in ("old1", "old2"):
         mod._jobs[jid] = {"id": jid, "kind": "x", "source": "s", "base": "default",
                           "status": "running", "progress": "", "result": None, "error": "",
-                          "started": time.time() - mod.JOB_SECONDS - 120, "finished": None}
+                          "started": time.time() - mod.JOB_SECONDS - 120, "finished": None,
+                          "seconds": mod.JOB_SECONDS}
         mod._budgets[jid] = Budget()
     budget = mod._budgets["old1"]
     j = web.get("/api/knowledge/import/old1").json()
@@ -1082,6 +1083,55 @@ def test_6_stuck_web_jobs_time_out_and_free_their_slot(web, monkeypatch):
     assert r.status_code == 200  # the slots are free again
     for jid in ("old1", "old2"):
         mod._jobs.pop(jid, None)
+
+
+def test_6b_a_batch_of_several_sources_has_no_time_limit(web, monkeypatch):
+    """2026-11-30: a batch ends when every request is done, not at 30 minutes.
+
+    A fixed limit cut a long batch short and told the user to run it again,
+    which is what a batch is meant to avoid. A single request keeps the limit
+    so a stuck download cannot hold a job slot.
+    """
+    from myclaw.web import knowledge_import_api as mod
+
+    started: list = []
+    monkeypatch.setattr(mod, "_start",
+                        lambda job_id, work, **kw: started.append(kw.get("seconds")))
+    before = set(mod._jobs)
+    try:
+        r = web.post("/api/knowledge/assimilation", json={"requests": ["a", "b", "c"]})
+        assert r.status_code == 200
+        assert started == [0.0], "a batch must run without a time limit"
+
+        started.clear()
+        r = web.post("/api/knowledge/assimilation", json={"requests": ["only one"]})
+        assert r.status_code == 200
+        assert started and started[0] > 0, "a single request keeps the time limit"
+    finally:
+        # the patched _start never runs the work, so the jobs would stay
+        # "running" and use up MAX_RUNNING for the tests that follow
+        for jid in set(mod._jobs) - before:
+            mod._jobs.pop(jid, None)
+            mod._budgets.pop(jid, None)
+
+
+def test_6c_a_job_with_no_time_limit_is_never_reaped(web, monkeypatch):
+    """2026-11-30: the watchdog skips a job whose limit is 0."""
+    from myclaw.web import knowledge_import_api as mod
+
+    jid = "nolimit"
+    mod._jobs[jid] = {"id": jid, "kind": "assimilation", "source": "s", "base": "default",
+                      "status": "running", "progress": "", "result": None, "error": "",
+                      "started": time.time() - 10 * 86400, "finished": None, "seconds": 0.0}
+    budget = Budget()
+    mod._budgets[jid] = budget
+    try:
+        j = web.get(f"/api/knowledge/import/{jid}").json()
+        assert j["status"] == "running", "a batch must not be stopped by the clock"
+        assert not budget.cancel.is_set()
+    finally:
+        mod._jobs.pop(jid, None)
+        mod._budgets.pop(jid, None)
 
 
 def test_7_multipart_needs_a_length_and_uploads_take_a_slot(web, monkeypatch):

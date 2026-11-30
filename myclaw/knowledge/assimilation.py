@@ -469,8 +469,10 @@ async def run(config: Any, request: str, base: str = "default", *,
     ingest = ingest or _ingest_page
     # 2026-11-30: the run's time limit is the smaller of its own and the
     # shared budget's (a Web UI job gives every request of a batch the same
-    # budget; before, each request got the full 30 minutes again).
-    deadline = started + max(10.0, float(seconds))
+    # budget; before, each request got the full 30 minutes again). A limit of
+    # 0 means **no time limit**: the run ends when its work ends (a batch of
+    # several files/URLs is not cut short by the clock).
+    deadline = started + max(10.0, float(seconds)) if float(seconds) > 0 else float("inf")
     if budget is not None and getattr(budget, "deadline", None) is not None:
         deadline = min(deadline, float(budget.deadline))
 
@@ -724,6 +726,8 @@ async def _read_direct(source: str, base: str, ingest: Any, budget: Any,
         if budget is not None and (budget.room() <= 0 or budget.out_of_time(margin=10.0)):
             result.stopped = result.stopped or "note or time limit reached"
             break
+        # 2026-11-30: a batch has no time limit, so a file is read pass after
+        # pass until it is done (bounded by MAX_FILE_PASSES and the note room).
     if len(texts) > 1:
         result.skipped.append(f"{source}: read in {len(texts)} parts (a large file is read "
                               "piece by piece)")

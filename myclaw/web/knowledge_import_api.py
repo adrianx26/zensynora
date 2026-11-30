@@ -51,6 +51,22 @@ _uploads = 0           # uploads being received (they count against MAX_RUNNING)
 GRACE_SECONDS = 60     # a job past JOB_SECONDS + this is marked failed and frees its slot
 
 
+def _job_seconds() -> float:
+    """How long one job may run (0 = no limit), from ``knowledge.assimilation_job_seconds``.
+
+    2026-11-30: the limit is a setting now, and a batch of several files/URLs
+    is never stopped by time (see ``_start``). Read at call time so a changed
+    setting applies to the next job without a restart.
+    """
+    try:
+        from myclaw.config import load_config
+
+        value = int(getattr(load_config().knowledge, "assimilation_job_seconds", 1800))
+    except Exception:  # a broken config must not stop an import
+        return JOB_SECONDS
+    return float(max(0, value))
+
+
 def _base(base: Optional[str]) -> str:
     b = (base or "default").strip() or "default"
     if not BASE_RE.match(b) or b.startswith("."):
@@ -62,16 +78,21 @@ def _reap() -> None:
     """Watchdog: a job past its time limit is cancelled, marked failed and frees its slot.
 
     2026-10-24 (KB phase 5, review): a stuck job (e.g. a hanging download)
-    blocked the two job slots for good.
+    blocked the two job slots for good. 2026-11-30: a job with no time limit
+    (``seconds`` 0 — a batch of several files/URLs) is never reaped; it ends
+    when its work ends, and the user can still stop it from the Jobs panel.
     """
     now = time.time()
     for job in list(_jobs.values()):
-        if job["status"] == "running" and now - job["started"] > JOB_SECONDS + GRACE_SECONDS:
+        limit = float(job.get("seconds") or 0)
+        if job["status"] != "running" or limit <= 0:
+            continue
+        if now - job["started"] > limit + GRACE_SECONDS:
             budget = _budgets.pop(job["id"], None)
             if budget is not None:
                 budget.cancel.set()
             job["status"] = "error"
-            job["error"] = (f"Stopped: the import took longer than {int(JOB_SECONDS // 60)} minutes. "
+            job["error"] = (f"Stopped: the import took longer than {int(limit // 60)} minutes. "
                             "Notes saved so far are kept; run it again to continue.")
             job["finished"] = now
             logger.warning("Knowledge import %s timed out and was stopped", job["id"])
@@ -82,8 +103,13 @@ def _running() -> int:
     return sum(1 for j in _jobs.values() if j["status"] == "running") + _uploads
 
 
-def _new_job(kind: str, source: str, base: str, reserved: bool = False) -> str:
-    """Register a job; ``reserved``: the caller already holds an upload slot."""
+def _new_job(kind: str, source: str, base: str, reserved: bool = False,
+             seconds: Optional[float] = None) -> str:
+    """Register a job; ``reserved``: the caller already holds an upload slot.
+
+    ``seconds``: this job's time limit (0 = none); the watchdog reads it from
+    the job, so a batch can run without one while a single import keeps it.
+    """
     global _uploads
     with _lock:
         if _running() - (1 if reserved else 0) >= MAX_RUNNING:
@@ -94,7 +120,8 @@ def _new_job(kind: str, source: str, base: str, reserved: bool = False) -> str:
         job_id = uuid.uuid4().hex[:12]
         _jobs[job_id] = {"id": job_id, "kind": kind, "source": source, "base": base,
                          "status": "running", "progress": "starting", "result": None,
-                         "error": "", "started": time.time(), "finished": None}
+                         "error": "", "started": time.time(), "finished": None,
+                         "seconds": float(seconds if seconds is not None else _job_seconds())}
         old = sorted((j for j in _jobs.values() if j["status"] != "running"),
                      key=lambda j: j["started"])
         for j in old[: max(0, len(_jobs) - KEEP_JOBS)]:
@@ -102,14 +129,25 @@ def _new_job(kind: str, source: str, base: str, reserved: bool = False) -> str:
         return job_id
 
 
-def _start(job_id: str, work, cleanup: Optional[Path] = None, max_notes: int = 10_000) -> None:
+def _start(job_id: str, work, cleanup: Optional[Path] = None, max_notes: int = 10_000,
+           seconds: Optional[float] = None) -> None:
+    """Run ``work`` in a background thread under the job's budget.
+
+    ``seconds``: the job's time limit (0 = none). The budget gets the same
+    limit, so the work itself stops at the limit instead of being cancelled
+    from outside; with 0 the budget has no deadline and the job runs until the
+    work ends (or the user stops it).
+    """
     from myclaw.knowledge.ingest import Budget, IngestError
+
+    limit = float(seconds if seconds is not None else _job_seconds())
+    _jobs[job_id]["seconds"] = limit
 
     def progress(text: str) -> None:
         _jobs[job_id]["progress"] = text
 
-    budget = Budget(max_notes=max_notes, max_bytes=2_000_000_000, seconds=JOB_SECONDS,
-                    progress=progress)
+    budget = Budget(max_notes=max_notes, max_bytes=2_000_000_000,
+                    seconds=(limit or None), progress=progress)
     _budgets[job_id] = budget
 
     def run() -> None:
@@ -193,7 +231,14 @@ async def deep_assimilation(body: DeepAssimilateIn) -> Dict[str, Any]:
     pages = max(1, min(int(body.max_pages or 12), 12))
     rounds = max(1, min(int(body.rounds or 2), 3))
     label = items[0] if len(items) == 1 else f"{len(items)} requests"
-    job_id = _new_job("assimilation", clean_source(label), base)
+    # 2026-11-30: a batch of several files/URLs has **no time limit** — it ends
+    # when every request is done. A fixed 30 minutes cut a long batch short and
+    # told the user to run it again, which is exactly what a batch is meant to
+    # avoid. A single request keeps the limit (``knowledge.assimilation_job_seconds``)
+    # so a stuck download cannot hold a job slot; the user can always stop a
+    # batch from the Jobs panel.
+    limit = 0.0 if len(items) > 1 else _job_seconds()
+    job_id = _new_job("assimilation", clean_source(label), base, seconds=limit)
     cfg = load_config()
 
     def work(budget):
@@ -208,12 +253,12 @@ async def deep_assimilation(body: DeepAssimilateIn) -> Dict[str, Any]:
                 budget._progress(f"assimilation {i}/{len(items)}: {item[:80]}")
             results.append(asyncio.run(run_assimilation(
                 cfg, item, base, max_questions=questions, max_pages=pages,
-                seconds=JOB_SECONDS, budget=budget, rounds=rounds, max_notes=share)))
+                seconds=limit, budget=budget, rounds=rounds, max_notes=share)))
         if len(results) == 1:
             return results[0]
         return _BatchResult(results)
 
-    _start(job_id, work, max_notes=pages * 8 * len(items))
+    _start(job_id, work, max_notes=pages * 8 * len(items), seconds=limit)
     return {"job_id": job_id, "items": len(items)}
 
 
