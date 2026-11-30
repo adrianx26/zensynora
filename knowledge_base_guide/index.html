@@ -547,6 +547,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#every-fact-keeps-its-source-2026-11-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Every fact keeps its source (2026-11-30)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-model-reads-the-whole-source-and-may-not-invent-2026-11-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The model reads the whole source, and may not invent (2026-11-30)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1466,6 +1488,28 @@
     <span class="md-ellipsis">
       
         Large files are read in parts (2026-11-30)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#every-fact-keeps-its-source-2026-11-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Every fact keeps its source (2026-11-30)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-model-reads-the-whole-source-and-may-not-invent-2026-11-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The model reads the whole source, and may not invent (2026-11-30)
       
     </span>
   </a>
@@ -2403,21 +2447,69 @@ the next run continues where the last one stopped.</p>
   every 40 000 characters, so a section never starts mid-word. A single
   document may contribute up to 4 000 000 characters and a file may be up to
   2 GB; a document behind a URL gets 200 MB instead of the 10 MB a web page
-  gets. PDFs are read page by page (up to 2 000 pages).</li>
+  gets. PDFs are read page by page (up to 2 000 pages). A <strong>CSV/TSV</strong> is read
+  row by row (no 200-row cut), a <strong>JSONL</strong> record by record, and a <strong>JSON</strong>
+  file is split at its top-level keys instead of being cut at 60 000
+  characters; a file of a repository or folder is kept in parts of 10 500
+  characters instead of being truncated to one.</li>
 <li><strong>Resume.</strong> Each document records where reading stopped — a <strong>character
   offset</strong> for text, a <strong>page number</strong> for a PDF — in the source's saved state.
   The next run of the same source starts there instead of at the beginning, so
   a file larger than one run's budget is read completely over several runs
   without writing the same notes twice. A finished source resumes at the start.</li>
-<li><strong>Assimilation reads the file first, in up to 8 passes.</strong> When you name a
-  file, it is read pass after pass (each pass continuing at the resume point,
+<li><strong>A document behind a URL is downloaded once.</strong> It is streamed to a file and
+  then read in passes like a local file, so a 200 MB PDF is continued by the
+  next pass instead of being downloaded again.</li>
+<li><strong>Assimilation reads the file first, in passes until its end.</strong> When you name
+  a file, it is read pass after pass (each pass continuing at the resume point,
   with a fair share of the notes) <em>before</em> the web research starts, so the
   research is planned on the whole document rather than its first page. The
-  report says how many <code>parts</code> were read.</li>
+  report says how many <code>parts</code> were read and <strong>how much of the source was
+  read</strong> (<code>Read 1 234 567 of 1 234 567 bytes (100 %)</code>); a partial read is
+  reported as such and is <strong>not</strong> counted as a success.</li>
 <li><strong>Nothing is silently dropped.</strong> When a limit is reached the note says so
   (how much was read, where the next run continues) and the run reports it as
   skipped with the reason.</li>
 </ul>
+<h4 id="every-fact-keeps-its-source-2026-11-30">Every fact keeps its source (2026-11-30)<a class="headerlink" href="#every-fact-keeps-its-source-2026-11-30" title="Permanent link">&para;</a></h4>
+<p>A fact with no source is not a source of truth. Every element the ingester
+reads — a date, a number, a version, an address, a name, a step, a timeline
+event — is written on the fact line with the place it came from:</p>
+<div class="highlight"><pre><span></span><code>- [date] 2026-11-05 (source: https://example.com/nas#setup@13)
+</code></pre></div>
+<p>The part after <code>#</code> is the <strong>locator</strong>: the section key and the character
+offset in the text that says it (a page number for a PDF). The same element
+found twice is one fact with both places (<code>… (+1 more)</code>), and dates written
+differently (<code>2026-01-02</code>, <code>2 Jan 2026</code>, <code>Jan 2, 2026</code>) are one element.</p>
+<ul>
+<li><strong>Elements are capped per category</strong>, not by one global 40: a long document
+  keeps all its dates and numbers instead of losing them to a handful of names,
+  and a procedure keeps every step.</li>
+<li><strong>A timeline</strong> (<code>## Timeline</code>) lists the dated events oldest first, each with
+  its locator. A bare year or a version number is not an event.</li>
+<li><strong>Entities.</strong> A name the source really uses becomes an entity note
+  (<code>entity-&lt;name&gt;-&lt;hash&gt;</code>, tags <code>entity</code> + its kind) and the source links to it
+  with <code>mentions</code>. Two spellings of one name are one entity (aliases), and a
+  fragment of a longer name ("Popescu" after "Adrian Popescu") is not a second
+  one.</li>
+<li><strong>Typed relations.</strong> Two sources that share a name, a version, a date or an
+  address are linked with <code>mentions</code>, <code>same_version</code>, <code>same_date</code> or
+  <code>same_address</code> (not the vague <code>related_to</code>), and the link's strength is the
+  number of elements the pair shares.</li>
+</ul>
+<h4 id="the-model-reads-the-whole-source-and-may-not-invent-2026-11-30">The model reads the whole source, and may not invent (2026-11-30)<a class="headerlink" href="#the-model-reads-the-whole-source-and-may-not-invent-2026-11-30" title="Permanent link">&para;</a></h4>
+<p>The summary used to be written from the first 6 000 characters of each page.
+Now the text is given to the model in <strong>chunks</strong> (<code>knowledge.assimilation_chunk_chars</code>,
+12 000 by default, at most <code>knowledge.assimilation_max_chunks</code> per source), so
+a long document is summarised from all of it. Each call is fitted to the
+model's real context.</p>
+<p>After the summary is written, every date, number, version, address and URL in
+it is looked up in the text that was really read. What is not there is
+<strong>removed</strong> and reported (<code>Left out of the summary: N item(s) the sources do
+not contain</code>), so the note keeps only what the sources say.
+<code>knowledge.assimilation_verify = false</code> turns the check off.</p>
+<p><code>read_knowledge</code> returns a long note in <strong>pages</strong> of about 6 000 characters and
+says the offset for the next one, instead of cutting the rest away.</p>
 <p><strong>It never blocks the Web UI.</strong> The dialog is a floating panel, not a modal:
 pressing <em>Assimilate</em> starts a background job on the server and closes the
 panel at once. The page stays usable, and the <strong>Jobs</strong> panel on the Knowledge
