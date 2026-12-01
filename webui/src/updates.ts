@@ -30,21 +30,30 @@ export interface UpdateStatus {
   active_release?: string | null;
 }
 
-/** Restart the server with the installed version, wait until it answers, reload the page. */
-export async function restartServer(onState?: (s: string) => void): Promise<void> {
-  await api('/api/update/restart', { method: 'POST' });
+/** Wait until the server answers again, then reload the page. */
+async function waitForServer(onState?: (s: string) => void): Promise<void> {
   onState?.('Restarting…');
   const deadline = Date.now() + 90_000;
   await new Promise(r => setTimeout(r, 2500));
   while (Date.now() < deadline) {
     try {
-      const s = await api<UpdateStatus>('/api/update/status');
-      if (!s.restart_needed) {
-        window.location.reload();
-        return;
-      }
+      await api<UpdateStatus>('/api/update/status');
+      window.location.reload();
+      return;
     } catch { /* still starting */ }
     await new Promise(r => setTimeout(r, 1500));
   }
   throw new Error('The server did not come back within 90 s. Start it again with `zensynora webui`.');
+}
+
+/** Restart the server with the installed version, wait until it answers, reload the page. */
+export async function restartServer(onState?: (s: string) => void): Promise<void> {
+  await api('/api/update/restart', { method: 'POST' });
+  await waitForServer(onState);
+}
+
+/** 2026-12-01: restart the app as it was started — no update, no version change. */
+export async function restartApp(onState?: (s: string) => void): Promise<void> {
+  await api('/api/update/restart-app', { method: 'POST' });
+  await waitForServer(onState);
 }

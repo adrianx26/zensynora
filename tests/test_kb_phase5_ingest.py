@@ -1145,13 +1145,80 @@ def test_7_multipart_needs_a_length_and_uploads_take_a_slot(web, monkeypatch):
     r = web.post("/api/knowledge/import", content=chunks(),
                  headers={"content-type": "multipart/form-data; boundary=B"})
     assert r.status_code == 411
+    # 2026-12-01: one request may carry several files, so the early guard is
+    # the batch limit; a single file is still capped at MAX_UPLOAD_BYTES.
     r = web.post("/api/knowledge/import", content=b"x" * 10,
                  headers={"content-type": "multipart/form-data; boundary=B",
-                          "content-length": str(mod.MAX_UPLOAD_BYTES + 5_000_000)})
+                          "content-length": str(mod.MAX_UPLOAD_TOTAL_BYTES + 5_000_000)})
     assert r.status_code == 413
     monkeypatch.setattr(mod, "_uploads", mod.MAX_RUNNING)
     r = web.post("/api/knowledge/import?filename=a.json", content=b"{}")
     assert r.status_code == 429
+
+
+def test_9_several_files_upload_in_one_job(web, home):
+    """2026-12-01: the picker takes a selection; one job imports every file."""
+    a = ("# A\n\n## One\n\n" + "alpha " * 200).encode()
+    b = ("# B\n\n## Two\n\n" + "beta " * 200).encode()
+    r = web.post("/api/knowledge/import?base=default&kind=document",
+                 files=[("file", ("a.md", a, "text/markdown")),
+                        ("file", ("b.md", b, "text/markdown"))])
+    assert r.status_code == 200, r.text
+    assert r.json()["files"] == 2
+    j = _wait(web, r.json()["job_id"])
+    assert j["status"] == "done", j
+    result = j["result"]
+    assert result["batch"] is True and result["count"] == 2
+    assert result["success"] is True and result["failed"] == []
+    assert result["created"] >= 2
+    assert {run["source"] for run in result["runs"]} == {"a.md", "b.md"}
+    # both files really reached the base
+    names = {p.name for p in (home / ".myclaw" / "knowledge" / "default").glob("*.md")}
+    assert any("a" in n for n in names) and any("b" in n for n in names)
+
+
+def test_10_one_bad_file_does_not_stop_the_others(web, home):
+    """2026-12-01: a file that cannot be imported is reported, the rest go on."""
+    good = ("# Good\n\n## One\n\n" + "text " * 200).encode()
+    r = web.post("/api/knowledge/import?base=default&kind=document",
+                 files=[("file", ("good.md", good, "text/markdown")),
+                        ("file", ("bad.md", b"", "text/markdown"))])
+    # an empty file is refused before the job starts
+    assert r.status_code == 400 and "empty" in r.json()["detail"].lower()
+
+    r = web.post("/api/knowledge/import?base=default&kind=document",
+                 files=[("file", ("good.md", good, "text/markdown")),
+                        ("file", ("broken.pdf", b"not a pdf at all", "application/pdf"))])
+    assert r.status_code == 200, r.text
+    j = _wait(web, r.json()["job_id"])
+    assert j["status"] == "done", j
+    result = j["result"]
+    assert result["count"] == 2
+    assert result["created"] >= 1          # the good file was imported
+    assert result["failed"] == ["broken.pdf"]
+    assert result["success"] is False
+
+
+def test_11_the_same_name_twice_is_kept_apart(web, home):
+    """2026-12-01: two files with the same name must not overwrite each other."""
+    one = ("# One\n\n## A\n\n" + "first " * 200).encode()
+    two = ("# Two\n\n## B\n\n" + "second " * 200).encode()
+    r = web.post("/api/knowledge/import?base=default&kind=document",
+                 files=[("file", ("notes.md", one, "text/markdown")),
+                        ("file", ("notes.md", two, "text/markdown"))])
+    assert r.status_code == 200, r.text
+    j = _wait(web, r.json()["job_id"])
+    assert j["status"] == "done", j
+    assert j["result"]["count"] == 2 and j["result"]["created"] >= 2
+
+
+def test_12_too_many_files_are_refused(web, home, monkeypatch):
+    from myclaw.web import knowledge_import_api as mod
+
+    monkeypatch.setattr(mod, "MAX_UPLOAD_FILES", 2)
+    files = [("file", (f"f{i}.md", b"# F\n\ntext", "text/markdown")) for i in range(3)]
+    r = web.post("/api/knowledge/import?base=default&kind=document", files=files)
+    assert r.status_code == 413 and "At most 2 files" in r.json()["detail"]
 
 
 def test_8_imports_never_replace_a_hand_written_note(home):

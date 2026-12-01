@@ -798,6 +798,20 @@ Works for standard installs (`~/.local/share/zensynora`); a git checkout
 shows why it cannot update itself. Restart works when the server was started
 with `zensynora webui`. Details: [UPDATING.md](UPDATING.md).
 
+### Restart button (2026-12-01)
+
+**🔄 Restart** at the bottom of the sidebar stops the server and starts it
+again with the same interpreter and arguments — no update, no version change.
+Use it after changing a setting that needs a reload, or when a background job
+is stuck. The page reloads by itself when the server answers again (a few
+seconds); if it does not come back within 90 s, the button says so and you can
+start it from a terminal.
+
+It works for any launch style (`zensynora webui`, a launcher script, a
+service), unlike **Restart ZenSynora** on the Updates page, which switches to a
+newly installed release and therefore needs a standard install started with
+`zensynora webui`.
+
 ## Doctor: report, errors and download
 
 The Doctor page has **Checks**, **Report**, **Logs** and **Repair installation**

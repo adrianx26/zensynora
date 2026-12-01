@@ -6,6 +6,7 @@ POST /api/update/start {ref}         run the safe updater in the background
 POST /api/update/decision            continue/skip/abort the waiting optional step
 POST /api/update/rollback            back to the previous version
 POST /api/update/restart             restart this server with the installed version
+POST /api/update/restart-app         restart the app as it was started (no update needed)
 
 The update itself is the normal safe updater (`update.sh update`): data and
 program-folder backup, side-by-side install, checks, automatic rollback. It
@@ -294,35 +295,73 @@ async def rollback():
     return _spawn("rollback", [])
 
 
-@router.post("/api/update/restart", dependencies=guard)
-async def restart():
-    """Replace this server process with the installed version (same arguments)."""
-    if _pid_alive(_read_state().get("pid")):
-        raise HTTPException(status_code=409, detail="Wait until the update has finished.")
+def _restart_argv() -> list:
+    """The command that starts this server again, with the same arguments.
+
+    ``zensynora webui`` is the normal case. A server started another way (a
+    launcher script, ``uvicorn myclaw.web.api:app``, a service) is restarted
+    with the same interpreter and arguments it was started with, so the
+    Restart button works there too.
+    """
     active = active_release()
     py = (active / "venv" / "bin" / "python") if active else Path(sys.executable)
     if not py.exists():
         py = Path(sys.executable)
     argv = [str(py), "-m", "myclaw", *sys.argv[1:]]
-    if "webui" not in argv:
-        raise HTTPException(status_code=400, detail="Restart works when ZenSynora was started with `zensynora webui`.")
+    if "webui" in argv:
+        return argv
+    # Not started through the CLI. Re-run the module that is actually running
+    # this server (a launcher script, `python -m something`), never a test
+    # runner: restarting pytest would not bring the server back.
+    main = sys.modules.get("__main__")
+    spec = getattr(main, "__spec__", None)
+    name = str(getattr(spec, "name", "") or "")
+    if name and not name.split(".")[0] in ("pytest", "unittest", "py.test"):
+        return [str(py), "-m", name, *sys.argv[1:]]
+    script = getattr(main, "__file__", "") or ""
+    if script and Path(script).exists():
+        # a test runner's __main__.py is not this server
+        parts = {part.casefold() for part in Path(script).parts}
+        if not parts & {"pytest", "unittest", "_pytest", "py.test"}:
+            return [str(py), script, *sys.argv[1:]]
+    # Last resort: the documented way to run the server, keeping the port.
+    port = []
+    for i, arg in enumerate(sys.argv):
+        if arg == "--port" and i + 1 < len(sys.argv):
+            port = ["--port", sys.argv[i + 1]]
+        elif arg.startswith("--port="):
+            port = [arg]
+    return [str(py), "-m", "myclaw", "webui", *port]
+
+
+def _restart_env(active: Optional[Path]) -> Dict[str, str]:
     env = _clean_env()
     env["ZENSYNORA_NO_REEXEC"] = "1"
     if active:
         env["VIRTUAL_ENV"] = str(active / "venv")
         env["PATH"] = os.pathsep.join([str(active / "venv" / "bin"), env.get("PATH", "")])
+    return env
 
-    # 2026-10-18: close the Telegram bot's connection first; otherwise Telegram
-    # keeps the old request open and the restarted bot sees a "conflict".
+
+async def _stop_bot_for_restart() -> None:
+    """Close the Telegram bot's connection first (2026-10-18).
+
+    Otherwise Telegram keeps the old request open and the restarted bot sees a
+    "conflict". Never blocks a restart.
+    """
     try:
         from myclaw.web import telegram_api
 
         await telegram_api.stop_bot()
-    except Exception as e:  # pragma: no cover - never block a restart
+    except Exception as e:  # pragma: no cover
         logger.warning("Could not stop the Telegram bot before restarting: %s", e)
 
+
+def _reexec_later(argv: list, env: Dict[str, str], delay: float = 1.0) -> None:
+    """Replace this process after the response has reached the browser."""
+
     def _reexec():
-        time.sleep(1.0)  # let this response reach the browser
+        time.sleep(delay)
         logger.info("Restarting the Web UI: %s", " ".join(argv))
         try:
             os.execve(argv[0], argv, env)
@@ -330,4 +369,38 @@ async def restart():
             logger.error("Restart failed: %s", e)
 
     threading.Thread(target=_reexec, daemon=True).start()
+
+
+@router.post("/api/update/restart", dependencies=guard)
+async def restart():
+    """Replace this server process with the installed version (same arguments)."""
+    if _pid_alive(_read_state().get("pid")):
+        raise HTTPException(status_code=409, detail="Wait until the update has finished.")
+    active = active_release()
+    # This route switches to a newly installed release, so it keeps its rule:
+    # the server must have been started through the CLI. The Restart button
+    # uses /api/update/restart-app, which works for any launch style.
+    if "webui" not in sys.argv:
+        raise HTTPException(status_code=400, detail="Restart works when ZenSynora was started with `zensynora webui`.")
+    argv = _restart_argv()
+    await _stop_bot_for_restart()
+    _reexec_later(argv, _restart_env(active))
     return {"ok": True, "restarting_with": release_version(active) if active else None}
+
+
+@router.post("/api/update/restart-app", dependencies=guard)
+async def restart_app():
+    """Restart the app as it was started — no update, no version change.
+
+    The Restart button on the Web UI uses this: it stops this server and starts
+    it again with the same interpreter and arguments, so a changed setting, a
+    reloaded module or a stuck background job is cleared without a terminal.
+    Unlike ``/api/update/restart`` it does not require a standard install and
+    does not switch to a newly installed release.
+    """
+    if _pid_alive(_read_state().get("pid")):
+        raise HTTPException(status_code=409, detail="Wait until the update has finished.")
+    argv = _restart_argv()
+    await _stop_bot_for_restart()
+    _reexec_later(argv, _restart_env(active_release()))
+    return {"ok": True, "restarting": True, "argv": argv[:3]}

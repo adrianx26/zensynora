@@ -459,6 +459,13 @@ facts, links and text of both notes; the merged file goes to
 
 ## Importing: web pages, repositories, documents, chat exports
 
+**Several files at once** (2026-12-01): the Web UI's file picker takes a
+selection. One job imports every file on its own — its own kind detection and
+its own notes — and the result lists each file with its counts. A file that
+cannot be read is reported and the others still go through; two files with the
+same name are kept apart. The limits are 200 MB per file, 50 files and 500 MB
+in all per upload.
+
 **Assimilate** reads one source into linked notes: an *overview* note (summary,
 contents, facts `source` / `kind` / `size` / `date`, tags `assimilated` + the
 kind, and a Mermaid diagram of the structure) plus one note per part, each
@@ -566,7 +573,7 @@ taken gets `permalink: <folder>-…`.
 | Where | How |
 |---|---|
 | Agent | `assimilate(source, max_notes)` — e.g. "analyze https://github.com/owner/repo and make a diagram" (returns the overview note and the diagram); `import_knowledge(path, kind)` |
-| Web UI | Knowledge page → **⇪ Import**: a link or folder, or upload a file (up to 200 MB). It opens its own tab in the floating panel (2026-11-29) |
+| Web UI | Knowledge page → **⇪ Import**: a link or folder, or upload files (up to 200 MB each, 50 files at once — 2026-12-01). It opens its own tab in the floating panel (2026-11-29) |
 | Command line | `zensynora knowledge assimilate SOURCE [--max-notes 40] [-b BASE]`, `zensynora knowledge import FILE [--kind auto\|chatgpt\|claude\|mcp_memory\|markdown\|document] [-b BASE]` |
 
 ### Assimilation: deep research that adds knowledge (2026-11-29)

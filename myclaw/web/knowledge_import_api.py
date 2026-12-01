@@ -7,7 +7,10 @@ POST   /api/knowledge/import?base=&kind=&filename=
                                            upload → {job_id}. The body is the file itself
                                            (application/octet-stream — what the Web UI
                                            sends), or multipart/form-data with the
-                                           fields base, kind, file (needs python-multipart)
+                                           fields base, kind, file (needs python-multipart).
+                                           2026-12-01: several files at once — repeat the
+                                           ``file`` field (or send ``files``); one job
+                                           imports them all and reports each one.
 GET    /api/knowledge/import/{job_id}      status, progress, result
 DELETE /api/knowledge/import/{job_id}      ask a running job to stop (keeps what it wrote)
 
@@ -39,6 +42,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+# 2026-12-01: one upload may carry several files (the Web UI's file picker takes
+# a selection). The per-file limit stays MAX_UPLOAD_BYTES; this bounds the batch.
+MAX_UPLOAD_FILES = 50
+MAX_UPLOAD_TOTAL_BYTES = 500 * 1024 * 1024
 MAX_RUNNING = 2
 JOB_SECONDS = 1800.0
 KEEP_JOBS = 50
@@ -285,13 +292,23 @@ class _BatchResult:
 
     def to_dict(self) -> Dict[str, Any]:
         runs = [r.to_dict() for r in self.results]
+        # 2026-12-01: the same shape serves a batch of assimilation requests and
+        # a multi-file upload, so a run is named by its request or its file.
+        def _label(r: Dict[str, Any]) -> str:
+            return str(r.get("request") or r.get("source") or "")
+
+        def _ok(r: Dict[str, Any]) -> bool:
+            if "success" in r:
+                return bool(r["success"])
+            return not r.get("errors")
+
         return {
             "batch": True, "count": len(runs), "runs": runs,
             "created": sum(r["created"] for r in runs),
             "updated": sum(r["updated"] for r in runs),
             "unchanged": sum(r["unchanged"] for r in runs),
-            "success": all(r["success"] for r in runs) if runs else False,
-            "failed": [r["request"] for r in runs if not r["success"]],
+            "success": all(_ok(r) for r in runs) if runs else False,
+            "failed": [_label(r) for r in runs if not _ok(r)],
             "duration": round(sum(r["duration"] for r in runs), 1),
             # 2026-12-01: a batch may contain a topic that needs a choice.
             "needs_clarification": any(r.get("needs_clarification") for r in runs),
@@ -320,32 +337,65 @@ def _safe_name(name: str) -> str:
     return name[:120] or "upload"
 
 
-async def _save_stream(stream, dest: Path) -> int:
+async def _save_stream(stream, dest: Path, limit: int = 0) -> int:
+    """Write one upload to ``dest``; ``limit`` is this file's byte limit."""
+    cap = int(limit or MAX_UPLOAD_BYTES)
     size = 0
     with open(dest, "wb") as f:
         async for chunk in stream:
             size += len(chunk)
-            if size > MAX_UPLOAD_BYTES:
+            if size > cap:
                 raise HTTPException(status_code=413, detail=(
-                    f"The file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB. Import it "
+                    f"The file is larger than {cap // (1024 * 1024)} MB. Import it "
                     "with: zensynora knowledge import FILE"))
             f.write(chunk)
     return size
 
 
+def _unique_name(name: str, taken: set) -> str:
+    """A file name that does not collide with another upload of the same batch."""
+    if name not in taken:
+        taken.add(name)
+        return name
+    stem, suffix = Path(name).stem, Path(name).suffix
+    n = 2
+    while f"{stem}-{n}{suffix}" in taken:
+        n += 1
+    out = f"{stem}-{n}{suffix}"
+    taken.add(out)
+    return out
+
+
+def _guess_suffix(path: Path, kind: str) -> Path:
+    """No extension (some browsers): guess zip vs json from the first bytes."""
+    if path.suffix or kind not in ("auto", "chatgpt", "claude", "mcp_memory"):
+        return path
+    head = path.read_bytes()[:4]
+    return path.rename(path.with_suffix(".zip" if head.startswith(b"PK") else ".json"))
+
+
 @router.post("/api/knowledge/import", dependencies=guard)
 async def import_upload(request: Request, base: str = "default", kind: str = "auto",
                         filename: str = "") -> Dict[str, Any]:
+    """Import one or more uploaded files as one background job.
+
+    2026-12-01: the Web UI's file picker takes a selection, so this route
+    accepts several files in one request — repeat the ``file`` field (or send
+    ``files``) in a multipart body. Each file is imported on its own (its own
+    kind detection, its own notes) and the job reports every one of them; a
+    file that fails does not stop the others. A single file sent as the raw
+    request body (application/octet-stream) still works as before.
+    """
     from myclaw.knowledge.ingest import import_file
     from myclaw.knowledge.ingest.importers import IngestError, normalize_kind
 
     global _uploads
     too_big = HTTPException(status_code=413, detail=(
-        f"The file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB. Import it with: "
+        f"A file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB. Import it with: "
         "zensynora knowledge import FILE"))
     length = request.headers.get("content-length", "")
     ctype = request.headers.get("content-type", "")
-    if length.isdigit() and int(length) > MAX_UPLOAD_BYTES + 1_000_000:
+    if length.isdigit() and int(length) > MAX_UPLOAD_TOTAL_BYTES + 1_000_000:
         raise too_big
     if ctype.startswith("multipart/form-data") and not length.isdigit():
         # 2026-10-24 (KB phase 5, review): the form parser stores the whole
@@ -361,6 +411,7 @@ async def import_upload(request: Request, base: str = "default", kind: str = "au
     reserved = True
     tmp = Path(tempfile.mkdtemp(prefix="zensynora-import-"))
     try:
+        uploads: list = []          # [(path, display name)]
         if ctype.startswith("multipart/form-data"):
             try:
                 form = await request.form()
@@ -368,38 +419,52 @@ async def import_upload(request: Request, base: str = "default", kind: str = "au
                 raise HTTPException(status_code=400, detail=(
                     "Multipart uploads need the python-multipart package; send the file as the "
                     "request body instead (?base=&kind=&filename=).")) from e
-            upload = form.get("file")
-            if upload is None or not hasattr(upload, "read"):
-                raise HTTPException(status_code=400, detail="No file in the upload (field 'file').")
             base = str(form.get("base") or base)
             kind = str(form.get("kind") or kind)
-            filename = getattr(upload, "filename", "") or filename
+            # 2026-12-01: every "file" (and "files") field is one upload.
+            parts = [v for key in ("file", "files") for v in form.getlist(key)
+                     if hasattr(v, "read")]
+            if not parts:
+                raise HTTPException(status_code=400, detail="No file in the upload (field 'file').")
+            if len(parts) > MAX_UPLOAD_FILES:
+                raise HTTPException(status_code=413, detail=(
+                    f"At most {MAX_UPLOAD_FILES} files in one upload; send the rest in another "
+                    "batch."))
+            taken: set = set()
+            total = 0
+            for part in parts:
+                name = _unique_name(_safe_name(getattr(part, "filename", "") or filename), taken)
 
-            async def chunks():
-                while True:
-                    data = await upload.read(1024 * 1024)
-                    if not data:
-                        break
-                    yield data
+                async def chunks(part=part):
+                    while True:
+                        data = await part.read(1024 * 1024)
+                        if not data:
+                            break
+                        yield data
 
-            name = _safe_name(filename)
-            size = await _save_stream(chunks(), tmp / name)
+                size = await _save_stream(chunks(), tmp / name)
+                total += size
+                if total > MAX_UPLOAD_TOTAL_BYTES:
+                    raise HTTPException(status_code=413, detail=(
+                        f"The upload is larger than {MAX_UPLOAD_TOTAL_BYTES // (1024 * 1024)} MB "
+                        "in all; send fewer files at a time."))
+                if size == 0:
+                    raise HTTPException(status_code=400, detail=f"'{name}' is empty.")
+                uploads.append((tmp / name, name))
         else:
             name = _safe_name(filename or request.headers.get("x-filename", ""))
             size = await _save_stream(request.stream(), tmp / name)
+            if size == 0:
+                raise HTTPException(status_code=400, detail="The uploaded file is empty.")
+            uploads.append((tmp / name, name))
         b = _base(base)
         try:
             k = normalize_kind(kind)
         except IngestError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
-        if size == 0:
-            raise HTTPException(status_code=400, detail="The uploaded file is empty.")
-        path = tmp / name
-        if path.suffix == "" and k in ("auto", "chatgpt", "claude", "mcp_memory"):
-            # no extension (some browsers): guess zip vs json from the first bytes
-            head = path.read_bytes()[:4]
-            path = path.rename(path.with_suffix(".zip" if head.startswith(b"PK") else ".json"))
-        job_id = _new_job(f"import:{k}", name, b, reserved=True)
+        paths = [(p, n, _guess_suffix(p, k)) for p, n in uploads]
+        label = paths[0][1] if len(paths) == 1 else f"{len(paths)} files"
+        job_id = _new_job(f"import:{k}", label, b, reserved=True)
         reserved = False
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -408,9 +473,45 @@ async def import_upload(request: Request, base: str = "default", kind: str = "au
         if reserved:
             with _lock:
                 _uploads = max(0, _uploads - 1)
-    _start(job_id, lambda bud: import_file(str(path), base=b, kind=k, budget=bud, trusted=True,
-                                           display_name=name), cleanup=tmp)
-    return {"job_id": job_id}
+
+    def work(budget):
+        """Import every uploaded file; one failure does not stop the others."""
+        results = []
+        for i, (path, name, final) in enumerate(paths, 1):
+            if budget.cancel.is_set():
+                break
+            if budget._progress:
+                budget._progress(f"importing {i}/{len(paths)}: {name[:80]}")
+            try:
+                results.append(import_file(str(final), base=b, kind=k, budget=budget,
+                                           trusted=True, display_name=name))
+            except IngestError as e:
+                results.append(_FailedImport(name, str(e)))
+            except Exception as e:  # a broken file is reported, not fatal
+                logger.exception("Knowledge import of %s failed", name)
+                results.append(_FailedImport(name, f"{type(e).__name__}: {e}"))
+        if len(results) == 1:
+            return results[0]
+        return _BatchResult(results)
+
+    _start(job_id, work, cleanup=tmp, max_notes=10_000 * max(1, len(paths)))
+    return {"job_id": job_id, "files": len(paths)}
+
+
+class _FailedImport:
+    """One file of a multi-file upload that could not be imported."""
+
+    def __init__(self, name: str, error: str) -> None:
+        self.name = name
+        self.error = error
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"base": "", "source": self.name, "kind": "", "created": 0, "updated": 0,
+                "unchanged": 0, "kept": 0, "notes": [], "overview": None, "diagram": "",
+                "errors": [self.error], "skipped": [], "stopped": "", "resume": 0,
+                "unit": "", "read_units": 0, "total_units": 0, "coverage": 1.0,
+                "elements": 0, "entities": 0, "timeline": 0, "dropped_unsupported": 0,
+                "parts": 1, "duration": 0.0, "success": False}
 
 
 @router.get("/api/knowledge/import", dependencies=guard)

@@ -83,6 +83,8 @@ const KINDS: { value: string; label: string; hint: string }[] = [
   { value: 'document', label: 'Document', hint: 'PDF, Word, PowerPoint, Excel, OpenDocument, RTF, EPUB/MOBI e-book, email (.eml/.mbox/.msg), subtitles, media, text, Markdown, HTML, CSV, JSON or an image.' },
 ];
 const MAX_UPLOAD_MB = 200;
+// 2026-12-01: one upload may carry a selection of files (the server's limit).
+const MAX_UPLOAD_FILES = 50;
 const LISTED = 30;
 
 // 2026-11-29: the dialog is a floating panel, not a modal. It used to cover
@@ -136,6 +138,63 @@ const ClarifySubject: React.FC<{
         </button>
       ))}
     </div>
+  </div>
+);
+
+/** 2026-12-01: a multi-file upload reports one run per file. */
+interface ImportBatch {
+  batch: true;
+  count: number;
+  runs: ImportResult[];
+  created: number;
+  updated: number;
+  unchanged: number;
+  success: boolean;
+  failed: string[];
+}
+
+/** What a multi-file upload did: every file, with its own counts and problems. */
+const ImportBatchSummary: React.FC<{
+  result: ImportBatch;
+  noteLink: (n: { permalink: string; title: string }) => React.ReactNode;
+}> = ({ result, noteLink }) => (
+  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div className="notice">
+      ✅ {result.created} created · {result.updated} updated · {result.unchanged} unchanged
+      <span className="muted small"> ({result.count} file(s))</span>
+      {result.failed.length > 0 && (
+        <div className="small">Failed: {result.failed.slice(0, 5).join(', ')}</div>
+      )}
+    </div>
+    {result.runs.map((r, i) => (
+      <details key={i} open={result.runs.length <= 3}>
+        <summary className="small">
+          {r.source || `file ${i + 1}`} — {r.created} new, {r.updated} updated
+          {r.errors.length > 0 && <span className="probe-err"> · {r.errors.length} problem(s)</span>}
+        </summary>
+        {r.overview && <div className="small"><b>Overview:</b> {noteLink(r.overview)}</div>}
+        {r.notes.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {r.notes.filter(n => n.permalink !== r.overview?.permalink).slice(0, LISTED).map(n => (
+              <span key={n.permalink} className="small">{noteLink(n)}</span>
+            ))}
+            {r.notes.length > LISTED + 1 && (
+              <span className="muted small">… and {r.notes.length - LISTED - 1} more</span>
+            )}
+          </div>
+        )}
+        {r.stopped && <div className="small">Stopped early: {r.stopped}.</div>}
+        {r.skipped.length > 0 && (
+          <details>
+            <summary className="small">Left out ({r.skipped.length})</summary>
+            <ul className="small" style={{ margin: 0 }}>{r.skipped.slice(0, 20).map((x, k) => <li key={k}>{x}</li>)}</ul>
+          </details>
+        )}
+        {r.errors.length > 0 && (
+          <ul className="small" style={{ margin: 0 }}>{r.errors.slice(0, 20).map((x, k) => <li key={k}>{x}</li>)}</ul>
+        )}
+      </details>
+    ))}
   </div>
 );
 
@@ -196,7 +255,9 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
   const [maxPages, setMaxPages] = useState(8);
   const [rounds, setRounds] = useState(2);
   const [kind, setKind] = useState('auto');
-  const [file, setFile] = useState<File | null>(null);
+  // 2026-12-01: the picker takes a selection — several files are imported in
+  // one job, each on its own.
+  const [files, setFiles] = useState<File[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<ImportJob | null>(null);
   const [error, setError] = useState('');
@@ -239,7 +300,7 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
     // and its result is shown in the Knowledge page's job list, so the dialog
     // can always be dismissed (it used to refuse while a run was active, which
     // blocked the whole page).
-    setJob(null); setJobId(null); setError(''); setFile(null);
+    setJob(null); setJobId(null); setError(''); setFiles([]);
     setSource(''); setRequest('');   // a new open starts empty (it used to keep the last URL)
     if (fileRef.current) fileRef.current.value = '';
     onClose();
@@ -253,7 +314,7 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
   // Reset once per open (not on every render).
   useEffect(() => {
     if (!open) return;
-    setJob(null); setJobId(null); setError(''); setFile(null);
+    setJob(null); setJobId(null); setError(''); setFiles([]);
     setSource(''); setRequest('');
     if (fileRef.current) fileRef.current.value = '';
   }, [open]);
@@ -307,16 +368,26 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
   };
 
   const startUpload = async () => {
-    if (!file) { setError('Choose a file first.'); return; }
-    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
-      setError(`The file is larger than ${MAX_UPLOAD_MB} MB. Import it with: zensynora knowledge import FILE`);
+    if (files.length === 0) { setError('Choose at least one file.'); return; }
+    const tooBig = files.find(f => f.size > MAX_UPLOAD_MB * 1024 * 1024);
+    if (tooBig) {
+      setError(`"${tooBig.name}" is larger than ${MAX_UPLOAD_MB} MB. Import it with: zensynora knowledge import FILE`);
+      return;
+    }
+    if (files.length > MAX_UPLOAD_FILES) {
+      setError(`At most ${MAX_UPLOAD_FILES} files at once; send the rest in another batch.`);
       return;
     }
     setError(''); setJob(null); setStarting(true);
     try {
-      const q = new URLSearchParams({ base, kind, filename: file.name });
-      const r = await api<{ job_id: string }>(`/api/knowledge/import?${q.toString()}`, {
-        method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' },
+      // 2026-12-01: one multipart request carries the whole selection; the
+      // server imports each file on its own and reports every one of them.
+      const form = new FormData();
+      form.append('base', base);
+      form.append('kind', kind);
+      for (const f of files) form.append('file', f, f.name);
+      const r = await api<{ job_id: string; files: number }>('/api/knowledge/import', {
+        method: 'POST', body: form,
       });
       setJobId(r.job_id);
     } catch (e) {
@@ -357,7 +428,7 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
           <button type="button" role="tab" aria-selected={tab === 'link'}
             className={`settings-tab${tab === 'link' ? ' active' : ''}`} onClick={() => setTab('link')}>From a link or folder</button>
           <button type="button" role="tab" aria-selected={tab === 'upload'}
-            className={`settings-tab${tab === 'upload' ? ' active' : ''}`} onClick={() => setTab('upload')}>Upload a file</button>
+            className={`settings-tab${tab === 'upload' ? ' active' : ''}`} onClick={() => setTab('upload')}>Upload files</button>
           <button type="button" role="tab" aria-selected={tab === 'assimilate'}
             className={`settings-tab${tab === 'assimilate' ? ' active' : ''}`} onClick={() => setTab('assimilate')}>Assimilation (deep research)</button>
         </div>
@@ -426,15 +497,29 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
                 onChange={e => setKind(e.target.value)} aria-label="What the file is">
                 {KINDS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
               </select>
-              <input ref={fileRef} type="file" disabled={running}
+              <input ref={fileRef} type="file" multiple disabled={running}
                 accept=".zip,.json,.jsonl,.md,.markdown,.txt,.pdf,.docx,.pptx,.xlsx,.xlsm,.odt,.ods,.odp,.rtf,.epub,.mobi,.azw3,.eml,.mbox,.msg,.srt,.vtt,.csv,.tsv,.html,.htm,.png,.jpg,.jpeg,.gif,.webp,.svg,.mp4,.mkv,.mp3,.m4a,.wav"
-                onChange={e => setFile(e.target.files?.[0] ?? null)} />
+                onChange={e => setFiles(Array.from(e.target.files ?? []))} />
             </div>
-            <p className="muted small" style={{ margin: 0 }}>{kindHint} Up to {MAX_UPLOAD_MB} MB; importing the same export
-              again updates the notes instead of duplicating them.</p>
+            <p className="muted small" style={{ margin: 0 }}>{kindHint} Up to {MAX_UPLOAD_MB} MB per file,
+              {' '}{MAX_UPLOAD_FILES} files at once; importing the same export again updates the notes
+              instead of duplicating them.</p>
+            {files.length > 0 && (
+              <div className="small" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {files.map((f, i) => (
+                  <span key={`${f.name}-${i}`} className="chip small-chip" title={`${f.name} (${Math.round(f.size / 1024)} KB)`}>
+                    {f.name}
+                  </span>
+                ))}
+                <span className="muted small">
+                  {files.length} file{files.length === 1 ? '' : 's'} ·{' '}
+                  {Math.round(files.reduce((n, f) => n + f.size, 0) / 1024)} KB
+                </span>
+              </div>
+            )}
             <div style={{ ...row, justifyContent: 'flex-end' }}>
-              <button type="button" className="primary-btn" disabled={running || !file} onClick={startUpload}>
-                {starting ? 'Uploading…' : 'Import'}
+              <button type="button" className="primary-btn" disabled={running || files.length === 0} onClick={startUpload}>
+                {starting ? 'Uploading…' : `Import${files.length > 1 ? ` (${files.length})` : ''}`}
               </button>
             </div>
           </>
@@ -453,7 +538,9 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
 
         {job?.status === 'done' && result && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {job.kind === 'assimilation' ? (
+            {(result as unknown as ImportBatch).batch && job.kind !== 'assimilation' ? (
+              <ImportBatchSummary result={result as unknown as ImportBatch} noteLink={noteLink} />
+            ) : job.kind === 'assimilation' ? (
               <>
                 {(result as unknown as AssimilationResult).needs_clarification && (
                   <ClarifySubject result={result as unknown as AssimilationResult}

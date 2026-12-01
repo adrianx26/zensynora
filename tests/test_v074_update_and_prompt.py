@@ -95,7 +95,9 @@ def upd(home, monkeypatch):
     base = home / "install"
     root = base / "releases" / "0.7.2-1"
     (root / "venv" / "bin").mkdir(parents=True)
-    (root / "update.sh").write_text(FAKE_UPDATE_SH)
+    # explicit UTF-8: the fake updater prints "✔", which the Windows default
+    # code page cannot encode
+    (root / "update.sh").write_text(FAKE_UPDATE_SH, encoding="utf-8")
     monkeypatch.setattr(update_api, "install_base", lambda: base)
     monkeypatch.setattr(update_api, "install_root", lambda: root)
     monkeypatch.setattr(update_api, "active_release", lambda: root)
@@ -205,6 +207,78 @@ def test_restart_is_refused_outside_webui_and_during_an_update(upd, monkeypatch)
         time.sleep(0.05)
     argv, env = execs[0][1], execs[0][2]
     assert argv[1:] == ["-m", "myclaw", "webui", "--port", "8000"] and env["ZENSYNORA_NO_REEXEC"] == "1"
+
+
+def test_restart_app_restarts_without_an_update(upd, monkeypatch):
+    """2026-12-01: the Restart button stops and starts the app as it was started."""
+    c, _, update_api = upd
+    execs = []
+    monkeypatch.setattr(update_api.os, "execve", lambda *a: execs.append(a))
+    monkeypatch.setattr(update_api.time, "sleep", lambda s: None)
+    monkeypatch.setattr(update_api.sys, "argv", ["zensynora", "webui", "--port", "8000"])
+    r = c.post("/api/update/restart-app")
+    assert r.status_code == 200, r.text
+    assert r.json()["restarting"] is True
+    end = time.time() + 3
+    while not execs and time.time() < end:
+        time.sleep(0.05)
+    argv, env = execs[0][1], execs[0][2]
+    assert argv[1:] == ["-m", "myclaw", "webui", "--port", "8000"]
+    assert env["ZENSYNORA_NO_REEXEC"] == "1"
+
+
+def test_restart_app_works_without_a_standard_install(upd, monkeypatch):
+    """The Restart button must not need update.sh or a managed install."""
+    c, _, update_api = upd
+    execs = []
+    monkeypatch.setattr(update_api.os, "execve", lambda *a: execs.append(a))
+    monkeypatch.setattr(update_api.time, "sleep", lambda s: None)
+    monkeypatch.setattr(update_api.sys, "argv", ["zensynora", "webui"])
+    monkeypatch.setattr(update_api, "install_base", lambda: None)
+    monkeypatch.setattr(update_api, "active_release", lambda: None)
+    r = c.post("/api/update/restart-app")
+    assert r.status_code == 200, r.text
+    end = time.time() + 3
+    while not execs and time.time() < end:
+        time.sleep(0.05)
+    assert execs and execs[0][1][1:] == ["-m", "myclaw", "webui"]
+
+
+def test_restart_app_is_refused_during_an_update(upd, monkeypatch):
+    """A restart must not race an update that is still writing the install."""
+    c, _, update_api = upd
+    monkeypatch.setattr(update_api.sys, "argv", ["zensynora", "webui"])
+    monkeypatch.setattr(update_api, "_pid_alive", lambda pid: True)
+    r = c.post("/api/update/restart-app")
+    assert r.status_code == 409 and "update has finished" in r.json()["detail"]
+
+
+def test_restart_argv_falls_back_to_the_running_module(upd, monkeypatch):
+    """A server started another way is restarted the same way, not as `webui`."""
+    _, _, update_api = upd
+    monkeypatch.setattr(update_api.sys, "argv", ["uvicorn", "myclaw.web.api:app"])
+    monkeypatch.setattr(update_api, "active_release", lambda: None)
+    # a launcher script that is not a test runner
+    launcher = Path(update_api.__file__).with_name("_launcher_probe.py")
+    launcher.write_text("# probe", encoding="utf-8")
+    monkeypatch.setattr(update_api.sys.modules["__main__"], "__file__", str(launcher), raising=False)
+    monkeypatch.setattr(update_api.sys.modules["__main__"], "__spec__", None, raising=False)
+    argv = update_api._restart_argv()
+    assert argv[0] == update_api.sys.executable
+    assert argv[1] == str(launcher)
+    # sys.argv[0] is the program name, so only its arguments are carried over
+    assert argv[-1] == "myclaw.web.api:app"
+    assert "webui" not in argv
+    launcher.unlink()
+
+
+def test_restart_argv_never_restarts_a_test_runner(upd, monkeypatch):
+    """Under pytest the fallback is `zensynora webui`, not `pytest` again."""
+    _, _, update_api = upd
+    monkeypatch.setattr(update_api.sys, "argv", ["pytest", "-q", "--port", "8123"])
+    monkeypatch.setattr(update_api, "active_release", lambda: None)
+    argv = update_api._restart_argv()
+    assert argv[1:] == ["-m", "myclaw", "webui", "--port", "8123"]
 
 
 def test_already_up_to_date_counts_as_success(tmp_path):

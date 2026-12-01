@@ -24,6 +24,7 @@ import EvolveView from './components/EvolveView';
 import CustomizeView from './components/CustomizeView';
 import { restartServer } from './updates';
 import { ADMIN_KEY_EVENT, api, getAdminKey, getApiBase, type AgentInfo, type Channel, type SystemHealth } from './api';
+import { restartApp } from './updates';
 
 type View = 'chat' | 'channels' | 'models' | 'jobs' | 'skills' | 'rules' | 'knowledge' | 'evolve' | 'customize' | 'backups' | 'updates' | 'settings' | 'costs' | 'tools' | 'doctor';
 const VIEWS: View[] = ['chat', 'channels', 'models', 'jobs', 'skills', 'rules', 'knowledge', 'evolve', 'customize', 'backups', 'updates', 'settings', 'costs', 'tools', 'doctor'];
@@ -82,6 +83,8 @@ function App() {
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [restarting, setRestarting] = useState<string | null>(null);
   const [healthError, setHealthError] = useState(false);
+  // 2026-12-01: the Restart button stops and starts the app again.
+  const [restartError, setRestartError] = useState('');
   const [newChannel, setNewChannel] = useState<{ name: string; members: string[] } | null>(null);
   const [pending, setPending] = useState(0); // proposals waiting for approval
   const [rulesPending, setRulesPending] = useState(0); // 2026-10-27: rule proposals waiting
@@ -115,6 +118,19 @@ function App() {
       })
       .catch(e => setError((e as Error).message));
   }, []);
+
+  const doRestart = useCallback(async () => {
+    if (restarting) return;
+    if (!window.confirm('Restart ZenSynora now? The page reloads when the server is back.')) return;
+    setRestartError('');
+    setRestarting('Restarting…');
+    try {
+      await restartApp(setRestarting);
+    } catch (e) {
+      setRestartError(e instanceof Error ? e.message : String(e));
+      setRestarting(null);
+    }
+  }, [restarting]);
 
   const loadHealth = useCallback(() => {
     api<SystemHealth>('/api/system/health').then(h => { setHealth(h); setHealthError(false); }).catch(() => setHealthError(true));
@@ -307,6 +323,11 @@ function App() {
           <button className="control-btn" onClick={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))}>
             {theme === 'dark' ? '☀️ Light mode' : '🌙 Dark mode'}
           </button>
+          <button className="control-btn" onClick={doRestart} disabled={!!restarting}
+            title="Stop and start the app again (settings and background jobs are reloaded)">
+            {restarting ? `⏳ ${restarting}` : '🔄 Restart'}
+          </button>
+          {restartError && <div className="health-note err">{restartError}</div>}
           {health?.version && (
             <button className="app-version link-btn" onClick={() => go('updates')} title="Check for updates">ZenSynora v{health.version}</button>
           )}
