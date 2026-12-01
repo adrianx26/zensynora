@@ -42,6 +42,9 @@ MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 MAX_RUNNING = 2
 JOB_SECONDS = 1800.0
 KEEP_JOBS = 50
+# 2026-12-01: a job that stopped to ask which subject is meant is kept this
+# much longer, so the question is still there when the user comes back.
+CLARIFY_KEEP = 150
 BASE_RE = re.compile(r"^[\w.@-]{1,64}$")
 
 _jobs: Dict[str, Dict[str, Any]] = {}
@@ -104,11 +107,13 @@ def _running() -> int:
 
 
 def _new_job(kind: str, source: str, base: str, reserved: bool = False,
-             seconds: Optional[float] = None) -> str:
+             seconds: Optional[float] = None, keep: int = KEEP_JOBS) -> str:
     """Register a job; ``reserved``: the caller already holds an upload slot.
 
     ``seconds``: this job's time limit (0 = none); the watchdog reads it from
     the job, so a batch can run without one while a single import keeps it.
+    ``keep``: how many finished jobs are kept (2026-12-01: a job that asks the
+    user to choose a subject is kept longer, so the question is not lost).
     """
     global _uploads
     with _lock:
@@ -124,7 +129,7 @@ def _new_job(kind: str, source: str, base: str, reserved: bool = False,
                          "seconds": float(seconds if seconds is not None else _job_seconds())}
         old = sorted((j for j in _jobs.values() if j["status"] != "running"),
                      key=lambda j: j["started"])
-        for j in old[: max(0, len(_jobs) - KEEP_JOBS)]:
+        for j in old[: max(0, len(_jobs) - max(KEEP_JOBS, int(keep or KEEP_JOBS)))]:
             _jobs.pop(j["id"], None)
         return job_id
 
@@ -191,6 +196,8 @@ class DeepAssimilateIn(BaseModel):
     max_questions: int = 6
     max_pages: int = 12
     rounds: int = 2
+    # 2026-12-01: the subject the user picked when a topic was ambiguous.
+    choice: str = ""
 
 
 def _batch_items(body: "DeepAssimilateIn") -> list[str]:
@@ -238,7 +245,14 @@ async def deep_assimilation(body: DeepAssimilateIn) -> Dict[str, Any]:
     # so a stuck download cannot hold a job slot; the user can always stop a
     # batch from the Jobs panel.
     limit = 0.0 if len(items) > 1 else _job_seconds()
-    job_id = _new_job("assimilation", clean_source(label), base, seconds=limit)
+    # 2026-12-01: the subject the user picked for an ambiguous topic. It only
+    # applies to a single request (a batch asks about several subjects).
+    choice = (body.choice or "").strip()[:200] if len(items) == 1 else ""
+    # 2026-12-01: a topic that needs a choice stops before reading anything, so
+    # the job is done in seconds. It is kept longer than the other jobs, so the
+    # question is still there when the user comes back to answer it.
+    keep = KEEP_JOBS + (CLARIFY_KEEP if not choice else 0)
+    job_id = _new_job("assimilation", clean_source(label), base, seconds=limit, keep=keep)
     cfg = load_config()
 
     def work(budget):
@@ -253,7 +267,8 @@ async def deep_assimilation(body: DeepAssimilateIn) -> Dict[str, Any]:
                 budget._progress(f"assimilation {i}/{len(items)}: {item[:80]}")
             results.append(asyncio.run(run_assimilation(
                 cfg, item, base, max_questions=questions, max_pages=pages,
-                seconds=limit, budget=budget, rounds=rounds, max_notes=share)))
+                seconds=limit, budget=budget, rounds=rounds, max_notes=share,
+                choice=choice)))
         if len(results) == 1:
             return results[0]
         return _BatchResult(results)
@@ -278,6 +293,8 @@ class _BatchResult:
             "success": all(r["success"] for r in runs) if runs else False,
             "failed": [r["request"] for r in runs if not r["success"]],
             "duration": round(sum(r["duration"] for r in runs), 1),
+            # 2026-12-01: a batch may contain a topic that needs a choice.
+            "needs_clarification": any(r.get("needs_clarification") for r in runs),
         }
 
 

@@ -65,6 +65,12 @@ interface AssimilationResult {
   errors: string[];
   stopped: string;
   duration: number;
+  /** 2026-12-01: the subject the model resolved, and the choices when the
+   *  words can mean several clearly different things. */
+  topic?: string;
+  candidates?: { name: string; description: string }[];
+  ambiguous?: boolean;
+  needs_clarification?: boolean;
 }
 
 type Tab = 'link' | 'upload' | 'assimilate';
@@ -105,6 +111,34 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** 2026-12-01: the subject can mean several things — let the user pick one.
+ *  Picking runs the same request again with the chosen subject. */
+const ClarifySubject: React.FC<{
+  result: AssimilationResult;
+  onPick: (name: string) => void;
+  busy: boolean;
+}> = ({ result, onPick, busy }) => (
+  <div className="notice" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div>
+      <b>Which “{result.request}” do you mean?</b>
+      <div className="muted small">
+        The words can name several different subjects, so nothing was researched yet.
+        Pick one to continue.
+      </div>
+    </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {(result.candidates || []).map((c, i) => (
+        <button key={i} type="button" className="chip" disabled={busy}
+          style={{ textAlign: 'left', whiteSpace: 'normal' }}
+          onClick={() => onPick(c.name)} title={c.description || c.name}>
+          <b>{c.name}</b>
+          {c.description && <span className="muted small"> — {c.description}</span>}
+        </button>
+      ))}
+    </div>
+  </div>
+);
+
 /** What an assimilation run did: the questions, the pages read and the overview note. */
 const AssimilationSummary: React.FC<{
   result: AssimilationResult;
@@ -114,6 +148,7 @@ const AssimilationSummary: React.FC<{
     <div className="notice">
       ✅ {result.created} created · {result.updated} updated · {result.unchanged} unchanged
       <span className="muted small"> ({result.pages.length} page(s), {Math.round(result.duration)} s)</span>
+      {result.topic && <div className="small">Subject: {result.topic}</div>}
       {result.scope && <div className="small">Scope: {result.scope}</div>}
       {result.stopped && <div className="small">Stopped early: {result.stopped}.</div>}
     </div>
@@ -249,14 +284,14 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
     }
   };
 
-  const startAssimilation = async () => {
+  const startAssimilation = async (choice = '') => {
     const r = request.trim();
     if (!r) { setError('Give a topic, a question, a web address or a file to assimilate.'); return; }
     setError(''); setJob(null); setStarting(true);
     try {
       const res = await api<{ job_id: string; items: number }>('/api/knowledge/assimilation', {
         method: 'POST',
-        body: JSON.stringify({ base, request: r, max_questions: maxQuestions, max_pages: maxPages, rounds }),
+        body: JSON.stringify({ base, request: r, max_questions: maxQuestions, max_pages: maxPages, rounds, choice }),
       });
       setJobId(res.job_id);
       // 2026-11-29: the job runs on the server, so the panel closes at once and
@@ -354,7 +389,7 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
                 onChange={e => setRounds(Math.max(1, Math.min(3, Number(e.target.value) || 2)))} />
               <span className="muted small">rounds</span>
               <span style={{ flex: 1 }} />
-              <button type="button" className="primary-btn" disabled={starting || !request.trim()} onClick={startAssimilation}>
+              <button type="button" className="primary-btn" disabled={starting || !request.trim()} onClick={() => startAssimilation()}>
                 {starting ? 'Starting…' : `Assimilate${batchCount > 1 ? ` (${batchCount})` : ''}`}
               </button>
             </div>
@@ -419,7 +454,13 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
         {job?.status === 'done' && result && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {job.kind === 'assimilation' ? (
-              <AssimilationSummary result={result as unknown as AssimilationResult} noteLink={noteLink} />
+              <>
+                {(result as unknown as AssimilationResult).needs_clarification && (
+                  <ClarifySubject result={result as unknown as AssimilationResult}
+                    busy={starting} onPick={name => startAssimilation(name)} />
+                )}
+                <AssimilationSummary result={result as unknown as AssimilationResult} noteLink={noteLink} />
+              </>
             ) : (
             <>
             <div className="notice">

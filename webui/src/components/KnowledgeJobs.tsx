@@ -38,6 +38,8 @@ function summary(job: KnowledgeJob): string {
     const failed = (r.failed as string[]) || [];
     return failed.length ? `${text} · failed: ${failed.slice(0, 2).join(', ')}` : text;
   }
+  // 2026-12-01: a topic that can mean several things stopped to ask which one.
+  if (r.needs_clarification) return 'needs a choice: which subject?';
   const parts = [`${r.created ?? 0} new`, `${r.updated ?? 0} updated`];
   if (r.enough === false) parts.push('AI: not enough');
   else if (r.enough === true) parts.push('AI: enough');
@@ -52,6 +54,10 @@ function reason(job: KnowledgeJob): string {
   const runs = r.batch ? ((r.runs as Record<string, unknown>[]) || []) : [r];
   for (const run of runs) {
     if (run.success) continue;
+    if (run.needs_clarification) {
+      const names = ((run.candidates as { name: string }[]) || []).map(c => c.name);
+      return names.length ? `choose: ${names.slice(0, 3).join(' / ')}` : 'choose the subject';
+    }
     const errors = (run.errors as string[]) || [];
     if (errors.length) return errors[0];
     const skipped = (run.skipped as string[]) || [];

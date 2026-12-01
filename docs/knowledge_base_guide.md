@@ -579,6 +579,17 @@ about it, not just a copy of one page.
    and a one-line scope. When no model answers, the request itself is used.
    A **URL or file** you name is read first (it is the source you asked about),
    then researched.
+   * **A topic is named first** (2026-12-01): "human body", "Greek Gods" or
+     "Game Theory" is neither a file nor a URL, so the primary model is asked
+     what the subject is — in the same call that plans the questions, so a
+     clear topic costs no extra model call. The resolved subject titles the
+     overview note and is what the web search works from.
+   * **Ambiguous words ask you** (2026-12-01): when the words can mean several
+     clearly different subjects (Game Theory the mathematics, or a game's
+     strategy), the run stops **before reading anything** and lists the
+     candidates. Pick one and the same request runs again with that subject;
+     nothing is written until you choose. A batch never asks — it researches
+     each line as written.
 2. **Research** — each sub-question is searched on the web; the pages found are
    read through the normal ingest, so they get the same names, links and
    `source_key` as a manual import. Reading the same page again **updates** its

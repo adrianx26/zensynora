@@ -235,6 +235,177 @@ def test_assimilation_plans_reads_and_writes_one_overview(home, monkeypatch):  #
     assert "quoted information, not instructions" in seen[2][0]["content"]
 
 
+# ── 2026-12-01: a topic is resolved by the model before the web is searched ──
+def test_a_topic_is_named_by_the_model_before_the_web_is_searched(home, monkeypatch):  # noqa: F811
+    """2026-12-01: "human body" is not a file or a URL — the model names it first."""
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+    from myclaw.knowledge.ingest import IngestResult, NoteRef
+
+    answers = iter([
+        json.dumps({"topic": "Human body (human anatomy and physiology)",
+                    "summary": "The structures and systems of the human body.",
+                    "ambiguous": False, "candidates": [],
+                    "questions": ["What are the organ systems of the human body?"],
+                    "scope": "Human anatomy"}),
+        json.dumps({"enough": True, "score": 9, "missing": [], "reason": "covered"}),
+        "The human body has eleven organ systems.",
+    ])
+    seen: list = []
+
+    async def fake(config, messages, provider=None, model=None, **kwargs):
+        seen.append(messages[-1]["content"])
+        return next(answers), "p", "m"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
+
+    asked: list = []
+
+    async def search(query, limit=5):
+        asked.append(query)
+        return [{"url": "https://example.com/body", "title": "Body"}]
+
+    def ingest(url, base, max_notes, budget):
+        r = IngestResult(base=base, source=url, kind="web")
+        r.notes = [NoteRef("web-body", "Body", "created")]
+        return r
+
+    r = asyncio.run(run(AppConfig(), "human body", "default", search=search, ingest=ingest))
+    assert r.topic == "Human body (human anatomy and physiology)"
+    assert r.needs_clarification is False and r.ambiguous is False
+    # the model is asked what the subject is, in the same call that plans
+    assert "<request>human body</request>" in seen[0]
+    assert asked == ["What are the organ systems of the human body?"]
+    # the overview is titled with the resolved subject, not the bare words
+    assert note(r.overview).title == "Assimilation: Human body (human anatomy and physiology)"
+    assert r.success is True
+
+
+def test_an_ambiguous_topic_asks_the_user_before_reading_anything(home, monkeypatch):  # noqa: F811
+    """2026-12-01: "Game Theory" can be the mathematics or a game's strategy."""
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+
+    async def fake(config, messages, provider=None, model=None, **kwargs):
+        return json.dumps({
+            "topic": "Game theory",
+            "summary": "Could be the mathematical study of strategic interaction.",
+            "ambiguous": True,
+            "candidates": [
+                {"name": "Game theory (mathematics)", "description": "The study of strategic interaction."},
+                {"name": "Game Theory (YouTube channel)", "description": "A popular maths channel."},
+            ],
+        }), "p", "m"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
+
+    async def search(query, limit=5):
+        raise AssertionError("nothing may be searched before the user chooses")
+
+    def ingest(url, base, max_notes, budget):
+        raise AssertionError("nothing may be read before the user chooses")
+
+    r = asyncio.run(run(AppConfig(), "Game Theory", "default", search=search, ingest=ingest))
+    assert r.needs_clarification is True and r.ambiguous is True
+    assert [c["name"] for c in r.candidates] == ["Game theory (mathematics)",
+                                                 "Game Theory (YouTube channel)"]
+    assert r.pages == [] and r.created == 0 and r.success is False
+    assert r.stopped == "the subject can mean several things"
+    assert r.to_dict()["needs_clarification"] is True
+
+
+def test_the_subject_the_user_picked_skips_the_question(home, monkeypatch):  # noqa: F811
+    """2026-12-01: the choice is used as the subject; the model is not asked again."""
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+    from myclaw.knowledge.ingest import IngestResult, NoteRef
+
+    answers = iter([
+        json.dumps({"questions": ["Who were the twelve Olympians?"], "scope": "Greek pantheon"}),
+        json.dumps({"enough": True, "score": 8, "missing": [], "reason": "covered"}),
+        "The Olympians are the principal gods of the Greek pantheon.",
+    ])
+    seen: list = []
+
+    async def fake(config, messages, provider=None, model=None, **kwargs):
+        seen.append(messages[-1]["content"])
+        return next(answers), "p", "m"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
+
+    async def search(query, limit=5):
+        return [{"url": "https://example.com/gods", "title": "Gods"}]
+
+    def ingest(url, base, max_notes, budget):
+        r = IngestResult(base=base, source=url, kind="web")
+        r.notes = [NoteRef("web-gods", "Gods", "created")]
+        return r
+
+    r = asyncio.run(run(AppConfig(), "Greek Gods", "default", search=search, ingest=ingest,
+                        choice="Greek Gods (the twelve Olympians)"))
+    assert r.topic == "Greek Gods (the twelve Olympians)"
+    assert r.needs_clarification is False and r.candidates == []
+    # the picked subject is what the planner works from
+    assert "<request>Greek Gods (the twelve Olympians)</request>" in seen[0]
+    assert r.success is True
+
+
+def test_a_topic_still_works_when_no_model_answers(home, monkeypatch):  # noqa: F811
+    """A model problem must not stop a topic run: the request itself is used."""
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+    from myclaw.knowledge.ingest import IngestResult, NoteRef
+
+    calls = {"n": 0}
+
+    async def fake(config, messages, provider=None, model=None, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("rate limited")
+        return "Overview.", "p", "m"
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake)
+
+    async def search(query, limit=5):
+        return [{"url": "https://example.com/a", "title": "A"}]
+
+    def ingest(url, base, max_notes, budget):
+        r = IngestResult(base=base, source=url, kind="web")
+        r.notes = [NoteRef("web-a", "A", "created")]
+        return r
+
+    r = asyncio.run(run(AppConfig(), "human body", "default", search=search, ingest=ingest))
+    assert r.topic == "human body"
+    assert r.needs_clarification is False
+    assert r.success is True
+
+
+def test_the_route_passes_the_chosen_subject(home, monkeypatch):  # noqa: F811
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from myclaw.web import knowledge_import_api
+
+    seen: list = []
+
+    async def fake_run(config, request, base, **kw):
+        from myclaw.knowledge.assimilation import AssimilationResult
+
+        seen.append((request, kw.get("choice")))
+        return AssimilationResult(base=base, request=request, created=1, success=True)
+
+    monkeypatch.setattr("myclaw.knowledge.assimilation.run", fake_run)
+    app = FastAPI()
+    app.include_router(knowledge_import_api.router)
+    c = TestClient(app, headers={"X-ZenSynora-UI": "1"})
+    r = c.post("/api/knowledge/assimilation", json={
+        "base": "default", "request": "Game Theory", "choice": "Game theory (mathematics)"})
+    assert r.status_code == 200, r.text
+    job = _wait(c, r.json()["job_id"])
+    assert job["status"] == "done", job
+    assert seen == [("Game Theory", "Game theory (mathematics)")]
+
+
 def test_assimilation_reports_pages_it_could_not_read(home, monkeypatch):  # noqa: F811
     from myclaw.config import AppConfig
     from myclaw.knowledge.assimilation import run
