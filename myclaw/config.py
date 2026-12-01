@@ -658,6 +658,11 @@ class KnowledgeConfig(BaseModel):
     # limit cut a long batch short and told the user to run it again. A single
     # request keeps this limit so a stuck download cannot hold a job slot.
     assimilation_job_seconds: int = Field(1800, ge=0, le=86400)
+    # 2026-12-01: how many import / upload / assimilation jobs may run at the
+    # same time in the Web UI. Each job can hold a model call and several page
+    # downloads, so this is a guard against a queue of heavy runs; the note
+    # writes themselves still take turns per base (budget.py).
+    assimilation_max_jobs: int = Field(2, ge=1, le=16)
     # 2026-11-30: how much text one model call of an assimilation sees. The
     # whole source is read in chunks of this size (map-reduce), so a long
     # document is summarised from all of it instead of its first 6 000

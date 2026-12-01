@@ -1221,6 +1221,54 @@ def test_12_too_many_files_are_refused(web, home, monkeypatch):
     assert r.status_code == 413 and "At most 2 files" in r.json()["detail"]
 
 
+def test_13_the_job_limit_is_a_setting(web, home, monkeypatch):
+    """2026-12-01: how many jobs run at once comes from the config."""
+    import asyncio
+    import time as _time
+
+    from myclaw.config import load_config
+    from myclaw.web import knowledge_import_api as mod
+
+    cfg = load_config()
+    monkeypatch.setattr(cfg.knowledge, "assimilation_max_jobs", 1, raising=False)
+    monkeypatch.setattr("myclaw.config.load_config", lambda: cfg)
+
+    async def slow_run(config, request, base, **kw):
+        from myclaw.knowledge.assimilation import AssimilationResult
+
+        await asyncio.sleep(0.6)
+        return AssimilationResult(base=base, request=request, created=1, success=True)
+
+    monkeypatch.setattr("myclaw.knowledge.assimilation.run", slow_run)
+    first = web.post("/api/knowledge/assimilation", json={"request": "one"})
+    assert first.status_code == 200, first.text
+    second = web.post("/api/knowledge/assimilation", json={"request": "two"})
+    assert second.status_code == 429
+    assert "1 imports are already running" in second.json()["detail"]
+    assert "Jobs at once" in second.json()["detail"]
+    _wait(web, first.json()["job_id"])
+
+    # a higher limit lets two run together
+    monkeypatch.setattr(cfg.knowledge, "assimilation_max_jobs", 2, raising=False)
+    a = web.post("/api/knowledge/assimilation", json={"request": "three"})
+    b = web.post("/api/knowledge/assimilation", json={"request": "four"})
+    assert a.status_code == 200 and b.status_code == 200
+    _wait(web, a.json()["job_id"])
+    _wait(web, b.json()["job_id"])
+
+
+def test_14_the_job_limit_is_clamped(web, home, monkeypatch):
+    from myclaw.config import load_config
+    from myclaw.web import knowledge_import_api as mod
+
+    cfg = load_config()
+    monkeypatch.setattr("myclaw.config.load_config", lambda: cfg)
+    monkeypatch.setattr(cfg.knowledge, "assimilation_max_jobs", 0, raising=False)
+    assert mod._max_running() == 1
+    monkeypatch.setattr(cfg.knowledge, "assimilation_max_jobs", 999, raising=False)
+    assert mod._max_running() == 16
+
+
 def test_8_imports_never_replace_a_hand_written_note(home):
     from myclaw.knowledge.ingest import import_file
     from myclaw.knowledge.storage import write_note

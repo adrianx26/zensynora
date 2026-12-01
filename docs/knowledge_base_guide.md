@@ -459,6 +459,13 @@ facts, links and text of both notes; the merged file goes to
 
 ## Importing: web pages, repositories, documents, chat exports
 
+**Jobs at once** (2026-12-01): `knowledge.assimilation_max_jobs` (Settings →
+Features, default 2, 1–16) is how many imports, uploads and assimilation runs
+may work at the same time. A further one is refused with *"wait until one has
+finished"*. Each job can hold a model call and several page downloads; note
+writes to one base still take turns, so a higher number overlaps the research,
+not the writing.
+
 **Several files at once** (2026-12-01): the Web UI's file picker takes a
 selection. One job imports every file on its own — its own kind detection and
 its own notes — and the result lists each file with its counts. A file that

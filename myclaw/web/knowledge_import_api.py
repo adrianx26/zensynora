@@ -15,9 +15,9 @@ GET    /api/knowledge/import/{job_id}      status, progress, result
 DELETE /api/knowledge/import/{job_id}      ask a running job to stop (keeps what it wrote)
 
 Jobs run in a background thread (never on the event loop), at most
-``MAX_RUNNING`` at a time, each with a time limit. Uploads are limited to
-``MAX_UPLOAD_BYTES``, stored in a temporary folder and deleted when the job
-ends.
+``knowledge.assimilation_max_jobs`` at a time (default 2, Settings → Features),
+each with a time limit. Uploads are limited to ``MAX_UPLOAD_BYTES``, stored in
+a temporary folder and deleted when the job ends.
 """
 
 from __future__ import annotations
@@ -46,6 +46,9 @@ MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 # a selection). The per-file limit stays MAX_UPLOAD_BYTES; this bounds the batch.
 MAX_UPLOAD_FILES = 50
 MAX_UPLOAD_TOTAL_BYTES = 500 * 1024 * 1024
+# 2026-12-01: the default number of jobs that may run at once. The real limit
+# is ``knowledge.assimilation_max_jobs`` (Settings → Features), read at call
+# time so a changed setting applies to the next job without a restart.
 MAX_RUNNING = 2
 JOB_SECONDS = 1800.0
 KEEP_JOBS = 50
@@ -108,6 +111,17 @@ def _reap() -> None:
             logger.warning("Knowledge import %s timed out and was stopped", job["id"])
 
 
+def _max_running() -> int:
+    """How many jobs may run at once (``knowledge.assimilation_max_jobs``)."""
+    try:
+        from myclaw.config import load_config
+
+        value = int(getattr(load_config().knowledge, "assimilation_max_jobs", MAX_RUNNING))
+    except Exception:  # a broken config must not stop an import
+        return MAX_RUNNING
+    return max(1, min(value, 16))
+
+
 def _running() -> int:
     _reap()
     return sum(1 for j in _jobs.values() if j["status"] == "running") + _uploads
@@ -124,9 +138,11 @@ def _new_job(kind: str, source: str, base: str, reserved: bool = False,
     """
     global _uploads
     with _lock:
-        if _running() - (1 if reserved else 0) >= MAX_RUNNING:
+        limit = _max_running()
+        if _running() - (1 if reserved else 0) >= limit:
             raise HTTPException(status_code=429, detail=(
-                f"{MAX_RUNNING} imports are already running; wait until one has finished."))
+                f"{limit} imports are already running; wait until one has finished "
+                "(Settings → Features → Jobs at once)."))
         if reserved:  # the upload's slot becomes the job's
             _uploads = max(0, _uploads - 1)
         job_id = uuid.uuid4().hex[:12]
@@ -404,9 +420,11 @@ async def import_upload(request: Request, base: str = "default", kind: str = "au
             "Multipart uploads need a Content-Length; send the file as the request body instead "
             "(?base=&kind=&filename=)."))
     with _lock:  # an upload in progress takes a job slot (disk + work)
-        if _running() >= MAX_RUNNING:
+        limit = _max_running()
+        if _running() >= limit:
             raise HTTPException(status_code=429, detail=(
-                f"{MAX_RUNNING} imports are already running; wait until one has finished."))
+                f"{limit} imports are already running; wait until one has finished "
+                "(Settings → Features → Jobs at once)."))
         _uploads += 1
     reserved = True
     tmp = Path(tempfile.mkdtemp(prefix="zensynora-import-"))

@@ -276,6 +276,7 @@ flowchart LR
 | `tuning.py` | `kb_tuning_show`, `kb_tuning_set`, `decide`, `undo`, `ai_suggest`, `is_safe` |
 | `ingest/` | `assimilate`, `import_file`, `read_document`, `analyze_repo`, `import_conversations`, `write_document_notes`, `redact`, `build_timeline` |
 | `assimilation.py` | `plan_topic`, `plan_questions`, `search_pages`, `synthesise`, `evaluate`, `verify_against_source`, `run` |
+| `web/knowledge_import_api.py` | `import_upload` (one or many files), `deep_assimilation`, `_max_running` (`knowledge.assimilation_max_jobs`), `_new_job`, `_start` |
 | `researcher.py` | knowledge-gap research loop |
 | `health.py` | `health`, `index_drift`, `links`, `conflicts`, `embeddings`, `watcher`, `trash`, `merge_operations` |
 | `usage.py` | `record`, `query_log`, `stats`, `note_usage`, `snapshot`, `begin_turn`, `end_turn` |
