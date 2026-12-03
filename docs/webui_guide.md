@@ -122,6 +122,41 @@ backticks, `\`, `{ }`, `< >`, `( )`, background `&`, new lines, and
 `find -delete` / `-exec`. `read_file` lists a folder when given one and says
 what is there when a file is missing.
 
+### LLMs: one model folder, llama.cpp and Ollama (2026-12-03)
+
+Settings → **LLMs** manages the local models in one place.
+
+| Part | What it does |
+|---|---|
+| Model folder | `local_models.models_dir` (empty = `~/.myclaw/models`). Uploads and downloads land here, and llama.cpp runs the `.gguf` files in it. |
+| Upload | Pick one or more files; each is written into the folder (largest file: `local_models.max_file_mb`, default 20 GB). |
+| Download | Give a public URL (and optionally a file name); the file is fetched into the folder. |
+| Delete | Removes a file from the folder. A model llama-server is running cannot be deleted until it is stopped. |
+| llama.cpp | Shows the program (`local_models.llamacpp_binary`, else `llama-server` on PATH), the URL (`local_models.llamacpp_port`) and whether it runs. **▶ Run** starts `llama-server -m <file> --host 127.0.0.1 --port <port>` with `local_models.llamacpp_extra_args`; **Stop** ends only the process this page started; the last output lines are shown. |
+| Ollama | Lists the models in the configured Ollama server, **Pull** downloads one by name, **Delete** removes one. Ollama keeps its own store, so its files are not in the shared folder. |
+| Test | A real one-word chat request to llama.cpp or Ollama, with the reply and the time it took. |
+
+The folder is the only place the page writes; every file name is reduced to
+its base name, so nothing can land outside it. Nothing here runs a shell: the
+llama-server process is started with an argument list.
+
+### Run agents as ROOT (2026-12-03)
+
+Settings → Security → **Run agents as ROOT — full access to this computer**
+(`security.agent_root_access`, off by default) removes the workspace boundary
+for **every** agent:
+
+| Without ROOT | With ROOT |
+|---|---|
+| `read_file` / `write_file` only inside `~/.myclaw/workspace` | any path the user account can read or write |
+| `shell` runs only allow-listed commands, no shell, writes only in the workspace | any command through the platform shell (`cmd /c`, `/bin/sh -c`): interpreters, `rm`, `powershell`, pipes, redirection, any folder |
+| local imports read only the home folder and the workspace | any file (hidden and secret files are still refused) |
+
+The timeout, the rate limit and the audit log stay. The switch is read at call
+time, so saving it applies to the next tool call without a restart, and the
+Security tab shows a red warning while it is on. Only turn it on for a machine
+you control: an agent can then change or delete anything your user account can.
+
 ## Models: switch, rotate, add providers
 
 ![Models page](images/webui-models.png)
@@ -284,6 +319,22 @@ in turn (v0.7.4); the message under the button names the model that wrote it.
 ![Generate prompt](images/webui-generate-prompt.png)
 
 ## Jobs: scheduled and on-demand tasks
+
+**Views** (2026-12-03): the Jobs page has four layouts — **Compact** (tiles),
+**Table**, **List** (tabs: past, finished, scheduled, new) and **Board**.
+
+The **Board** shows one column per category, each with its count:
+
+| Column | What it holds | Dropping a job there |
+|---|---|---|
+| Scheduled jobs | enabled, not manual, with a next run | turns it on with a schedule (a manual job becomes daily at its time) |
+| Need to run | due now, or never run, and not running | makes it due now (`schedule: once`, `run_at` = now) and unpauses it |
+| Ran jobs | has a finished run | runs it now |
+| All jobs | every job | a view only — nothing changes |
+
+Drag a card onto another column to move the job; the change is saved on the
+job itself, so the columns stay true after a reload. The tabs above the board
+filter it to one column.
 
 ![Jobs page](images/webui-jobs.png)
 

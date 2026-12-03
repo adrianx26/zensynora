@@ -5,6 +5,7 @@ import { KeySelect, ProviderKeysPanel } from './ProviderKeys';
 import { LatencyTest, ModelPicker } from './ModelPicker';
 import { ContextLength } from './ContextLength';
 import { useAutoClear } from '../notice';
+import LLMsView from './LLMsView';
 
 type Json = any;
 
@@ -74,7 +75,7 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
   opencode: { url: 'https://opencode.ai/auth', label: 'API keys' },
 };
 
-const TABS = ['Model', 'Providers', 'Agents', 'Channels', 'Features', 'Security', 'Damage Control'] as const;
+const TABS = ['Model', 'Providers', 'LLMs', 'Agents', 'Channels', 'Features', 'Security', 'Damage Control'] as const;
 type Tab = typeof TABS[number];
 
 const CHANNEL_FIELDS: FieldDef[] = [
@@ -194,6 +195,10 @@ const SECURITY_FIELDS: FieldDef[] = [
   {
     path: 'security.admin_api_key', label: 'Admin API key', kind: 'password',
     help: 'Lets other computers open these settings (sent as X-API-Key). Leave empty to allow settings only from this computer.',
+  },
+  {
+    path: 'security.agent_root_access', label: 'Run agents as ROOT — full access to this computer', kind: 'bool',
+    help: 'Off by default. When on, every agent loses the workspace boundary: read_file and write_file reach any path, shell runs any command (interpreters, shells, rm, powershell …) in any folder, and local imports may read any file. The timeout, the rate limit and the audit log stay. Only turn this on for a machine you control — an agent can then change or delete anything your user account can.',
   },
   { path: 'security.cors_origins', label: 'Allowed browser origins (CORS)', kind: 'list', help: 'One per line. Needs a Web UI restart.' },
   { path: 'security.allowed_commands', label: 'Shell commands the agent may run', kind: 'list', help: 'One per line. Interpreters and shells (python, bash, node, env, xargs, sudo, nc …) are never run. Every argument is checked: writes only in the workspace, no ZenSynora settings or rules, curl/wget only to public web addresses.' },
@@ -627,6 +632,17 @@ const SettingsView: React.FC<Props> = ({ onSaved, only }) => {
           <span className="switch-track"><span className="switch-thumb" /></span>
         </label>
       );
+      // 2026-12-03: ROOT mode is a dangerous switch — make it look like one.
+      if (f.path === 'security.agent_root_access' && value) {
+        control = (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            {control}
+            <span className="probe-err small" role="status">
+              ⚠ ROOT mode is ON — agents can read, change and delete anything this user account can.
+            </span>
+          </div>
+        );
+      }
     } else if (f.kind === 'select') {
       control = (
         <select id={id} className="field-input" value={value ?? ''} onChange={e => update(f.path, e.target.value)}>
@@ -895,6 +911,29 @@ const SettingsView: React.FC<Props> = ({ onSaved, only }) => {
 
         {tab === 'Providers' && (
           <div className="notice">Add local or online providers of your own (vLLM, LocalAI, DeepSeek, Mistral, Cerebras, GitHub Models…) on the <b>Models</b> page.</div>
+        )}
+        {tab === 'LLMs' && (
+          <>
+            <div className="settings-card">
+              <h3>Local model files</h3>
+              <p className="muted small" style={{ marginTop: 0 }}>
+                One folder for llama.cpp and for the files you upload or download. Ollama keeps its own
+                store; the page below lists, pulls and deletes those through Ollama.
+              </p>
+              {renderField({ path: 'local_models.models_dir', label: 'Model folder', kind: 'text',
+                help: 'Empty = ~/.myclaw/models (survives updates). Uploads and downloads land here and llama.cpp runs the .gguf files in it.' })}
+              {renderField({ path: 'local_models.max_file_mb', label: 'Largest file (MB)', kind: 'number', min: 1, max: 500000 })}
+              {renderField({ path: 'local_models.llamacpp_binary', label: 'llama.cpp program (llama-server)', kind: 'text',
+                help: 'Full path to llama-server. Empty = look for it on PATH.' })}
+              {renderField({ path: 'local_models.llamacpp_port', label: 'llama.cpp port', kind: 'number', min: 1, max: 65535,
+                help: 'The provider URL is http://127.0.0.1:<port>/v1 — keep it in step with Settings → Providers → llama.cpp.' })}
+              {renderField({ path: 'local_models.llamacpp_extra_args', label: 'llama.cpp extra arguments', kind: 'text',
+                placeholder: '-ngl 99 -c 8192', help: 'Added to every start, e.g. GPU layers and context size.' })}
+              {renderField({ path: 'local_models.ollama_models_dir', label: 'Ollama model store (optional)', kind: 'text',
+                help: 'Only for reference: Ollama manages its own files. Empty = ~/.ollama/models.' })}
+            </div>
+            <LLMsView />
+          </>
         )}
         {tab === 'Providers' && data.providers.filter(p => PROVIDER_LABELS[p]).map(p => {
           const extra = compatibleFields(p);

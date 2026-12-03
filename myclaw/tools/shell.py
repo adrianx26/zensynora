@@ -17,6 +17,7 @@ default: output includes errors). Any other redirection is still refused.
 """
 
 import asyncio
+import os
 import shlex
 import subprocess
 import logging
@@ -99,6 +100,24 @@ class ShellError(ValueError):
 def _allowed() -> frozenset:
     # Read at call time: update_allowlist()/the settings replace the set in core.
     return _core.ALLOWED_COMMANDS
+
+
+def _run_root(cmd: str) -> str:
+    """Run any command in any folder (ROOT mode, Settings → Security).
+
+    The allow-list, the blocked list and the path checks are skipped: the
+    command runs through the platform shell (``cmd /c`` on Windows, ``/bin/sh
+    -c`` elsewhere), so pipes, redirection, variables and interpreters work.
+    The timeout and the audit log still apply.
+    """
+    try:
+        r = subprocess.run(cmd, shell=True, cwd=str(WORKSPACE),
+                           capture_output=True, text=True, timeout=TIMEOUT)
+        return (r.stdout or "") + (r.stderr or "")
+    except subprocess.TimeoutExpired:
+        return f"Error: Command timed out after {TIMEOUT} seconds"
+    except FileNotFoundError as e:
+        return f"Error: command not found on this computer: {e.filename or e}"
 
 
 def parse(cmd: str) -> List[Tuple[str, List[List[str]]]]:
@@ -482,6 +501,10 @@ def shell(cmd: str) -> str:
          new lines, and find -delete / -exec.
 
     Returns combined stdout+stderr, or an 'Error: …' that says what to change.
+
+    2026-12-03: with Settings → Security → "Run agents as ROOT" on, any command
+    runs in any folder through the platform shell (no allow-list, no path
+    checks); the timeout and the audit log still apply.
     """
     start_time = time.time()
     try:
@@ -489,6 +512,10 @@ def shell(cmd: str) -> str:
             _tool_audit_logger.log("shell", "", 0, False, "Rate limit exceeded")
             return ("Error: Rate limit exceeded for shell tool (10 calls/minute) — "
                     "combine steps with | or && in one call.")
+        if _core.root_access():  # 2026-12-03: Settings → Security → run as ROOT
+            result = _run_root(cmd)
+            _tool_audit_logger.log("shell", "", (time.time() - start_time) * 1000, True)
+            return result
         try:
             groups = parse(cmd)
         except ShellError as e:

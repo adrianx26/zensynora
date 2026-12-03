@@ -55,6 +55,101 @@ def test_validate_path_traversal(mock_workspace):
         myclaw.tools.validate_path(path)
 
 
+# ── 2026-12-03: Settings → Security → "Run agents as ROOT" ──────────────────
+@pytest.fixture
+def root_mode(monkeypatch):
+    """Turn ROOT mode on for one test and off again afterwards."""
+    from myclaw.tools import core
+
+    monkeypatch.setattr(core, "ROOT_ACCESS", True)
+    yield
+    monkeypatch.setattr(core, "ROOT_ACCESS", False)
+
+
+def test_root_mode_is_off_by_default():
+    from myclaw.tools import core
+
+    assert core.root_access() is False
+
+
+def test_root_mode_comes_from_the_security_settings():
+    from myclaw.config import AppConfig
+    from myclaw.tools import core
+
+    cfg = AppConfig()
+    assert cfg.security.agent_root_access is False
+    cfg.security.agent_root_access = True
+    core.apply_security_config(cfg)
+    try:
+        assert core.root_access() is True
+    finally:
+        cfg.security.agent_root_access = False
+        core.apply_security_config(cfg)
+    assert core.root_access() is False
+
+
+def test_root_mode_reads_and_writes_any_path(mock_workspace, tmp_path, root_mode):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target = outside / "note.txt"
+    target.write_text("hello from outside", encoding="utf-8")
+
+    assert myclaw.tools.read_file(str(target)) == "hello from outside"
+    written = outside / "new.txt"
+    assert myclaw.tools.write_file(str(written), "written outside") == f"File written: {written}"
+    assert written.read_text(encoding="utf-8") == "written outside"
+
+
+def test_without_root_mode_the_workspace_still_holds(mock_workspace, tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret", encoding="utf-8")
+    with pytest.raises(ValueError, match="Path traversal detected"):
+        myclaw.tools.validate_path(str(outside))
+    assert "only reads files inside the workspace" in myclaw.tools.read_file(str(outside))
+
+
+def test_root_mode_runs_any_command_in_any_folder(mock_workspace, tmp_path, root_mode):
+    """The allow-list, the blocked list and the path checks are skipped."""
+    import os
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "a.txt").write_text("x", encoding="utf-8")
+    # "cd" is not in the allow-list and "rm" is blocked; both work in ROOT mode
+    if os.name == "nt":
+        cmd = f'cd /d "{outside}" && dir /b'
+    else:
+        cmd = f'cd "{outside}" && ls'
+    out = myclaw.tools.shell(cmd)
+    assert "a.txt" in out
+    assert "not allowed" not in out and "blocked" not in out
+
+
+def test_root_mode_keeps_the_timeout(mock_workspace, root_mode, monkeypatch):
+    import importlib
+    import os
+
+    shell_mod = importlib.import_module("myclaw.tools.shell")
+    monkeypatch.setattr(shell_mod, "TIMEOUT", 0.2)
+    out = myclaw.tools.shell("ping -n 6 127.0.0.1" if os.name == "nt" else "sleep 5")
+    assert "timed out" in out.lower()
+
+
+def test_root_mode_lifts_the_ingest_folder_limit(tmp_path, monkeypatch):
+    from myclaw.knowledge.ingest import safety
+    from myclaw.tools import core
+
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    f = outside / "doc.txt"
+    f.write_text("text", encoding="utf-8")
+    monkeypatch.setattr(safety, "allowed_roots", lambda: [tmp_path / "only-here"])
+    with pytest.raises(safety.IngestError):
+        safety.check_local_path(str(f))
+    monkeypatch.setattr(core, "ROOT_ACCESS", True)
+    assert safety.check_local_path(str(f)) == f.resolve()
+
+
 def test_shell_empty():
     assert myclaw.tools.shell("") == "Error: Empty command"
     assert myclaw.tools.shell("   ") == "Error: Empty command"

@@ -775,6 +775,14 @@ class SecurityConfig(BaseModel):
         "shutdown",
         "restart",
     ]
+    # 2026-12-03: run every agent as ROOT — full access to this computer.
+    # Off by default. When on, the tools lose the workspace boundary: read_file
+    # and write_file reach any path, shell runs any command (interpreters,
+    # shells, rm, powershell …) in any folder, and local imports may read any
+    # file. The timeout, the rate limit and the audit log stay. Only turn this
+    # on for a machine you control: an agent can then change or delete anything
+    # your user account can.
+    agent_root_access: bool = False
     # CORS origins for the WebUI (default: local Vite dev server)
     cors_origins: list[str] = ["http://localhost:5173"]
     # Admin API key for protecting sensitive endpoints
@@ -965,8 +973,31 @@ class RulesConfig(BaseModel):
     notify_telegram: bool = True  # tell allowed Telegram users about new proposals (bot in this process)
 
 
+class LocalModelsConfig(BaseModel):
+    """Local LLM files and servers (Settings → LLMs, 2026-12-03).
+
+    One folder holds the model files that llama.cpp runs and that you upload or
+    download from the page. Ollama keeps its own store (it manages the blobs);
+    the page lists, pulls and deletes those through Ollama's API instead.
+    """
+
+    # Shared folder for model files. Empty = ~/.myclaw/models (survives updates).
+    models_dir: str = ""
+    # llama.cpp: the llama-server program and extra arguments it is started with.
+    llamacpp_binary: str = ""
+    llamacpp_extra_args: str = ""
+    # The port llama-server listens on (the provider URL is built from it).
+    llamacpp_port: int = Field(8080, ge=1, le=65535)
+    # Ollama's own model store, when it is not the default (~/.ollama/models).
+    # Only used to show where the space goes; Ollama manages the files.
+    ollama_models_dir: str = ""
+    # Largest file the page accepts (MB) for an upload or a download.
+    max_file_mb: int = Field(20_000, ge=1, le=500_000)
+
+
 class AppConfig(BaseModel):
     providers: ProvidersConfig = ProvidersConfig()
+    local_models: LocalModelsConfig = LocalModelsConfig()
     agents: AgentsConfig = AgentsConfig()
     channels: ChannelsConfig = ChannelsConfig()
     knowledge: KnowledgeConfig = KnowledgeConfig()

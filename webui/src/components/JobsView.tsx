@@ -17,8 +17,11 @@ interface Props {
 }
 
 type Draft = Partial<Job> & { name: string; prompt: string };
-type JobsLayout = 'compact' | 'table' | 'list';
+type JobsLayout = 'compact' | 'table' | 'list' | 'board';
 type JobsListTab = 'past' | 'finished' | 'scheduled' | 'new';
+// 2026-12-03: the board's columns. "Need to run" is a job that is due (or was
+// never run) and is not running; "Ran" is a job with a finished run.
+type JobsBoardTab = 'scheduled' | 'need' | 'ran' | 'all';
 interface JobAIAnswer {
   answer: string;
   suggested_agent: string;
@@ -195,6 +198,10 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null); // job id waiting for “Delete?” (2026-10-27)
   const [layout, setLayout] = useState<JobsLayout>('compact');
   const [listTab, setListTab] = useState<JobsListTab>('new');
+  // 2026-12-03: the board — one column per category, jobs move by drag and drop.
+  const [boardTab, setBoardTab] = useState<JobsBoardTab>('all');
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<JobsBoardTab | null>(null);
   const [aiTarget, setAITarget] = useState<AITarget | null>(null);
   const [aiQuestion, setAIQuestion] = useState('');
   const [aiAnswer, setAIAnswer] = useState<JobAIAnswer | null>(null);
@@ -263,6 +270,43 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
       !['running', 'needs_approval', 'limit', 'blocked', 'cancelled', 'interrupted'].includes(j.recovery_state || '')),
     scheduled: jobs.filter(j => j.enabled && j.schedule !== 'manual' && !!j.next_run),
     new: jobs.filter(j => !j.last_run),
+  };
+
+  // 2026-12-03: the board's columns. A job can be in more than one (a scheduled
+  // job that already ran is both "scheduled" and "ran"); moving it changes the
+  // job itself, so the columns stay true after a reload.
+  const boardGroups: Record<JobsBoardTab, Job[]> = {
+    scheduled: jobs.filter(j => j.enabled && j.schedule !== 'manual' && !!j.next_run),
+    need: jobs.filter(j => !j.running && (
+      !j.last_run || (!!j.next_run && j.next_run <= Date.now() / 1000))),
+    ran: jobs.filter(j => !!j.last_run && !j.running),
+    all: jobs,
+  };
+
+  /** Move a job to another column by changing the job (drag and drop). */
+  const moveJob = (job: Job, to: JobsBoardTab) => {
+    if (to === 'all') return;  // "All" is a view, not a state
+    if (to === 'scheduled') {
+      if (job.enabled && job.schedule !== 'manual') return;
+      // a manual job becomes a daily one at its time, so it really is scheduled
+      return act(() => api(`/api/jobs/${job.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(job.schedule === 'manual'
+          ? { enabled: true, schedule: 'daily', at_time: job.at_time || '09:00' }
+          : { enabled: true }),
+      }), `“${job.name}” is scheduled.`);
+    }
+    if (to === 'need') {
+      // due now: a one-off run at this moment, and no longer paused
+      return act(() => api(`/api/jobs/${job.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled: true, schedule: 'once', run_at: Date.now() / 1000 }),
+      }), `“${job.name}” needs to run now.`);
+    }
+    if (to === 'ran') {
+      // "ran" is a fact, not a setting: run it now so it lands there
+      return runNow(job.id);
+    }
   };
 
   const act = async (fn: () => Promise<unknown>, ok?: string) => {
@@ -520,6 +564,8 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
                   onClick={() => setLayout('table')} title="Table view">☷ <span>Table</span></button>
                 <button className={layout === 'list' ? 'active' : ''} aria-pressed={layout === 'list'}
                   onClick={() => setLayout('list')} title="Categorized list view">☰ <span>List</span></button>
+                <button className={layout === 'board' ? 'active' : ''} aria-pressed={layout === 'board'}
+                  onClick={() => setLayout('board')} title="Board: scheduled, need to run, ran, all — drag a job to move it">▤ <span>Board</span></button>
               </div>
               <button className="primary-btn" onClick={() => { setDraft({ ...EMPTY }); setEditingId(null); }}>+ New job</button>
             </div>
@@ -600,6 +646,84 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
                 ))}
               </tbody>
             </table>
+          )}
+          {layout === 'board' && (
+            <div className="jobs-board" data-view="board">
+              <div className="settings-tabs" role="tablist" aria-label="Job board columns">
+                {([
+                  ['scheduled', 'Scheduled jobs'], ['need', 'Need to run'],
+                  ['ran', 'Ran jobs'], ['all', 'All jobs'],
+                ] as [JobsBoardTab, string][]).map(([id, label]) => (
+                  <button key={id} role="tab" aria-selected={boardTab === id}
+                    className={`settings-tab ${boardTab === id ? 'active' : ''}`}
+                    onClick={() => setBoardTab(id)}>{label} ({boardGroups[id].length})</button>
+                ))}
+              </div>
+              <p className="muted small">
+                Drag a job onto another column to move it: <b>Scheduled</b> turns it on with a schedule,
+                <b> Need to run</b> makes it due now, <b>Ran</b> runs it now. <b>All</b> is a view of every job.
+              </p>
+              <div className="jobs-board-columns">
+                {([
+                  ['scheduled', 'Scheduled jobs', 'Enabled with a next run'],
+                  ['need', 'Need to run', 'Due now, or never run'],
+                  ['ran', 'Ran jobs', 'Has a finished run'],
+                  ['all', 'All jobs', 'Every job'],
+                ] as [JobsBoardTab, string, string][]).map(([id, label, hint]) => (
+                  <section key={id}
+                    className={`jobs-board-column ${dropTarget === id ? 'drop-target' : ''} ${boardTab === id ? 'focused' : ''}`}
+                    aria-label={label}
+                    onDragOver={e => { e.preventDefault(); setDropTarget(id); }}
+                    onDragLeave={() => setDropTarget(t => (t === id ? null : t))}
+                    onDrop={e => {
+                      e.preventDefault();
+                      const jobId = e.dataTransfer.getData('text/plain') || dragging;
+                      setDropTarget(null); setDragging(null);
+                      const job = jobs.find(j => j.id === jobId);
+                      if (job) void moveJob(job, id);
+                    }}>
+                    <header>
+                      <b>{label}</b> <span className="muted small">({boardGroups[id].length})</span>
+                      <div className="muted small">{hint}</div>
+                    </header>
+                    {boardGroups[id].length === 0 && <div className="muted small">Drop a job here.</div>}
+                    {boardGroups[id].map(j => (
+                      <article key={j.id}
+                        className={`job-board-card ${selected === j.id ? 'selected' : ''} ${dragging === j.id ? 'dragging' : ''}`}
+                        draggable
+                        onDragStart={e => {
+                          e.dataTransfer.setData('text/plain', j.id);
+                          e.dataTransfer.effectAllowed = 'move';
+                          setDragging(j.id);
+                        }}
+                        onDragEnd={() => { setDragging(null); setDropTarget(null); }}
+                        onClick={() => setSelected(j.id)}>
+                        <div className="job-board-title">
+                          <b>{j.name}</b>
+                          {j.running && <span className="badge">running</span>}
+                          {!j.enabled && <span className="badge">paused</span>}
+                        </div>
+                        <div className="muted small">
+                          <TeamMark job={j} jobs={jobs} />
+                          {j.agent ? `@${j.agent}` : `Doctor: ${j.planning_state || 'pending'}`}
+                          {' · '}{scheduleText(j)}
+                        </div>
+                        <div className="muted small">
+                          {j.running ? '⏳ running' : <>{STATUS_ICON[j.last_status] || ''} {j.last_run ? ago(j.last_run) : 'not run'}</>}
+                          {j.enabled && j.next_run ? ` · next ${ago(j.next_run)}` : ''}
+                        </div>
+                        <div className="row-actions" onClick={e => e.stopPropagation()}>
+                          <button className="ghost-btn small" disabled={j.running || j.planning_state === 'needs_approval'}
+                            onClick={() => runNow(j.id)}>▶ Run</button>
+                          <button className="ghost-btn small" onClick={() => toggle(j)}>{j.enabled ? 'Pause' : 'Resume'}</button>
+                          <button className="ghost-btn small" onClick={() => { setDraft({ ...j }); setEditingId(j.id); }}>Edit</button>
+                        </div>
+                      </article>
+                    ))}
+                  </section>
+                ))}
+              </div>
+            </div>
           )}
           {layout === 'list' && (
             <div className="jobs-list" data-view="list">

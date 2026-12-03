@@ -22,6 +22,246 @@ def client(tmp_path, monkeypatch):
     cfg_mod._cached_config = None
 
 
+def test_root_access_is_saved_and_applied(client):
+    """2026-12-03: Settings → Security → "Run agents as ROOT" reaches the tools."""
+    from myclaw.tools import core
+
+    c, cfg_file = client
+    assert core.root_access() is False
+    r = c.put("/api/settings", json={"changes": {"security.agent_root_access": True}})
+    assert r.status_code == 200, r.text
+    assert json.loads(cfg_file.read_text(encoding="utf-8"))["security"]["agent_root_access"] is True
+    # the settings save applies it to the tools at once (no restart)
+    assert core.root_access() is True
+    r = c.put("/api/settings", json={"changes": {"security.agent_root_access": False}})
+    assert r.status_code == 200, r.text
+    assert core.root_access() is False
+
+
+# ── 2026-12-03: Settings → LLMs (shared model folder, llama.cpp, Ollama) ─────
+@pytest.fixture
+def llms(tmp_path, monkeypatch):
+    """The LLMs router with the model folder in a temp dir and no real servers."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    import myclaw.config as cfg_mod
+    from myclaw.web import local_models_api, settings_api
+
+    cfg_file = tmp_path / "config.json"
+    monkeypatch.setattr(cfg_mod, "CONFIG_FILE", cfg_file)
+    monkeypatch.setattr(settings_api, "CONFIG_FILE", cfg_file)
+    cfg_mod._cached_config = None
+    folder = tmp_path / "models"
+    monkeypatch.setattr(local_models_api, "models_dir", lambda: folder)
+    monkeypatch.setattr(local_models_api, "_ollama_models",
+                        _async({"ok": False, "error": "not running", "models": []}))
+    app = FastAPI()
+    app.include_router(local_models_api.router)
+    app.dependency_overrides[settings_api.require_local_or_admin] = lambda: None
+    with TestClient(app) as c:
+        yield c, folder
+    cfg_mod._cached_config = None
+
+
+def _async(value):
+    async def inner(*_a, **_k):
+        return value
+
+    return inner
+
+
+def test_llms_overview_lists_the_folder(llms):
+    c, folder = llms
+    folder.mkdir()
+    (folder / "tiny.gguf").write_bytes(b"x" * 2048)
+    (folder / "notes.txt").write_text("not a model", encoding="utf-8")
+    r = c.get("/api/llms")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["folder"] == str(folder)
+    names = {f["name"]: f for f in body["files"]}
+    assert names["tiny.gguf"]["model"] is True and names["tiny.gguf"]["size"] == 2048
+    assert names["notes.txt"]["model"] is False
+    assert body["llamacpp"]["running"] is False
+    assert body["ollama"]["ok"] is False
+
+
+def test_llms_upload_download_and_delete(llms, monkeypatch):
+    c, folder = llms
+    r = c.post("/api/llms/upload?name=model.gguf", content=b"GGUF" * 100,
+               headers={"Content-Type": "application/octet-stream"})
+    assert r.status_code == 200, r.text
+    assert (folder / "model.gguf").read_bytes() == b"GGUF" * 100
+
+    # a download from a public address (the network is stubbed)
+    import httpx
+
+    class FakeStream:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def raise_for_status(self):
+            return None
+
+        async def aiter_bytes(self, _n=0):
+            yield b"DOWNLOADED"
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def stream(self, *_a, **_k):
+            return FakeStream()
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
+    r = c.post("/api/llms/download", json={"url": "https://example.com/other.gguf"})
+    assert r.status_code == 200, r.text
+    assert (folder / "other.gguf").read_bytes() == b"DOWNLOADED"
+
+    r = c.delete("/api/llms/file/model.gguf")
+    assert r.status_code == 200 and not (folder / "model.gguf").exists()
+    assert c.delete("/api/llms/file/model.gguf").status_code == 404
+
+
+def test_llms_refuses_a_path_outside_the_folder(llms):
+    c, folder = llms
+    folder.mkdir()
+    r = c.post("/api/llms/upload?name=../escape.gguf", content=b"x")
+    assert r.status_code == 200, r.text
+    # the name is reduced to its base name, so nothing lands outside the folder
+    assert (folder / "escape.gguf").exists()
+    assert not (folder.parent / "escape.gguf").exists()
+    assert c.delete("/api/llms/file/..%2Fescape.gguf").status_code in (200, 404)
+
+
+def test_llms_upload_limit_is_a_setting(llms, monkeypatch):
+    c, folder = llms
+    from myclaw.web import local_models_api
+
+    monkeypatch.setattr(local_models_api, "_max_bytes", lambda: 10)
+    r = c.post("/api/llms/upload?name=big.gguf", content=b"x" * 100)
+    assert r.status_code == 413
+    assert not (folder / "big.gguf").exists()
+
+
+def test_llms_llamacpp_start_needs_a_program(llms, monkeypatch):
+    c, folder = llms
+    folder.mkdir()
+    (folder / "m.gguf").write_bytes(b"x")
+    from myclaw.web import local_models_api
+
+    monkeypatch.setattr(local_models_api, "_llamacpp_binary", lambda: "")
+    r = c.post("/api/llms/llamacpp/start", json={"model": "m.gguf"})
+    assert r.status_code == 400 and "llama-server was not found" in r.json()["detail"]
+    assert c.post("/api/llms/llamacpp/start", json={"model": "missing.gguf"}).status_code == 404
+
+
+def test_llms_llamacpp_start_and_stop(llms, monkeypatch):
+    c, folder = llms
+    folder.mkdir()
+    (folder / "m.gguf").write_bytes(b"x")
+    from myclaw.web import local_models_api
+
+    started = {}
+
+    class FakeProc:
+        pid = 4242
+
+        def __init__(self, argv, **kw):
+            started["argv"] = argv
+            self.stdout = iter(["llama_model_loader: loaded\n"])
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            started["terminated"] = True
+
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr(local_models_api, "_llamacpp_binary", lambda: "/usr/bin/llama-server")
+    monkeypatch.setattr(local_models_api.subprocess, "Popen", FakeProc)
+    r = c.post("/api/llms/llamacpp/start", json={"model": "m.gguf", "extra_args": "-ngl 99"})
+    assert r.status_code == 200, r.text
+    assert r.json()["running"] is True and r.json()["model"] == "m.gguf"
+    argv = started["argv"]
+    assert argv[0] == "/usr/bin/llama-server" and "-m" in argv and "-ngl" in argv
+    assert str(folder / "m.gguf") in argv
+    # a second start is refused while one runs
+    assert c.post("/api/llms/llamacpp/start", json={"model": "m.gguf"}).status_code == 409
+    r = c.post("/api/llms/llamacpp/stop")
+    assert r.status_code == 200 and started.get("terminated") is True
+
+
+def test_llms_ollama_pull_and_delete(llms, monkeypatch):
+    c, _ = llms
+    import httpx
+
+    calls = []
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        async def aiter_lines(self):
+            yield json.dumps({"status": "pulling manifest"})
+            yield json.dumps({"status": "success"})
+
+    class FakeStream:
+        async def __aenter__(self):
+            return FakeResponse()
+
+        async def __aexit__(self, *a):
+            return False
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def stream(self, method, url, **kw):
+            calls.append((method, url, kw.get("json")))
+            return FakeStream()
+
+        async def request(self, method, url, **kw):
+            calls.append((method, url, kw.get("json")))
+            return FakeResponse()
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
+    r = c.post("/api/llms/ollama/pull", json={"model": "qwen2.5:0.5b"})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "success"
+    assert calls[0][1].endswith("/api/pull") and calls[0][2]["model"] == "qwen2.5:0.5b"
+    r = c.delete("/api/llms/ollama/model/qwen2.5:0.5b")
+    assert r.status_code == 200, r.text
+    assert calls[-1][0] == "DELETE" and calls[-1][1].endswith("/api/delete")
+    assert c.post("/api/llms/ollama/pull", json={"model": "bad name!"}).status_code == 400
+
+
+def test_llms_test_reports_a_missing_server(llms):
+    c, _ = llms
+    r = c.post("/api/llms/test", json={"target": "llamacpp"})
+    assert r.status_code == 200 and r.json()["ok"] is False
+    assert "not running" in r.json()["error"]
+    assert c.post("/api/llms/test", json={"target": "nope"}).status_code == 400
+
+
 def test_get_settings_masks_secrets(client):
     c, _ = client
     r = c.get("/api/settings")

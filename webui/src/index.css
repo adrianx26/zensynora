@@ -895,6 +895,24 @@ textarea.chat-input { resize: none; line-height: 1.4; min-height: 52px; padding:
 .view-toggle button.active { color: var(--text-primary); background: var(--chat-user-bg); }
 .jobs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 12px; }
 .job-list-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border-bottom: 1px solid var(--panel-border); }
+/* 2026-12-03: the Jobs board — one column per category, jobs move by drag and drop. */
+.jobs-board-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; align-items: start; }
+.jobs-board-column {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px; min-height: 120px;
+  border: 1px dashed var(--panel-border); border-radius: 10px; background: rgba(128, 128, 128, 0.04);
+  transition: border-color 0.15s, background 0.15s;
+}
+.jobs-board-column.focused { border-style: solid; }
+.jobs-board-column.drop-target { border-color: var(--accent-color); background: var(--accent-glow); }
+.jobs-board-column > header { display: flex; flex-direction: column; gap: 2px; }
+.job-board-card {
+  display: flex; flex-direction: column; gap: 4px; padding: 10px; cursor: grab;
+  border: 1px solid var(--panel-border); border-radius: 8px; background: var(--bg-color);
+}
+.job-board-card:hover { border-color: var(--accent-color); }
+.job-board-card.selected { border-color: var(--accent-color); background: var(--accent-glow); }
+.job-board-card.dragging { opacity: 0.45; cursor: grabbing; }
+.job-board-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .job-list-row.selected { background: var(--accent-glow); }
 .job-list-select { flex: 1 1 200px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; background: none; border: 0; color: var(--text-primary); cursor: pointer; text-align: left; }
 .job-tile {

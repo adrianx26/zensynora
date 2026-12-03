@@ -85,13 +85,17 @@ app.router.add_event_handler("shutdown", _close_async_db_pool)
 
 
 def _apply_security(config) -> None:
-    """Settings → Security's shell command lists (2026-10-27: they were never applied)."""
+    """Settings → Security: the shell command lists and the ROOT switch.
+
+    2026-10-27: the command lists were never applied. 2026-12-03: the same call
+    applies "Run agents as ROOT", so a saved setting takes effect at once.
+    """
     try:
         from myclaw.tools.core import apply_security_config
 
         apply_security_config(config)
     except Exception as exc:  # pragma: no cover - best effort
-        logger.warning("Could not apply the shell command lists: %s", exc)
+        logger.warning("Could not apply the security settings: %s", exc)
 
 
 async def _reset_agent_registry() -> None:

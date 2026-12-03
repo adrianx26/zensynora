@@ -602,6 +602,14 @@ async def _update_settings_unlocked(update: SettingsUpdate):
 
     save_config(raw)
     load_config(force_reload=True)
+    # 2026-12-03: Settings → Security's shell lists and the ROOT switch apply to
+    # the tools at once, whatever the caller (the Web UI hook also does this).
+    try:
+        from myclaw.tools.core import apply_security_config
+
+        apply_security_config(new_cfg)
+    except Exception as exc:  # pragma: no cover - best effort
+        logger.warning("Could not apply the security settings: %s", exc)
     if renames:
         _carry_over_renames(renames)
     try:

@@ -33,6 +33,29 @@ TOOLBOX_DOCS = Path.home() / ".myclaw" / "TOOLBOX" / "README.md"
 
 _runtime_config = None
 
+# ── 2026-12-03: ROOT mode (Settings → Security → "Run agents as ROOT") ───────
+# One switch for every tool. When it is on, the workspace boundary is gone:
+# read_file/write_file reach any path, shell runs any command in any folder and
+# local imports may read any file. The timeout, the rate limit and the audit
+# log stay. It is read at call time, so a saved setting applies to the next
+# tool call without a restart.
+ROOT_ACCESS = False
+
+
+def set_root_access(enabled: bool) -> None:
+    """Turn ROOT mode on or off (called from the settings, at start-up and on save)."""
+    global ROOT_ACCESS
+    ROOT_ACCESS = bool(enabled)
+    if ROOT_ACCESS:
+        logger.warning("Settings → Security: agents run as ROOT — the workspace boundary is off. "
+                       "Every tool can read and write anything this user account can.")
+
+
+def root_access() -> bool:
+    """Is ROOT mode on? (read at call time by every tool)"""
+    return ROOT_ACCESS
+
+
 # ── Security lists ────────────────────────────────────────────────────────────
 
 ALLOWED_COMMANDS = frozenset(
@@ -218,6 +241,9 @@ def apply_security_config(cfg) -> None:
     sec = getattr(cfg, "security", None)
     if sec is None:
         return
+    # 2026-12-03: the ROOT switch lives in the same tab; apply it here so every
+    # caller of apply_security_config (start-up, settings save) picks it up.
+    set_root_access(bool(getattr(sec, "agent_root_access", False)))
     allowed = [str(c).strip().lower() for c in (getattr(sec, "allowed_commands", None) or []) if str(c).strip()]
     blocked = [str(c).strip().lower() for c in (getattr(sec, "blocked_commands", None) or []) if str(c).strip()]
     # 2026-10-28 (rules re-review): an interpreter or shell would run anything —
@@ -881,6 +907,8 @@ def set_config(cfg):
     global _runtime_config, _worker_pool_manager, _security_sandbox
     _runtime_config = cfg
     apply_security_config(cfg)  # 2026-10-27: the settings' shell command lists
+    # 2026-12-03: the ROOT switch is applied by apply_security_config above, so
+    # a start-up and a settings save both take effect without a restart.
     _worker_pool_manager = None
     _security_sandbox = None
     # Phase 6.1: Initialise state store with config (triggers Redis if configured)
@@ -933,12 +961,20 @@ def register_chat_id(user_id: str, chat_id: int):
 
 
 def validate_path(path: str) -> Path:
-    """Validate that path stays within workspace — prevents traversal attacks."""
+    """Validate that path stays within workspace — prevents traversal attacks.
+
+    2026-12-03: in ROOT mode (Settings → Security) the workspace boundary is
+    off: an absolute path is used as given and a relative one is resolved
+    against the workspace. Null bytes are still refused.
+    """
     # Reject null bytes which can bypass path validation on some systems
     if "\x00" in path:
         raise ValueError(f"Invalid path: null bytes are not allowed")
 
     workspace = WORKSPACE.resolve()
+    if ROOT_ACCESS:
+        p = Path(path).expanduser()
+        return (p if p.is_absolute() else workspace / p).resolve()
     try:
         target = (workspace / path).resolve()
         # Use is_relative_to for proper path traversal validation

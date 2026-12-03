@@ -265,6 +265,16 @@ def check_policy(target: Path, raw: str) -> None:
                           "imported into the knowledge base.")
 
 
+def _root_access() -> bool:
+    """Settings → Security → "Run agents as ROOT" (2026-12-03), read at call time."""
+    try:
+        from myclaw.tools.core import root_access
+
+        return bool(root_access())
+    except Exception:  # a broken import must never widen access
+        return False
+
+
 def check_local_path(raw: str, trusted: bool = False) -> Path:
     """The resolved path if ingestion may read it, else :class:`IngestError`.
 
@@ -285,7 +295,9 @@ def check_local_path(raw: str, trusted: bool = False) -> Path:
         target = p.resolve()
     except (OSError, RuntimeError) as e:
         raise IngestError(f"Cannot read '{raw}': {e}.") from e
-    if not trusted and not any(_within(target, r) for r in allowed_roots()):
+    # 2026-12-03: ROOT mode (Settings → Security) lifts the folder limit; the
+    # hidden-file and secret-file rules below still apply.
+    if not trusted and not _root_access() and not any(_within(target, r) for r in allowed_roots()):
         raise IngestError(
             f"'{raw}' is outside the folders ZenSynora may read (your home folder and the agent "
             "workspace). Copy it into your home folder first.")

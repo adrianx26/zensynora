@@ -28,7 +28,8 @@ def read_file(path: str) -> str:
     """Read a file from the workspace directory (~/.myclaw/workspace).
 
     All paths are validated against directory traversal before reading.
-    Only files within the workspace boundary are accessible.
+    Only files within the workspace boundary are accessible — unless
+    Settings → Security → "Run agents as ROOT" is on, then any path is read.
 
     Args:
         path: Relative path to the file within the workspace
@@ -46,6 +47,8 @@ def read_file(path: str) -> str:
     try:
         p = validate_path(path)
     except ValueError as e:
+        if _core.root_access():  # 2026-12-03: Settings → Security → run as ROOT
+            return f"Error: {e}"
         return (f"Error: {e}. read_file only reads files inside the workspace ({_core.WORKSPACE}). "
                 "ZenSynora's settings and logs are not readable by agents — use check_system_health, "
                 "get_health_report or get_recent_problems for diagnostics.")
@@ -56,6 +59,9 @@ def read_file(path: str) -> str:
             logger.info(f"read_file: no such file: {path}")
             parent = p.parent if p.parent.is_dir() else _core.WORKSPACE
             near = sorted(x.name + ("/" if x.is_dir() else "") for x in parent.iterdir())[:40]
+            if _core.root_access():
+                return (f"Error: No file '{path}'. In '{parent}' there is: "
+                        f"{', '.join(near) or '(nothing)'}.")
             rel = parent.relative_to(_core.WORKSPACE.resolve()) if parent.resolve().is_relative_to(_core.WORKSPACE.resolve()) else parent
             return (f"Error: No file '{path}' in the workspace. In '{rel or '.'}' there is: "
                     f"{', '.join(near) or '(nothing)'}. Paths are relative to {_core.WORKSPACE}.")
@@ -114,7 +120,8 @@ def write_file(path: str, content: str) -> str:
     """Write content to a file in the workspace directory (~/.myclaw/workspace).
 
     Creates parent directories automatically. Overwrites existing files.
-    All paths are validated against directory traversal.
+    All paths are validated against directory traversal — unless
+    Settings → Security → "Run agents as ROOT" is on, then any path is written.
 
     Args:
         path: Relative path within the workspace (e.g. 'output.txt', 'data/result.json').
@@ -133,7 +140,7 @@ def write_file(path: str, content: str) -> str:
         # write outside the workspace. Use git itself for its own files.
         from .core import WORKSPACE as _ws
 
-        if ".git" in p.relative_to(_ws.resolve()).parts:
+        if not _core.root_access() and ".git" in p.relative_to(_ws.resolve()).parts:
             return ("Error: files inside .git (or a file named .git) cannot be written with write_file — "
                     "use git commands for the repository's own files.")
         p.parent.mkdir(parents=True, exist_ok=True)

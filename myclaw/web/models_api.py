@@ -291,3 +291,8 @@ async def test_model(req: TestRequest):
 from myclaw.web import provider_keys_api as _provider_keys_api  # noqa: E402
 
 router.include_router(_provider_keys_api.router)
+
+# 2026-12-03: Settings → LLMs — the shared model folder, llama.cpp and Ollama.
+from myclaw.web import local_models_api as _local_models_api  # noqa: E402
+
+router.include_router(_local_models_api.router)
