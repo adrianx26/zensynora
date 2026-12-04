@@ -1067,13 +1067,19 @@ class Agent:
             return []
         pairs = [self._own_candidate()]
         rotation_on = bool(rot.enabled and rot.entries)
+        # 2026-12-03: an agent with its own model used to fall back to the
+        # default model silently, so a chat with @medic (phi4-mini) was answered
+        # by the default model and the header showed that model — the agent
+        # looked like it ignored its setting. The fallback is now opt-in
+        # (agents.fallback_to_default, Settings → Agents); when it is off, a
+        # model that does not answer is reported as an error.
+        fallback_ok = bool(getattr(self.config.agents, "fallback_to_default", False))
         if self._follows_default_model():
             if not rotation_on:
                 return []
-        else:
-            # 2026-11-01: an agent with its own model falls back to the default
-            # model (and the rotation list) instead of failing — 9 agents had a
-            # model their provider did not know and no fallback at all.
+        elif not rotation_on and not fallback_ok:
+            return []
+        if not self._follows_default_model() and fallback_ok:
             kid = normalize_key_id(getattr(d, "key", "") or "")
             pair = (d.provider, d.model) + ((kid,) if kid else ())
             if d.provider and d.model and pair not in pairs:

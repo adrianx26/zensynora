@@ -142,7 +142,7 @@ def _llamacpp_url() -> str:
 
 
 def _llamacpp_binary() -> str:
-    """The llama-server program: the setting, else one found on PATH."""
+    """Find the configured program, PATH entry, or per-user installation."""
     from myclaw.config import load_config
 
     try:
@@ -155,6 +155,14 @@ def _llamacpp_binary() -> str:
         found = shutil.which(name)
         if found:
             return found
+    candidates = []
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        candidates.append(Path(local) / "Programs" / "llama.cpp" / "llama-server.exe")
+    candidates.append(Path.home() / "llama.cpp" / "llama-server.exe")
+    for path in candidates:
+        if path.is_file():
+            return str(path)
     return ""
 
 

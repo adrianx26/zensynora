@@ -19,6 +19,14 @@ const AgentModelMenu: React.FC<{ agent: string; provider?: string; model?: strin
   const [row, setRow] = useState<Row | null>(null);
   const [prov, setProv] = useState(provider || '');
   const [mdl, setMdl] = useState(model || '');
+  // 2026-12-03: the chip shows the agent's saved model. It used to keep the
+  // value from its first render, so after changing the model in Settings the
+  // chat header still showed the old one until the page was reloaded.
+  useEffect(() => {
+    if (open) return;  // never overwrite what is being edited in the popover
+    setProv(provider || '');
+    setMdl(model || '');
+  }, [provider, model, open]);
   const [probe, setProbe] = useState<Record<string, ProbeState>>({});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);

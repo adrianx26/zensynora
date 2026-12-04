@@ -166,6 +166,33 @@ def test_llms_llamacpp_start_needs_a_program(llms, monkeypatch):
     assert c.post("/api/llms/llamacpp/start", json={"model": "missing.gguf"}).status_code == 404
 
 
+def test_llms_finds_per_user_llamacpp_installation(llms, tmp_path, monkeypatch):
+    from myclaw.web import local_models_api
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(local_models_api.shutil, "which", lambda name: None)
+    monkeypatch.setattr(local_models_api.Path, "home", lambda: tmp_path / "home")
+    assert local_models_api._llamacpp_binary() == ""
+    binary = tmp_path / "Programs" / "llama.cpp" / "llama-server.exe"
+    binary.parent.mkdir(parents=True)
+    binary.touch()
+    assert local_models_api._llamacpp_binary() == str(binary)
+    monkeypatch.setattr(local_models_api.shutil, "which", lambda name: "from-path")
+    assert local_models_api._llamacpp_binary() == "from-path"
+
+
+def test_llms_configured_binary_takes_priority(llms, tmp_path, monkeypatch):
+    import myclaw.config as cfg_mod
+    from myclaw.web import local_models_api
+
+    configured = str(tmp_path / "custom" / "llama-server.exe")
+    config = cfg_mod.AppConfig()
+    config.local_models.llamacpp_binary = configured
+    monkeypatch.setattr(cfg_mod, "load_config", lambda: config)
+    monkeypatch.setattr(local_models_api.shutil, "which", lambda name: "from-path")
+    assert local_models_api._llamacpp_binary() == configured
+
+
 def test_llms_llamacpp_start_and_stop(llms, monkeypatch):
     c, folder = llms
     folder.mkdir()

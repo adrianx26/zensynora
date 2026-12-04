@@ -122,6 +122,24 @@ backticks, `\`, `{ }`, `< >`, `( )`, background `&`, new lines, and
 `find -delete` / `-exec`. `read_file` lists a folder when given one and says
 what is there when a file is missing.
 
+### An agent's own model is not silently replaced (2026-12-03)
+
+A named agent with its own model (e.g. **Medic** on `phi4-mini`) used to fall
+back to the default agent's model when its own model did not answer — and the
+chat header then showed the default model, so the agent looked like it ignored
+its setting.
+
+Now the fallback is **opt-in**: Settings → Agents → *Let the default model
+answer when an agent's own model fails* (`agents.fallback_to_default`, off by
+default). With it off, a model that does not answer is reported as an error in
+the chat, and the header keeps showing the model the agent is set to. The
+rotation list (Settings → Model) still applies either way — that is an explicit
+choice. When the fallback is on, the answer is labelled with the model that
+really answered.
+
+The chat header also follows a saved change at once: the model chip reads the
+agent list, which is reloaded after every settings save.
+
 ### LLMs: one model folder, llama.cpp and Ollama (2026-12-03)
 
 Settings → **LLMs** manages the local models in one place.
@@ -139,6 +157,46 @@ Settings → **LLMs** manages the local models in one place.
 The folder is the only place the page writes; every file name is reduced to
 its base name, so nothing can land outside it. Nothing here runs a shell: the
 llama-server process is started with an argument list.
+
+#### Windows: CPU-only local servers
+
+From the repository folder, run:
+
+```powershell
+powershell -File scripts\install-local-llms.ps1
+powershell -File scripts\start-ollama-cpu.ps1
+```
+
+The installer checks official releases, updates Ollama using winget when
+needed, and installs the latest **Windows x64 CPU** llama.cpp build in
+`%LOCALAPPDATA%\Programs\llama.cpp`. Settings finds this program automatically
+when no explicit path or PATH entry is set. Existing settings and models are
+preserved; replaced installations are retained in a sibling backup folder.
+Close llama.cpp before upgrading. `-SkipOllama` and `-SkipLlamaCpp` leave the
+respective installation untouched. No model is downloaded automatically.
+For a side-by-side update without stopping a running server, pass
+`-InstallDir C:\path\to\another\llama.cpp` and select that folder's
+`llama-server.exe` in Settings.
+
+Ollama distributes one official package containing CPU and optional GPU
+libraries, not a separate CPU-only installer. The **CPU launcher** disables
+CUDA, AMD and Vulkan discovery only for the launched server, without changing
+other applications or persistent environment variables. Use this launcher
+again after each reboot; it runs until Ctrl+C. Close another Ollama server
+first. Starting Ollama from its normal desktop app may enable GPU detection.
+
+In Settings → LLMs, set Ollama's URL to `http://127.0.0.1:11434`, and llama.cpp's
+URL to `http://127.0.0.1:8080/v1`. Upload/download a compatible GGUF, select it,
+and press **Run**, then **Test**. `-c 4096 -t 8` is an example of llama.cpp
+extra arguments; choose threads for your CPU. Ollama models still use their
+own store and are managed with **Pull**.
+
+**GPU is optional:** use Ollama's normal launcher instead of the CPU launcher
+when acceleration is wanted. For llama.cpp, install an official matching
+CUDA, ROCm or Vulkan build separately and select its binary path in Settings;
+its runtime/driver requirements depend on the build. This CPU installer does
+not install accelerator toolkits, and re-running it replaces the managed
+llama.cpp installation with a CPU build.
 
 ### Run agents as ROOT (2026-12-03)
 

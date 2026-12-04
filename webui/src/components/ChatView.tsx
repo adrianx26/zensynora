@@ -445,6 +445,10 @@ const ChatView: React.FC<Props> = ({ channelId, agents, onChannelChanged, onOpen
   const events = messages.filter(m => m.role === 'event');
   const items = useMemo(() => groupMessages(messages, activityMode), [messages, activityMode]);
   const isDm = channel?.kind === 'dm';
+  // 2026-12-03: the model shown in the header comes from the agent list, which
+  // App reloads after a settings save. A DM opened before the change used to
+  // keep the old model until the page was reloaded.
+  const headerAgent = channel && isDm ? agents.find(a => a.name === channel.members[0]) : undefined;
 
   return (
     <div className="chat-layout">
@@ -453,10 +457,10 @@ const ChatView: React.FC<Props> = ({ channelId, agents, onChannelChanged, onOpen
           <div className="channel-title">
             <span className="channel-hash">{isDm ? '@' : '#'}</span>
             <span>{channel ? (isDm ? channel.members[0] : channel.name) : channelId}</span>
-            {channel && isDm && (() => {  // 2026-11-08: change the agent's provider / model here
-              const a = agents.find(x => x.name === channel.members[0]);
-              return a ? <AgentModelMenu agent={a.name} provider={a.provider} model={a.model} onSaved={onAgentsChanged} /> : null;
-            })()}
+            {headerAgent && (  // 2026-11-08: change the agent's provider / model here
+              <AgentModelMenu agent={headerAgent.name} provider={headerAgent.provider} model={headerAgent.model}
+                onSaved={onAgentsChanged} />
+            )}
             <span className={`status-dot ${status}`} title={status === 'open' ? 'Connected' : status === 'connecting' ? 'Connecting…' : 'Disconnected — retrying'} />
           </div>
           {channel && !isDm && (

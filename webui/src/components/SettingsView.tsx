@@ -998,6 +998,10 @@ const SettingsView: React.FC<Props> = ({ onSaved, only }) => {
             {skillChips(getPath(draft, 'agents.defaults.skills') || [], next => update('agents.defaults.skills', next))}
             <h3>Named agents</h3>
             <p className="muted">Extra agents appear in the sidebar and can be addressed in chat with <code>@name</code>.</p>
+            {renderField({
+              path: 'agents.fallback_to_default', label: 'Let the default model answer when an agent’s own model fails', kind: 'bool',
+              help: 'Off by default. When off, an agent whose model does not answer reports the error, so the chat header always shows the model the agent is set to. When on, the default agent’s model answers instead (the answer is labelled with the model that really answered). The rotation list in Settings → Model still applies either way.',
+            })}
             {named.length === 0 && <div className="muted">No named agents yet.</div>}
             {named.map((a: Json, i: number) => {
               const setAgent = (key: string, val: Json) => {

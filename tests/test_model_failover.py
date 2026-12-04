@@ -77,7 +77,9 @@ NOT_FOUND = RuntimeError("Error code: 404 - models/cohere/north-mini-code:free i
 
 # ── fallback for every agent ─────────────────────────────────────────────────
 def test_agent_with_its_own_model_falls_back(home, monkeypatch):  # noqa: F811
+    """2026-12-03: the fallback to the default model is opt-in (Settings → Agents)."""
     a, calls = _agent(home, monkeypatch, {("gemini", "cohere/north-mini-code:free"): NOT_FOUND})
+    a.config.agents.fallback_to_default = True
     cands = a._rotation_candidates()
     assert cands[0] == ("gemini", "cohere/north-mini-code:free")
     assert {("openrouter", "default-model"), ("openrouter", "nemotron:free"), ("lmstudio", "local")} <= set(cands)
@@ -94,6 +96,51 @@ def test_streaming_falls_back_too(home, monkeypatch):  # noqa: F811
         return "".join([c async for c in gen])
 
     assert asyncio.run(go()).startswith("answer from openrouter/")
+
+
+# ── 2026-12-03: no silent fallback to the default model ─────────────────────
+def test_an_agent_with_its_own_model_does_not_silently_use_the_default(home, monkeypatch):  # noqa: F811
+    """@medic set to phi4-mini must not be answered by the default model.
+
+    The fallback used to be automatic, so the chat header showed the default
+    model and the agent looked like it ignored its setting.
+    """
+    a, calls = _agent(home, monkeypatch, {("gemini", "cohere/north-mini-code:free"): NOT_FOUND},
+                      rotation=())
+    a.config.agents.rotation.enabled = False
+    a.config.agents.fallback_to_default = False
+    assert a._rotation_candidates() == []
+    # the call fails with the agent's own model, and nothing else is tried
+    try:
+        asyncio.run(a._provider_chat(MSG, a.model, False))
+    except Exception as e:
+        assert "cohere/north-mini-code:free" in str(e)
+    else:  # pragma: no cover - the call must not succeed with another model
+        raise AssertionError("the default model answered for an agent with its own model")
+    assert calls == [("gemini", "cohere/north-mini-code:free")]
+
+
+def test_the_fallback_is_opt_in(home, monkeypatch):  # noqa: F811
+    a, calls = _agent(home, monkeypatch, {("gemini", "cohere/north-mini-code:free"): NOT_FOUND},
+                      rotation=())
+    a.config.agents.rotation.enabled = False
+    a.config.agents.fallback_to_default = True
+    cands = a._rotation_candidates()
+    assert cands[0] == ("gemini", "cohere/north-mini-code:free")
+    assert ("openrouter", "default-model") in cands
+    text, _ = asyncio.run(a._rotating_chat(cands, MSG, False))
+    assert text.startswith("answer from openrouter/")
+    # the answer is labelled with the model that really answered
+    assert a.last_model_used == ("openrouter", "default-model")
+
+
+def test_the_rotation_list_still_applies_without_the_default_fallback(home, monkeypatch):  # noqa: F811
+    """An explicit rotation list is a user decision and keeps working."""
+    a, calls = _agent(home, monkeypatch, {("gemini", "cohere/north-mini-code:free"): NOT_FOUND})
+    a.config.agents.fallback_to_default = False
+    cands = a._rotation_candidates()
+    assert ("openrouter", "default-model") not in cands
+    assert {("openrouter", "nemotron:free"), ("lmstudio", "local")} <= set(cands)
 
 
 # ── never block: per-attempt time limit and a total budget ───────────────────

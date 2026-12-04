@@ -563,6 +563,12 @@ class AgentsConfig(BaseModel):
     named: list[NamedAgentConfig] = []
     # v0.7.1: rotate / fall back across several provider+model pairs.
     rotation: RotationConfig = RotationConfig()
+    # 2026-12-03: when a named agent's own model does not answer, may the
+    # default agent's model answer instead? Off by default: a silent fallback
+    # made @medic (phi4-mini) answer with the default model, so the chat header
+    # showed a model the agent was not set to. With it off, the failure is
+    # reported instead. The rotation list (Settings → Model) still applies.
+    fallback_to_default: bool = False
     # Configurable context summarization threshold
     summarization_threshold: int = 10
     # Fallback profiles directory (local workspace profiles take precedence)
