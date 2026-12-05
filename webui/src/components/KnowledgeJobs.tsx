@@ -67,6 +67,21 @@ function reason(job: KnowledgeJob): string {
   return '';
 }
 
+function crawlSummary(result: Record<string, unknown> | null): string[] {
+  if (!result) return [];
+  const runs = result.batch && Array.isArray(result.runs) ? result.runs : [result];
+  return runs.flatMap((run: Record<string, unknown>) => {
+    if (!Array.isArray(run.crawl_levels) || typeof run.crawl_depth !== 'number') return [];
+    const attempted = run.crawl_levels.filter(level =>
+      typeof level.level === 'number' && Array.isArray(level.items) && level.items.length > 0
+    );
+    if (!attempted.length) return [];
+    const highest = Math.max(...attempted.map(level => level.level as number));
+    const source = result.batch ? `${String(run.request || 'Source')}: ` : '';
+    return [`${source}crawl depth selected ${run.crawl_depth}, highest level attempted ${highest}`];
+  });
+}
+
 const KnowledgeJobs: React.FC<Props> = ({ base, jobs, setJobs, onDone }) => {
   const [open, setOpen] = useState(true);
   const doneRef = useRef<Set<string>>(new Set());
@@ -127,6 +142,9 @@ const KnowledgeJobs: React.FC<Props> = ({ base, jobs, setJobs, onDone }) => {
                           {summary(j) || 'done'}
                         </span>
                         {reason(j) && <span className="muted small" title={reason(j)}> — {reason(j)}</span>}
+                        {crawlSummary(j.result).map((text, index) => (
+                          <span className="muted small" key={index}> · {text}</span>
+                        ))}
                       </>}
               </span>
               {j.status === 'running' && (

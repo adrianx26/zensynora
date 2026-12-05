@@ -642,14 +642,14 @@ about it, not just a copy of one page.
 
 The new URL/file workflow has no fixed question, page, link or research-round
 limit. The user explicitly chooses a finite run duration or unlimited before
-starting. At a duration/cancellation boundary the saved crawl manifest is kept
-and the report says what remains. Page text and the request reach the model as
+starting. A crawl manifest can record attempted levels, but it does not save an
+exact frontier for resuming. Page text and the request reach the model as
 **quoted information, never instructions**; nothing is written outside the
 knowledge base and no note you wrote is overwritten.
 
 **Duration is selected per run.** Choose minutes or select **unlimited**.
-Unlimited still has no automatic deadline and must be stopped by the user when
-appropriate; progress is saved when the job is cancelled.
+Unlimited has no automatic deadline; stop the job if needed. A manifest is
+saved at crawl-level boundaries, not necessarily at every cancellation point.
 
 #### Large files are read in parts (2026-11-30)
 
@@ -740,6 +740,21 @@ page shows progress, the result (new/updated notes, the AI verdict and score)
 and, when a run did not succeed, the reason. A running job can be stopped from
 there; notes saved so far are kept. Closing the panel never cancels a run, and
 reopening it starts empty (it used to keep the last address).
+
+**Web crawl depth and extension.** In Knowledge → **🧠 Assimilation**, choose
+**Web crawl depth**: 0 does not follow links from the starting source, 1 follows its links
+(the default), 2 follows links from level 1, and 3 follows links from level 2
+(the current maximum). Depth controls direct URL/file requests, not topic-only
+research; separate research can still read other pages. During a run, **Jobs** shows the current `crawling level`; completed
+crawls show their selected depth and highest level attempted, which may be lower
+and does not mean every page succeeded.
+
+To extend a saved crawl, open **Extend Assimilation**, choose **Select to extend**
+beside the source, choose a duration, and press **Assimilate**. The next depth is
+selected automatically and can be changed. At depth 3 only refresh is available.
+This starts again from the source rather than resuming an exact saved frontier.
+Depth 0 runs do not create saved crawls; a saved entry may also be absent if the
+run ended before a crawl-level manifest was written.
 
 **Batch.** Put **one request per line** in the box (topics, questions, URLs,
 file paths) and they run one after another in a single job; the button shows

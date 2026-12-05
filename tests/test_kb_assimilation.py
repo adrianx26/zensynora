@@ -283,6 +283,62 @@ def test_direct_source_crawls_discovered_urls_breadth_first(home, monkeypatch):
     assert saved and saved["status"] == "complete" and saved["depth"] == 2
 
 
+def test_crawl_level_survives_real_ingest_progress_and_errors(home, monkeypatch):
+    import importlib
+
+    from myclaw.config import AppConfig
+    from myclaw.knowledge import assimilation
+    from myclaw.knowledge.ingest.model import Budget, Document
+    from myclaw.knowledge.ingest import sources
+
+    ingest_run = importlib.import_module("myclaw.knowledge.ingest.run")
+    graph = {
+        "https://example.com/root": ["https://example.com/fail", "https://example.com/a"],
+        "https://example.com/a": ["https://example.com/b"],
+        "https://example.com/b": [],
+    }
+
+    def fetch(url, budget, discover_links=False):
+        if url.endswith("/fail"):
+            raise RuntimeError("fetch failed")
+        return Document(title=url, source=url, kind="web", discovered_urls=graph[url])
+
+    async def plan(*args, **kwargs):
+        return [], "Crawl"
+
+    async def evaluate(*args, **kwargs):
+        return {"enough": True, "score": 10, "missing": []}
+
+    async def synthesise(*args, **kwargs):
+        return "Overview"
+
+    monkeypatch.setattr(ingest_run, "fetch_url", fetch)
+    monkeypatch.setattr(ingest_run, "write_document_notes", lambda *args, **kwargs: None)
+    monkeypatch.setattr(ingest_run.ingest_log, "append", lambda *args, **kwargs: None)
+    monkeypatch.setattr(sources, "check_url", lambda url: ["203.0.113.10"])
+    monkeypatch.setattr(assimilation, "plan_questions", plan)
+    monkeypatch.setattr(assimilation, "evaluate", evaluate)
+    monkeypatch.setattr(assimilation, "synthesise", synthesise)
+    monkeypatch.setattr(assimilation, "_write_overview", lambda *args: "")
+
+    events = []
+    callback = events.append
+    budget = Budget(max_notes=100, seconds=30, progress=callback)
+    result = asyncio.run(assimilation.run(
+        AppConfig(), "https://example.com/root", "default",
+        budget=budget, crawl_depth=2, seconds=30,
+    ))
+
+    for level in range(3):
+        assert f"crawling level {level}: fetching the page" in events
+        assert f"crawling level {level}: writing notes" in events
+    assert any("fetch failed" in error for error in result.errors)
+    assert "checking whether the research is enough" in events
+    assert budget._progress is callback
+    budget.report("after crawl")
+    assert events[-1] == "after crawl"
+
+
 # ── 2026-12-01: a topic is resolved by the model before the web is searched ──
 def test_a_topic_is_named_by_the_model_before_the_web_is_searched(home, monkeypatch):  # noqa: F811
     """2026-12-01: "human body" is not a file or a URL — the model names it first."""

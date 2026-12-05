@@ -286,6 +286,8 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
   const [duration, setDuration] = useState('');
   const [unlimited, setUnlimited] = useState(false);
   const [manifests, setManifests] = useState<CrawlManifest[]>([]);
+  const [manifestsLoaded, setManifestsLoaded] = useState(false);
+  const [manifestsError, setManifestsError] = useState('');
   const [kind, setKind] = useState('auto');
   // 2026-12-01: the picker takes a selection — several files are imported in
   // one job, each on its own.
@@ -356,12 +358,21 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
   useEffect(() => {
     if (!open || tab !== 'assimilate') return;
     let live = true;
+    setManifests([]);
+    setManifestsLoaded(false);
+    setManifestsError('');
     api<{ manifests: CrawlManifest[] }>(
       `/api/knowledge/assimilation/manifests?base=${encodeURIComponent(base)}`
     ).then(result => {
-      if (live) setManifests(result.manifests || []);
+      if (live) {
+        setManifests(result.manifests || []);
+        setManifestsLoaded(true);
+      }
     }).catch(e => {
-      if (live) setError(errorText(e));
+      if (live) {
+        setManifestsLoaded(true);
+        setManifestsError(`Could not load saved assimilations: ${errorText(e)}`);
+      }
     });
     return () => { live = false; };
   }, [open, tab, base]);
@@ -493,32 +504,45 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
               source. A URL or file you name is read first, then researched. Reading the same page again updates
               its notes instead of adding a copy.
             </p>
-            {manifests.length > 0 && (
-              <details>
-                <summary className="small">Saved URL/file assimilations ({manifests.length})</summary>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
-                  {manifests.map(item => (
-                    <div key={item.id} className="small" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <span style={{ flex: 1, overflowWrap: 'anywhere' }}>
-                        {item.source} · depth {item.depth} · {item.status}
-                      </span>
-                      <button type="button" className="chip small-chip" title="Reopen this source at the same or a greater depth"
-                        onClick={() => { setRequest(item.source); setCrawlDepth(item.depth); }}>
-                        {item.status === 'complete' ? 'Extend / refresh' : 'Resume / refresh'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </details>
-            )}
+            <details>
+              <summary className="small">Extend Assimilation — saved URL/file sources ({manifests.length})</summary>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                <span className="muted small">
+                  Choose a saved source, select a greater crawl depth if available, choose a duration, then click
+                  Assimilate. This refreshes previously visited pages from the start; it does not resume a saved frontier.
+                </span>
+                {manifestsError && <span className="probe-err small">{manifestsError}</span>}
+                {manifestsLoaded && !manifestsError && manifests.length === 0 && (
+                  <span className="muted small">No saved URL/file crawls available in this knowledge base yet.
+                    Depth 0 runs do not create saved crawls.</span>
+                )}
+                {!manifestsLoaded && <span className="muted small">Loading saved sources…</span>}
+                {manifests.map(item => (
+                  <div key={item.id} className="small" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <span style={{ flex: 1, overflowWrap: 'anywhere' }}>
+                      {item.source} · selected depth {item.depth} · {item.status} · last run {item.updated}
+                    </span>
+                    <button type="button" className="chip small-chip"
+                      title={item.depth < 3 ? 'Select this source and the next depth' : 'Select this source for refresh; depth 3 is the maximum'}
+                      onClick={() => { setRequest(item.source); setCrawlDepth(Math.min(3, item.depth + 1)); }}>
+                      {item.depth < 3 ? 'Select to extend' : 'Select to refresh'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </details>
             <textarea className="field-input" rows={4}
               placeholder={'e.g. How does Rust ownership and borrowing work?\nhttps://example.com/article\n~/Documents/report.pdf'}
               value={request} onChange={e => setRequest(e.target.value)} />
             <div style={row}>
-              <label className="muted small" htmlFor="kb-assim-depth">Crawl depth</label>
-              <input id="kb-assim-depth" className="field-input" type="number" min={0} max={3}
-                style={{ width: 60 }} value={crawlDepth}
-                onChange={e => setCrawlDepth(Math.max(0, Math.min(3, Number(e.target.value) || 0)))} />
+              <label className="muted small" htmlFor="kb-assim-depth">Web crawl depth</label>
+              <select id="kb-assim-depth" className="field-input" style={{ width: 'auto' }}
+                value={crawlDepth} onChange={e => setCrawlDepth(Number(e.target.value))}>
+                <option value={0}>0 — do not follow source links</option>
+                <option value={1}>1 — source + linked pages</option>
+                <option value={2}>2 — follow links twice</option>
+                <option value={3}>3 — follow links three times (maximum)</option>
+              </select>
               <span className="muted small">· duration</span>
               <input className="field-input" type="number" min={1} step={1} style={{ width: 80 }}
                 value={duration} disabled={unlimited} aria-label="Run duration in minutes"
@@ -534,6 +558,10 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
                 {starting ? 'Starting…' : `Assimilate${batchCount > 1 ? ` (${batchCount})` : ''}`}
               </button>
             </div>
+            <p className="muted small" style={{ margin: 0 }}>
+              Selected depth: {crawlDepth}. The starting URL or file is level 0. Depth applies to URL/file sources,
+              not topic-only research; separate research may read other pages. Check Jobs for the level currently being crawled.
+            </p>
             <p className="muted small" style={{ margin: 0 }}>
               The run continues on the server after this panel closes; its progress and result appear in the
               Knowledge page's job list.
