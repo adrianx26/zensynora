@@ -71,6 +71,18 @@ interface AssimilationResult {
   candidates?: { name: string; description: string }[];
   ambiguous?: boolean;
   needs_clarification?: boolean;
+  crawl_depth?: number;
+  crawl_levels?: { level: number; items: {
+    url: string; parent?: string; status: string; reason?: string; discovered_urls?: string[]
+  }[] }[];
+}
+
+interface CrawlManifest {
+  id: string;
+  source: string;
+  depth: number;
+  status: string;
+  updated: string;
 }
 
 type Tab = 'link' | 'upload' | 'assimilate';
@@ -231,6 +243,25 @@ const AssimilationSummary: React.FC<{
         </ul>
       </details>
     )}
+    {(result.crawl_levels?.length ?? 0) > 0 && (
+      <details open>
+        <summary className="small">Crawl levels (depth {result.crawl_depth ?? 0})</summary>
+        {result.crawl_levels?.map(level => (
+          <div key={level.level} className="small">
+            <b>Level {level.level}</b>
+            <ul style={{ marginTop: 4 }}>
+              {level.items.map((item, i) => (
+                <li key={`${level.level}-${i}`}>
+                  <a href={item.url} target="_blank" rel="noreferrer">{item.url}</a>
+                  {' — '}{item.status}
+                  {item.reason ? `: ${item.reason}` : ''}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </details>
+    )}
     {result.skipped.length > 0 && (
       <details>
         <summary className="small">Left out ({result.skipped.length})</summary>
@@ -251,9 +282,10 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
   const [source, setSource] = useState('');
   const [maxNotes, setMaxNotes] = useState(40);
   const [request, setRequest] = useState('');
-  const [maxQuestions, setMaxQuestions] = useState(4);
-  const [maxPages, setMaxPages] = useState(8);
-  const [rounds, setRounds] = useState(2);
+  const [crawlDepth, setCrawlDepth] = useState(1);
+  const [duration, setDuration] = useState('');
+  const [unlimited, setUnlimited] = useState(false);
+  const [manifests, setManifests] = useState<CrawlManifest[]>([]);
   const [kind, setKind] = useState('auto');
   // 2026-12-01: the picker takes a selection — several files are imported in
   // one job, each on its own.
@@ -321,6 +353,18 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
 
   // The page's Import / Assimilation buttons pick the tab.
   useEffect(() => { if (open) setTab(initialTab); }, [open, initialTab]);
+  useEffect(() => {
+    if (!open || tab !== 'assimilate') return;
+    let live = true;
+    api<{ manifests: CrawlManifest[] }>(
+      `/api/knowledge/assimilation/manifests?base=${encodeURIComponent(base)}`
+    ).then(result => {
+      if (live) setManifests(result.manifests || []);
+    }).catch(e => {
+      if (live) setError(errorText(e));
+    });
+    return () => { live = false; };
+  }, [open, tab, base]);
 
   useEffect(() => {
     if (!open) return;
@@ -348,11 +392,18 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
   const startAssimilation = async (choice = '') => {
     const r = request.trim();
     if (!r) { setError('Give a topic, a question, a web address or a file to assimilate.'); return; }
+    const durationSeconds = Number(duration);
+    if (!unlimited && (!Number.isFinite(durationSeconds) || durationSeconds <= 0)) {
+      setError('Choose a run duration or explicitly select unlimited.'); return;
+    }
     setError(''); setJob(null); setStarting(true);
     try {
       const res = await api<{ job_id: string; items: number }>('/api/knowledge/assimilation', {
         method: 'POST',
-        body: JSON.stringify({ base, request: r, max_questions: maxQuestions, max_pages: maxPages, rounds, choice }),
+        body: JSON.stringify({
+          base, request: r, choice, crawl_depth: crawlDepth,
+          ...(unlimited ? { unlimited: true } : { duration_seconds: durationSeconds * 60 }),
+        }),
       });
       setJobId(res.job_id);
       // 2026-11-29: the job runs on the server, so the panel closes at once and
@@ -442,25 +493,44 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
               source. A URL or file you name is read first, then researched. Reading the same page again updates
               its notes instead of adding a copy.
             </p>
+            {manifests.length > 0 && (
+              <details>
+                <summary className="small">Saved URL/file assimilations ({manifests.length})</summary>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                  {manifests.map(item => (
+                    <div key={item.id} className="small" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <span style={{ flex: 1, overflowWrap: 'anywhere' }}>
+                        {item.source} · depth {item.depth} · {item.status}
+                      </span>
+                      <button type="button" className="chip small-chip" title="Reopen this source at the same or a greater depth"
+                        onClick={() => { setRequest(item.source); setCrawlDepth(item.depth); }}>
+                        {item.status === 'complete' ? 'Extend / refresh' : 'Resume / refresh'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
             <textarea className="field-input" rows={4}
               placeholder={'e.g. How does Rust ownership and borrowing work?\nhttps://example.com/article\n~/Documents/report.pdf'}
               value={request} onChange={e => setRequest(e.target.value)} />
             <div style={row}>
-              <label className="muted small" htmlFor="kb-assim-q">At most</label>
-              <input id="kb-assim-q" className="field-input" type="number" min={1} max={6} style={{ width: 70 }}
-                value={maxQuestions}
-                onChange={e => setMaxQuestions(Math.max(1, Math.min(6, Number(e.target.value) || 4)))} />
-              <span className="muted small">questions ·</span>
-              <input className="field-input" type="number" min={1} max={12} style={{ width: 70 }}
-                value={maxPages} aria-label="At most pages"
-                onChange={e => setMaxPages(Math.max(1, Math.min(12, Number(e.target.value) || 8)))} />
-              <span className="muted small">pages ·</span>
-              <input className="field-input" type="number" min={1} max={3} style={{ width: 60 }}
-                value={rounds} aria-label="Research rounds" title="How many times the AI may research again when the result is not enough"
-                onChange={e => setRounds(Math.max(1, Math.min(3, Number(e.target.value) || 2)))} />
-              <span className="muted small">rounds</span>
+              <label className="muted small" htmlFor="kb-assim-depth">Crawl depth</label>
+              <input id="kb-assim-depth" className="field-input" type="number" min={0} max={3}
+                style={{ width: 60 }} value={crawlDepth}
+                onChange={e => setCrawlDepth(Math.max(0, Math.min(3, Number(e.target.value) || 0)))} />
+              <span className="muted small">· duration</span>
+              <input className="field-input" type="number" min={1} step={1} style={{ width: 80 }}
+                value={duration} disabled={unlimited} aria-label="Run duration in minutes"
+                placeholder="minutes" onChange={e => setDuration(e.target.value)} />
+              <label className="muted small" style={{ display: 'flex', gap: 4 }}>
+                <input type="checkbox" checked={unlimited} onChange={e => setUnlimited(e.target.checked)} />
+                unlimited
+              </label>
               <span style={{ flex: 1 }} />
-              <button type="button" className="primary-btn" disabled={starting || !request.trim()} onClick={() => startAssimilation()}>
+              <button type="button" className="primary-btn"
+                disabled={starting || !request.trim() || (!unlimited && Number(duration) <= 0)}
+                onClick={() => startAssimilation()}>
                 {starting ? 'Starting…' : `Assimilate${batchCount > 1 ? ` (${batchCount})` : ''}`}
               </button>
             </div>

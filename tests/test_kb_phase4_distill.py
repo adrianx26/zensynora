@@ -15,6 +15,13 @@ import time
 import pytest
 
 
+def test_distillation_allows_four_thousand_scenarios(home):
+    from myclaw.knowledge import distill
+
+    assert distill.MAX_SCENARIOS == 4_000
+    assert distill.list_scenarios("default", limit=4_000)["scenarios"] == []
+
+
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))

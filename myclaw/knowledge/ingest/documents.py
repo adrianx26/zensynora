@@ -233,7 +233,7 @@ def iter_text_chunks(path: Path, chunk_chars: int = CHUNK_CHARS,
 
 
 def read_document(path: Path, budget: Optional[Budget] = None, source: str = "",
-                  title: str = "", resume: int = 0) -> Document:
+                  title: str = "", resume: int = 0, discover_links: bool = False) -> Document:
     """Read a supported file into a :class:`Document`.
 
     ``source`` is what the notes show as the source (default: the path).
@@ -289,6 +289,12 @@ def read_document(path: Path, budget: Optional[Budget] = None, source: str = "",
         reader(path, doc, budget)  # type: ignore[operator]
     if not title and doc.metadata.get("doc_title"):
         doc.title = str(doc.metadata.pop("doc_title"))
+    if discover_links:
+        from .html_text import discover_urls
+
+        text = "\n".join([doc.summary, *[s.text for s in doc.norm_sections()]])
+        doc.discovered_urls = list(dict.fromkeys(
+            [*doc.discovered_urls, *doc.links, *discover_urls(text)]))
     return doc
 
 

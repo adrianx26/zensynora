@@ -61,11 +61,12 @@ async def facts(base: str | None = None, q: str = "", limit: int = Query(50, ge=
 
 
 @router.get("/api/knowledge/scenarios", dependencies=guard)
-async def scenarios(base: str | None = None, q: str = "", limit: int = Query(50, ge=1, le=500)):
+async def scenarios(base: str | None = None, q: str = "", limit: int = Query(50, ge=1, le=4_000),
+                    offset: int = Query(0, ge=0, le=1_000_000)):
     from myclaw.knowledge import distill
 
     b = _base(base)
-    return await asyncio.to_thread(distill.list_scenarios, b, q[:500], limit)
+    return await asyncio.to_thread(distill.list_scenarios, b, q[:500], limit, None, offset)
 
 
 @router.get("/api/knowledge/persona", dependencies=guard)
@@ -80,11 +81,12 @@ async def persona(base: str | None = None, version: Optional[int] = Query(None, 
 
 
 @router.get("/api/knowledge/pages", dependencies=guard)
-async def pages(base: str | None = None, q: str = "", limit: int = Query(50, ge=1, le=500)):
+async def pages(base: str | None = None, q: str = "", limit: int = Query(50, ge=1, le=4_000),
+                offset: int = Query(0, ge=0, le=1_000_000)):
     from myclaw.knowledge import distill
 
     b = _base(base)
-    return await asyncio.to_thread(distill.list_pages, b, q[:500], limit)
+    return await asyncio.to_thread(distill.list_pages, b, q[:500], limit, None, offset)
 
 
 @router.get("/api/knowledge/drill/{kind}/{item_id}", dependencies=guard)

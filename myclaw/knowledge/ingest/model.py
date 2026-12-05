@@ -88,6 +88,7 @@ class Document:
     summary: str = ""
     metadata: Dict[str, Any] = field(default_factory=dict)
     links: List[str] = field(default_factory=list)       # outgoing URLs
+    discovered_urls: List[str] = field(default_factory=list, repr=False)
     facts: List[Tuple[str, str]] = field(default_factory=list)
     tags: List[str] = field(default_factory=list)
     diagram: str = ""             # Mermaid code (no fences); generated when empty
@@ -166,6 +167,7 @@ class IngestResult:
     parts: int = 1
     duration: float = 0.0
     extra: Dict[str, Any] = field(default_factory=dict)
+    discovered_urls: List[str] = field(default_factory=list, repr=False)
 
     def coverage(self) -> float:
         """Share of the source that was read (1.0 when the size is unknown)."""
@@ -207,7 +209,8 @@ class Budget:
     def __init__(self, max_notes: int = MAX_NOTES, max_bytes: int = MAX_TOTAL_BYTES,
                  seconds: Optional[float] = MAX_SECONDS,
                  progress: Optional[Callable[[str], None]] = None):
-        self.max_notes = max(1, int(max_notes))
+        # Zero means no application-imposed note count limit.
+        self.max_notes = (2**63 - 1) if int(max_notes) == 0 else max(1, int(max_notes))
         self.max_bytes = max(1, int(max_bytes))
         self.deadline = (time.monotonic() + float(seconds)) if seconds else None
         self.cancel = threading.Event()

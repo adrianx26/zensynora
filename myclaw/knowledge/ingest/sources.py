@@ -304,7 +304,8 @@ class _HtmlInsteadOfDocument(IngestError):
                          "supported document.")
 
 
-def download_document(url: str, budget: Budget, workdir: Path, resume: int = 0) -> Document:
+def download_document(url: str, budget: Budget, workdir: Path, resume: int = 0,
+                      discover_links: bool = False) -> Document:
     """A document behind a URL, downloaded once into ``workdir`` and read there.
 
     2026-11-30: a PDF, Word file, e-book or large text behind a URL used to be
@@ -334,7 +335,11 @@ def download_document(url: str, budget: Budget, workdir: Path, resume: int = 0) 
             path.unlink(missing_ok=True)
             raise _HtmlInsteadOfDocument(
                 HttpResponse(r.status, r.url, body, r.headers), shown)
-    doc = read_document(path, budget, source=shown, resume=resume)
+    if discover_links:
+        doc = read_document(path, budget, source=shown, resume=resume,
+                            discover_links=True)
+    else:
+        doc = read_document(path, budget, source=shown, resume=resume)
     parsed = urlparse(url)
     doc.permalink_hint = f"web-{parsed.hostname}-{Path(parsed.path).stem}"
     doc.date = ""
@@ -363,9 +368,10 @@ def _download_to(workdir: Path, base: Path, url: str, budget: Budget,
         raise
 
 
-def _page_document(r: HttpResponse, budget: Budget, shown: str) -> Document:
+def _page_document(r: HttpResponse, budget: Budget, shown: str,
+                   discover_links: bool = False) -> Document:
     """A web page (HTML) as a :class:`Document`."""
-    from .html_text import html_to_document
+    from .html_text import discover_urls, html_to_document
 
     budget.take_bytes(len(r.content))
     ctype = r.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -376,6 +382,8 @@ def _page_document(r: HttpResponse, budget: Budget, shown: str) -> Document:
     doc = Document(title=parsed.hostname or shown, source=shown, kind="web", size=len(r.content),
                    permalink_hint=f"web-{parsed.hostname}-{parsed.path.strip('/').replace('/', '-')[:40]}")
     html_to_document(r.text, doc, base_url=r.url)
+    if discover_links:
+        doc.discovered_urls = discover_urls(r.text, base_url=r.url)
     if doc.metadata.get("doc_title"):
         doc.title = str(doc.metadata.pop("doc_title"))
     doc.metadata["site"] = parsed.hostname or ""
@@ -391,7 +399,7 @@ def _page_document(r: HttpResponse, budget: Budget, shown: str) -> Document:
     return doc
 
 
-def fetch_url(url: str, budget: Budget) -> Document:
+def fetch_url(url: str, budget: Budget, discover_links: bool = False) -> Document:
     """A web page (or a document behind a URL) as a :class:`Document`."""
     shown = clean_url(url)  # never store / show credentials of the URL
     # 2026-11-30: a document behind a URL (PDF, Word, Excel, e-book…) is often
@@ -404,11 +412,12 @@ def fetch_url(url: str, budget: Budget) -> Document:
         # this call, so nothing is left behind.
         with tempfile.TemporaryDirectory(prefix="zensynora-ingest-") as tmp:
             try:
-                return download_document(url, budget, Path(tmp))
+                return download_document(url, budget, Path(tmp),
+                                         discover_links=discover_links)
             except _HtmlInsteadOfDocument as e:
                 # a login wall or an error page behind a document address: read
                 # it as a page, as this function did before.
-                return _page_document(e.response, budget, shown)
+                return _page_document(e.response, budget, shown, discover_links)
     r = http_get(url, budget=budget, max_bytes=MAX_PAGE_BYTES)
     _check_status(r, shown)
     ctype = r.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -426,11 +435,12 @@ def fetch_url(url: str, budget: Budget) -> Document:
                 name += suffix
             path = Path(tmp) / name
             path.write_bytes(r.content)
-            doc = read_document(path, budget, source=shown)
+            doc = (read_document(path, budget, source=shown, discover_links=True)
+                   if discover_links else read_document(path, budget, source=shown))
         doc.permalink_hint = f"web-{parsed.hostname}-{Path(parsed.path).stem}"
         doc.date = ""
         return doc
-    return _page_document(r, budget, shown)
+    return _page_document(r, budget, shown, discover_links)
 
 
 # ── GitHub ───────────────────────────────────────────────────────────────────
@@ -610,7 +620,8 @@ def _flatten(doc: Document) -> str:
 
 
 def local_source(raw: str, budget: Budget, max_files: int, trusted: bool = False,
-                 base: Optional[str] = None, resume: int = 0) -> Document:
+                 base: Optional[str] = None, resume: int = 0,
+                 discover_links: bool = False) -> Document:
     """A local file or folder as a :class:`Document`.
 
     ``trusted`` (CLI, uploads): the path may be outside the allowed roots
@@ -620,7 +631,8 @@ def local_source(raw: str, budget: Budget, max_files: int, trusted: bool = False
     # 2026-10-24 (KB phase 5, review): the same hidden/secret rules for every caller
     path = check_local_path(raw, trusted=trusted)
     if path.is_file():
-        return read_document(path, budget, resume=resume)
+        return read_document(path, budget, resume=resume,
+                             discover_links=discover_links)
     if not path.is_dir():
         raise IngestError(f"'{raw}' is neither a file nor a folder.")
     budget.report("listing the folder")

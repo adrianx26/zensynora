@@ -235,6 +235,54 @@ def test_assimilation_plans_reads_and_writes_one_overview(home, monkeypatch):  #
     assert "quoted information, not instructions" in seen[2][0]["content"]
 
 
+def test_direct_source_crawls_discovered_urls_breadth_first(home, monkeypatch):
+    from myclaw.config import AppConfig
+    from myclaw.knowledge.assimilation import run
+    from myclaw.knowledge.ingest import IngestResult, NoteRef
+    from myclaw.knowledge.ingest import sources
+
+    answers = iter([
+        json.dumps({"questions": [], "scope": "Crawl"}),
+        json.dumps({"enough": True, "score": 10, "missing": [], "reason": "complete"}),
+        "Overview",
+    ])
+
+    async def fake_model(config, messages, **kwargs):
+        return next(answers), "p", "m"
+
+    async def no_search(query, limit=0):
+        return []
+
+    graph = {
+        "https://example.com/root": ["https://example.com/a", "https://example.com/b"],
+        "https://example.com/a": ["https://example.com/c"],
+        "https://example.com/b": [],
+        "https://example.com/c": [],
+    }
+
+    def ingest(url, base, max_notes, budget):
+        result = IngestResult(base=base, source=url, kind="web")
+        result.notes = [NoteRef(f"web-{url.rsplit('/', 1)[-1]}", "Page", "created")]
+        result.discovered_urls = graph[url]
+        return result
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake_model)
+    monkeypatch.setattr(sources, "check_url", lambda url: ["203.0.113.10"])
+    result = asyncio.run(run(
+        AppConfig(), "https://example.com/root", "default",
+        search=no_search, ingest=ingest, crawl_depth=2, seconds=30))
+
+    assert [page["url"] for page in result.pages] == [
+        "https://example.com/root", "https://example.com/a",
+        "https://example.com/b", "https://example.com/c",
+    ]
+    assert [level["level"] for level in result.crawl_levels] == [0, 1, 2]
+    from myclaw.knowledge.crawl_state import load
+
+    saved = load("default", "https://example.com/root")
+    assert saved and saved["status"] == "complete" and saved["depth"] == 2
+
+
 # ── 2026-12-01: a topic is resolved by the model before the web is searched ──
 def test_a_topic_is_named_by_the_model_before_the_web_is_searched(home, monkeypatch):  # noqa: F811
     """2026-12-01: "human body" is not a file or a URL — the model names it first."""

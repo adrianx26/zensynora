@@ -221,6 +221,11 @@ class DeepAssimilateIn(BaseModel):
     rounds: int = 2
     # 2026-12-01: the subject the user picked when a topic was ambiguous.
     choice: str = ""
+    # New URL/file workflow. Zero leaves a direct URL/file uncrawled.
+    crawl_depth: int = 1
+    # The Web UI requires an explicit finite duration or unlimited choice.
+    duration_seconds: Optional[float] = None
+    unlimited: bool = False
 
 
 def _batch_items(body: "DeepAssimilateIn") -> list[str]:
@@ -257,9 +262,14 @@ async def deep_assimilation(body: DeepAssimilateIn) -> Dict[str, Any]:
     if not items:
         raise HTTPException(status_code=400, detail="Give a topic, a question, a web address "
                                                     "or a file to assimilate.")
-    questions = max(1, min(int(body.max_questions or 6), 6))
-    pages = max(1, min(int(body.max_pages or 12), 12))
-    rounds = max(1, min(int(body.rounds or 2), 3))
+    questions = 1_000_000
+    pages = 0
+    rounds = 1_000_000
+    depth = max(0, min(int(body.crawl_depth), 3))
+    if body.unlimited and body.duration_seconds is not None:
+        raise HTTPException(status_code=400, detail="Choose a duration or unlimited, not both.")
+    if body.duration_seconds is not None and float(body.duration_seconds) <= 0:
+        raise HTTPException(status_code=400, detail="Run duration must be greater than zero.")
     label = items[0] if len(items) == 1 else f"{len(items)} requests"
     # 2026-11-30: a batch of several files/URLs has **no time limit** — it ends
     # when every request is done. A fixed 30 minutes cut a long batch short and
@@ -267,7 +277,14 @@ async def deep_assimilation(body: DeepAssimilateIn) -> Dict[str, Any]:
     # avoid. A single request keeps the limit (``knowledge.assimilation_job_seconds``)
     # so a stuck download cannot hold a job slot; the user can always stop a
     # batch from the Jobs panel.
-    limit = 0.0 if len(items) > 1 else _job_seconds()
+    if body.unlimited:
+        limit = 0.0
+    elif body.duration_seconds is not None:
+        limit = float(body.duration_seconds)
+    else:
+        # Backward compatibility for API clients; the Web UI always sends an
+        # explicit duration mode.
+        limit = 0.0 if len(items) > 1 else _job_seconds()
     # 2026-12-01: the subject the user picked for an ambiguous topic. It only
     # applies to a single request (a batch asks about several subjects).
     choice = (body.choice or "").strip()[:200] if len(items) == 1 else ""
@@ -291,7 +308,7 @@ async def deep_assimilation(body: DeepAssimilateIn) -> Dict[str, Any]:
             results.append(asyncio.run(run_assimilation(
                 cfg, item, base, max_questions=questions, max_pages=pages,
                 seconds=limit, budget=budget, rounds=rounds, max_notes=share,
-                choice=choice)))
+                choice=choice, crawl_depth=depth)))
         if len(results) == 1:
             return results[0]
         return _BatchResult(results)

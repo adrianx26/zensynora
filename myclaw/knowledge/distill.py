@@ -120,7 +120,7 @@ MAX_FACT_CHARS = 400
 MAX_FACTS_TOTAL = 50_000          # facts kept per base (lowest confidence dropped first)
 SCENARIO_MIN = 2
 SCENARIO_MAX = 25                 # facts per scenario
-MAX_SCENARIOS = 500
+MAX_SCENARIOS = 4_000
 PERSONA_MIN_CONFIDENCE = 0.5
 PERSONA_MAX_CHARS = 700           # stored summary
 PERSONA_VERSIONS_KEPT = 20
@@ -1977,7 +1977,7 @@ def _matching_pages(conn: sqlite3.Connection, query: str, limit: int = 2) -> Lis
 
 
 def list_pages(base: str = "default", query: str = "", limit: int = 50,
-               db_path: Optional[Path] = None) -> Dict[str, Any]:
+               db_path: Optional[Path] = None, offset: int = 0) -> Dict[str, Any]:
     """List rebuildable topic/profile pages, optionally matching query terms."""
     conn = _open(base, db_path)
     if conn is None:
@@ -1986,12 +1986,14 @@ def list_pages(base: str = "default", query: str = "", limit: int = 50,
         if not conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_pages'").fetchone():
             return {"pages": [], "total": 0, "distilled": True}
-        rows = _matching_pages(conn, query, max(0, int(limit))) if query else [
+        limit = max(0, int(limit))
+        offset = max(0, int(offset or 0))
+        rows = _matching_pages(conn, query, limit + offset)[offset:offset + limit] if query else [
             {"key": row["page_key"], "title": row["title"], "content": row["content"],
              "sources": json.loads(row["source_permalinks"] or "[]"),
              "confidence": row["confidence"]}
-            for row in conn.execute("SELECT * FROM memory_pages ORDER BY page_key LIMIT ?",
-                                    (max(0, int(limit)),))
+            for row in conn.execute("SELECT * FROM memory_pages ORDER BY page_key LIMIT ? OFFSET ?",
+                                    (limit, offset))
         ]
         total = conn.execute("SELECT COUNT(*) FROM memory_pages").fetchone()[0]
         return {"pages": rows, "total": total, "distilled": True}
@@ -2252,21 +2254,22 @@ def _scenario_dict(conn: sqlite3.Connection, r: sqlite3.Row, n_facts: int = 5) -
 
 
 def list_scenarios(base: str = "default", query: str = "", limit: int = 50,
-                   db_path: Optional[Path] = None) -> Dict[str, Any]:
-    limit = max(1, min(500, int(limit or 50)))
+                   db_path: Optional[Path] = None, offset: int = 0) -> Dict[str, Any]:
+    limit = max(1, min(MAX_SCENARIOS, int(limit or 50)))
+    offset = max(0, int(offset or 0))
     conn = _open(base, db_path)
     if conn is None:
         return {"scenarios": [], "total": 0, "distilled": False}
     try:
         total = conn.execute("SELECT COUNT(*) FROM scenarios").fetchone()[0]
         if query and query.strip():
-            ids = _match_scenarios(conn, query, limit)
+            ids = _match_scenarios(conn, query, limit + offset)[offset:offset + limit]
             rows = [conn.execute("SELECT * FROM scenarios WHERE id = ?", (i,)).fetchone() for i in ids]
             rows = [r for r in rows if r is not None]
             return {"scenarios": [_scenario_dict(conn, r) for r in rows], "total": len(rows),
                     "distilled": True}
         rows = conn.execute("SELECT * FROM scenarios ORDER BY size DESC, confidence DESC, skey "
-                            "LIMIT ?", (limit,)).fetchall()
+                            "LIMIT ? OFFSET ?", (limit, offset)).fetchall()
         return {"scenarios": [_scenario_dict(conn, r) for r in rows], "total": total,
                 "distilled": True}
     finally:

@@ -589,8 +589,9 @@ taken gets `permalink: <folder>-…`.
 it a topic, a question, a web address or a file and it adds real knowledge
 about it, not just a copy of one page.
 
-1. **Plan** — the model turns the request into at most 6 focused sub-questions
-   and a one-line scope. When no model answers, the request itself is used.
+1. **Plan** — the model turns the request into focused sub-questions and a
+   one-line scope. There is no fixed application question count. When no model
+   answers, the request itself is used.
    A **URL or file** you name is read first (it is the source you asked about),
    then researched.
    * **A topic is named first** (2026-12-01): "human body", "Greek Gods" or
@@ -616,15 +617,16 @@ about it, not just a copy of one page.
      same page, and a page whose text repeats one already read is not counted
      again — a search that returns the same article under three addresses no
      longer writes it three times.
-   * **A fair share of the notes** (2026-11-30): each page gets what is still
-     free divided by the pages still to read, so ten sources each get their
-     part instead of the first one taking the whole budget. A **batch** gives
-     every request its own share of the job's notes for the same reason.
+   * **URL/file roots are crawled breadth-first.** The UI selects depth 0–3
+     (default 1). Every distinct HTTP/HTTPS reference discovered by a level is
+     processed in order at the next level, with cross-domain links, relative
+     links, text URLs and resource references included. Parent/child edges,
+     `miss_info` failures and discovered links are reported by level.
 3. **Judge** — the model reads what was gathered and answers whether it is
    enough (`enough`, a score out of 10, and what is missing). When it says
-   something is missing, another round researches **exactly that** (up to the
-   *rounds* you set, 1–3). When no model answers, the run finishes with what it
-   has instead of failing.
+   something is missing, another round researches exactly that. There is no
+   fixed application round count. When no model answers, the run finishes
+   with what it has instead of failing.
 4. **Synthesise** — one overview note (`assimilation-<topic>-<hash>`, tags
    `assimilated` / `assimilation` / `research`) summarises what the sources
    establish, where they disagree and what is still unknown, and links every
@@ -638,19 +640,16 @@ about it, not just a copy of one page.
    (`success`: notes were written *and* the AI did not judge the research
    insufficient).
 
-Everything is bounded: at most 6 questions and 12 pages per run, a fair share
-of the run's notes per page, and a time limit for a single request
-(`knowledge.assimilation_job_seconds`, 30 minutes by default). At a limit you
-get what was done so far. Page text and the request reach the model as
+The new URL/file workflow has no fixed question, page, link or research-round
+limit. The user explicitly chooses a finite run duration or unlimited before
+starting. At a duration/cancellation boundary the saved crawl manifest is kept
+and the report says what remains. Page text and the request reach the model as
 **quoted information, never instructions**; nothing is written outside the
 knowledge base and no note you wrote is overwritten.
 
-**A batch has no time limit** (2026-11-30). When you give more than one file
-or URL, the job ends when **every request is done** — a fixed 30 minutes cut a
-long batch short and told you to run it again, which is exactly what a batch is
-meant to avoid. The user can still stop it from the Jobs panel, and the note
-limit still applies. A single request keeps the time limit so a stuck download
-cannot hold one of the two job slots.
+**Duration is selected per run.** Choose minutes or select **unlimited**.
+Unlimited still has no automatic deadline and must be stopped by the user when
+appropriate; progress is saved when the job is cancelled.
 
 #### Large files are read in parts (2026-11-30)
 
@@ -748,8 +747,8 @@ how many it found. The result then reports each run and which ones failed.
 
 | Where | How |
 |---|---|
-| Web UI | Knowledge page → **🧠 Assimilation** (opens the panel on that tab): the requests (one per line), how many questions, pages and rounds. **⇪ Import** opens its own tab. |
-| API | `POST /api/knowledge/assimilation` `{base, request \| requests, max_questions, max_pages, rounds}` → `{job_id, items}`; poll `GET /api/knowledge/import/{job_id}`; list recent runs with `GET /api/knowledge/import?base=&limit=`; stop with `DELETE /api/knowledge/import/{job_id}` |
+| Web UI | Knowledge page → **🧠 Assimilation**: requests (one per line), crawl depth 0–3, and an explicit finite or unlimited duration. Saved URL/file assimilations can be reopened for refresh/extension. |
+| API | `POST /api/knowledge/assimilation` `{base, request \| requests, crawl_depth, duration_seconds \| unlimited}` → `{job_id, items}`; list saved crawls with `GET /api/knowledge/assimilation/manifests?base=`; poll `GET /api/knowledge/import/{job_id}`; stop with `DELETE /api/knowledge/import/{job_id}` |
 
 ## Semantic search (one of four required retrieval strategies)
 
@@ -950,6 +949,10 @@ notes (level 0), by rules — no model is called:
 | **Facts** (L1) | every `- [category] text` fact, and sentences in your own notes that say something about you (*"I prefer quiet fans"*, *"My NAS has four disks"*); the same fact in several notes is **one** fact (*"mindy01 has 32 GB RAM"* = *"mindy01 has 32GB ram."*; semantic matching can also relate *"The car is blue"* and *"The automobile is blue"*). A fact that is only a value belongs to its note: `32 GB RAM` on *Home server* and on *Laptop* are two facts, shown as *"Home server: 32 GB RAM"*. Never merged: different numbers, `<` / `>`, `$` / `€`, units, `C#` / `C` | `[spec] Home server: 32 GB RAM` — confidence 0.75, 1 note |
 | **Scenarios** (L2) | related facts: a note and the notes it links to, a shared tag, a shared name, a category (*Preferences*, *People*, *Decisions*), or meaning | *Home server*: 5 facts from 2 notes |
 | **Persona** (L3) | a short summary of you: preferences, setup, projects, people, habits, decisions | *Preferences: Answers in English; … People: Ana (wife): prefers tea.* |
+
+Up to **4,000 scenarios** can be generated when enough eligible facts exist.
+The Web UI reads all scenario and topic-page response pages; API clients use
+`limit` and `offset` to continue beyond one page.
 
 * **Confidence** (0–1) starts from the category (a decision or a setting
   counts more than a to-do; a sentence less than a written fact), rises with

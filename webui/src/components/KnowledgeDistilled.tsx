@@ -38,6 +38,20 @@ interface ConsolidationProposals {
 
 const q = (base: string) => `base=${encodeURIComponent(base)}`;
 
+async function allDistilled<T>(path: string, key: 'scenarios' | 'pages'): Promise<T[]> {
+  const out: T[] = [];
+  let offset = 0;
+  const limit = 500;
+  while (true) {
+    const result = await api<Record<string, T[] | number> & { total: number }>(
+      `${path}&limit=${limit}&offset=${offset}`);
+    out.push(...(result[key] as T[]));
+    if (out.length >= result.total || (result[key] as T[]).length < limit) break;
+    offset += limit;
+  }
+  return out;
+}
+
 function confColor(c: number): string {
   if (c >= 0.8) return '#3fb950';
   if (c >= 0.6) return '#58a6ff';
@@ -153,13 +167,13 @@ const KnowledgeDistilled: React.FC<{ base: string; onOpenNote: (permalink: strin
     let live = true;
     Promise.all([
       api<{ persona: Persona | null }>(`/api/knowledge/persona?${q(base)}`),
-      api<{ scenarios: Scenario[] }>(`/api/knowledge/scenarios?${q(base)}&limit=100`),
-      api<{ pages: Page[] }>(`/api/knowledge/pages?${q(base)}&limit=100`),
+      allDistilled<Scenario>(`/api/knowledge/scenarios?${q(base)}`, 'scenarios'),
+      allDistilled<Page>(`/api/knowledge/pages?${q(base)}`, 'pages'),
     ]).then(([p, s, m]) => {
       if (!live) return;
       setPersona(p.persona);
-      setScenarios(s.scenarios || []);
-      setPages(m.pages || []);
+      setScenarios(s);
+      setPages(m);
       setErr(null);
     }).catch(e => { if (live) setErr((e as Error).message); });
     return () => { live = false; };

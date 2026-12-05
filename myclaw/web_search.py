@@ -190,10 +190,7 @@ def _parse_duckduckgo(html: str, query: str) -> List[SearchResult]:
             snippet=f"Search result for: {query}"
         ))
         
-        if len(results) >= 10:
-            break
-    
-    return results[:10]
+    return results
 
 
 async def search_web(

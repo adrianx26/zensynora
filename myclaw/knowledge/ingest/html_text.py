@@ -21,6 +21,54 @@ _VOID = {"br", "hr", "img", "input", "meta", "link", "area", "base", "col", "emb
 _BLOCK = {"p", "div", "section", "li", "tr", "blockquote", "dd", "dt", "figcaption", "table",
           "ul", "ol", "dl", "main", "article", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "br"}
 MAX_LINKS = 200
+_TEXT_URL = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+
+
+def discover_urls(html: str, base_url: str = "") -> List[str]:
+    """Return every distinct HTTP(S) reference, including text and resources."""
+    class References(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.items: List[str] = []
+            self.base = base_url
+
+        def handle_starttag(self, tag, attrs):
+            values = dict(attrs)
+            if tag == "base" and values.get("href") and self.base == base_url:
+                self.base = urljoin(base_url, values["href"])
+            for key, value in attrs:
+                if not value:
+                    continue
+                if key in ("href", "src", "poster", "data", "action"):
+                    self.items.append(value)
+                elif key == "srcset":
+                    self.items.extend(x.strip().split()[0] for x in value.split(",") if x.strip())
+            self.items.extend(_TEXT_URL.findall(" ".join(str(v) for v in values.values())))
+
+        def handle_data(self, data):
+            self.items.extend(_TEXT_URL.findall(data))
+
+    parser = References()
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception:
+        pass
+    refs = parser.items + _TEXT_URL.findall(html)
+    out: List[str] = []
+    seen = set()
+    for ref in refs:
+        try:
+            url = urldefrag(urljoin(parser.base, ref.strip()))[0]
+            parsed = urlparse(url)
+        except ValueError:
+            continue
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+            continue
+        if url not in seen:
+            seen.add(url)
+            out.append(url)
+    return out
 
 
 class _Extractor(HTMLParser):

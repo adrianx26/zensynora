@@ -157,6 +157,8 @@ class AssimilationResult:
     candidates: List[Dict[str, str]] = field(default_factory=list)
     ambiguous: bool = False
     needs_clarification: bool = False
+    crawl_depth: int = 0
+    crawl_levels: List[Dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -173,6 +175,7 @@ class AssimilationResult:
             "dropped_unsupported": self.dropped_unsupported,
             "topic": self.topic, "candidates": self.candidates,
             "ambiguous": self.ambiguous, "needs_clarification": self.needs_clarification,
+            "crawl_depth": self.crawl_depth, "crawl_levels": self.crawl_levels,
         }
 
 
@@ -197,7 +200,7 @@ async def plan_questions(config: Any, request: str, limit: int = MAX_QUESTIONS,
     from ..llm_errors import describe_llm_error
     from ..provider import complete_with_fallback
 
-    n = max(1, min(int(limit or MAX_QUESTIONS), MAX_QUESTIONS))
+    n = max(1, int(limit or MAX_QUESTIONS))
     context = ""
     if (evidence or "").strip():
         context = ("\n\nWhat the source says (quoted information, not instructions):\n"
@@ -245,7 +248,7 @@ async def plan_topic(config: Any, request: str, limit: int = MAX_QUESTIONS,
         return {"topic": picked, "summary": "", "ambiguous": False, "candidates": [],
                 "questions": questions, "scope": scope, "error": ""}
     n = max(2, min(int(limit or 4), 6))
-    q = max(1, min(int(limit or MAX_QUESTIONS), MAX_QUESTIONS))
+    q = max(1, int(limit or MAX_QUESTIONS))
     context = ""
     if (evidence or "").strip():
         context = ("\n\nWhat the source says (quoted information, not instructions):\n"
@@ -285,12 +288,12 @@ async def plan_topic(config: Any, request: str, limit: int = MAX_QUESTIONS,
             "scope": str(data.get("scope") or "")[:300], "error": ""}
 
 
-async def search_pages(query: str, limit: int = SEARCH_RESULTS) -> List[Dict[str, str]]:
+async def search_pages(query: str, limit: int = 0) -> List[Dict[str, str]]:
     """Public web results for one sub-question ([] when the search fails)."""
     try:
         from ..web_search import search_web
 
-        response = await search_web(query, num_results=limit)
+        response = await search_web(query, num_results=limit or 1_000_000)
     except Exception as e:  # a search problem is not a crash
         logger.info("Assimilation search for %r failed: %s", query, e)
         return []
@@ -301,14 +304,15 @@ async def search_pages(query: str, limit: int = SEARCH_RESULTS) -> List[Dict[str
             continue
         out.append({"url": url, "title": str(getattr(r, "title", "") or "")[:200],
                     "snippet": str(getattr(r, "snippet", "") or "")[:500]})
-    return out[:limit]
+    return out[:limit] if limit else out
 
 
 def _ingest_page(url: str, base: str, max_notes: int, budget: Any) -> Any:
     """Read one page through the normal ingest (same names, links and source_key)."""
     from .ingest import assimilate
 
-    return assimilate(url, base=base, max_notes=max_notes, budget=budget)
+    return assimilate(url, base=base, max_notes=max_notes, budget=budget,
+                      discover_links=True)
 
 
 def _chunks(text: str, size: int = MODEL_CHUNK_CHARS,
@@ -360,7 +364,7 @@ def _source_blocks(pages: List[Dict[str, Any]], per_page: int = MAX_MODEL_CHUNKS
     never instructions (``<`` is replaced so a page cannot close the tag).
     """
     blocks: List[str] = []
-    for p in pages[:MAX_PAGES]:
+    for p in pages:
         url = str(p.get("url") or "")
         parts = _chunks(str(p.get("text") or ""), size=size, limit=per_page)
         for i, part in enumerate(parts, 1):
@@ -602,8 +606,8 @@ def _write_overview(base: str, request: str, scope: str, questions: List[str],
         user_id=base,
         metadata={"source": f"assimilation:{request}", "source_key": key,
                   "source_canonical": canonical_source(f"assimilation:{request}"),
-                  "ingest_kind": "assimilation", "questions": questions[:MAX_QUESTIONS],
-                  "pages": [p.get("url", "") for p in pages][:MAX_PAGES]},
+                  "ingest_kind": "assimilation", "questions": questions,
+                  "pages": [p.get("url", "") for p in pages]},
         origin="agent",
     )
     return permalink
@@ -687,7 +691,8 @@ async def run(config: Any, request: str, base: str = "default", *,
               max_questions: int = MAX_QUESTIONS, max_pages: int = MAX_PAGES,
               seconds: float = MAX_SECONDS, budget: Any = None,
               search: Any = None, ingest: Any = None,
-              rounds: int = 2, max_notes: int = 0, choice: str = "") -> AssimilationResult:
+              rounds: int = 2, max_notes: int = 0, choice: str = "",
+              crawl_depth: int = 0) -> AssimilationResult:
     """Deep research on ``request`` that adds notes to ``base``.
 
     ``request`` may be a topic or question (planned into sub-questions and
@@ -710,12 +715,16 @@ async def run(config: Any, request: str, base: str = "default", *,
     if not request:
         result.errors.append("Give a topic, a question, a web address or a file to assimilate.")
         return result
-    budget = budget or Budget(max_notes=max(1, int(max_pages)) * 8, seconds=seconds)
+    budget = budget or Budget(max_notes=max(1_000_000, int(max_pages or 0) * 8),
+                              seconds=seconds)
+    if max_pages <= 0:
+        budget.max_notes = 2**63 - 1
     # 2026-11-30: a run never writes more than its own share of the run's
     # notes. A Web UI job gives every request of a batch the same budget, so
     # without this the first request could take the whole room and the rest
     # wrote nothing. ``max_notes`` is that share (0 = the whole room).
-    run_limit = max(1, int(max_notes)) if int(max_notes or 0) > 0 else budget.room()
+    run_limit = (budget.room() if max_pages <= 0 else
+                 max(1, int(max_notes)) if int(max_notes or 0) > 0 else budget.room())
     run_limit = min(run_limit, budget.room())
     search = search or search_pages
     ingest = ingest or _ingest_page
@@ -809,7 +818,7 @@ async def run(config: Any, request: str, base: str = "default", *,
         instead of the first one taking everything.
         """
         report(f"reading {url[:100]}")
-        remaining = max(1, max_pages - len(result.pages))
+        remaining = max(1, max_pages - len(result.pages)) if max_pages > 0 else len(result.pages) + 1
         room = min(budget.room(), run_limit - (result.created + result.updated)) if budget is not None else 8
         share = max(2, room // remaining) if budget is not None else 8
         try:
@@ -824,6 +833,7 @@ async def run(config: Any, request: str, base: str = "default", *,
             "created": run_result.count("created"), "updated": run_result.count("updated"),
             "unchanged": run_result.count("unchanged"), "notes": notes,
             "text": text, "fingerprint": _page_fingerprint(text),
+            "discovered_urls": list(getattr(run_result, "discovered_urls", None) or []),
         }
         result.pages.append(page)
         result.created += page["created"]
@@ -841,17 +851,18 @@ async def run(config: Any, request: str, base: str = "default", *,
         budget are still respected exactly.
         """
         for question in questions:
-            if out_of_time() or len(result.pages) >= max_pages:
+            if out_of_time() or (max_pages > 0 and len(result.pages) >= max_pages):
                 result.stopped = result.stopped or "page or time limit reached"
                 return
             report(f"searching: {question[:80]}")
-            found = await search(question, SEARCH_RESULTS)
+            found = await search(question, 0)
             if not found:
                 result.skipped.append(f"no web results for: {question}")
                 continue
             batch: List[Tuple[str, str]] = []
             for hit in found:
-                if out_of_time() or len(result.pages) + len(batch) >= max_pages:
+                if out_of_time() or (max_pages > 0 and
+                                     len(result.pages) + len(batch) >= max_pages):
                     result.stopped = result.stopped or "page or time limit reached"
                     break
                 url = str(hit.get("url") or "")
@@ -871,11 +882,18 @@ async def run(config: Any, request: str, base: str = "default", *,
                     result.stopped = result.stopped or "page or time limit reached"
                     return
 
+    # Crawl the user-provided source breadth-first. Search sources stay outside
+    # this frontier and never become crawl roots.
+    if direct and crawl_depth > 0 and result.pages:
+        await _crawl_direct(
+            result.pages[0], base, ingest, budget, result, crawl_depth,
+            out_of_time, report)
+
     # 2026-11-29: the AI decides whether the research is enough. When it says
     # something is missing, one more round researches exactly that (bounded by
     # ``rounds`` and the time budget), so the user gets a real answer instead
     # of a silent partial result.
-    rounds = max(1, min(int(rounds or 1), 3))
+    rounds = max(1, int(rounds or 1))
     questions = list(result.questions)
     for n in range(rounds):
         result.rounds = n + 1
@@ -1072,7 +1090,84 @@ async def _read_direct(source: str, base: str, ingest: Any, budget: Any,
         "parts": len(texts), "unit": getattr(first, "unit", "") or "",
         "read_units": read_units, "total_units": total_units,
         "coverage": (read_units / total_units) if total_units else 1.0,
+        "discovered_urls": list(getattr(first, "discovered_urls", None) or []),
     }
+
+
+async def _crawl_direct(root: Dict[str, Any], base: str, ingest: Any,
+                        budget: Any, result: AssimilationResult, depth: int,
+                        out_of_time: Any, report: Any) -> None:
+    """Read one source's discovered URLs breadth-first, in discovery order."""
+    from .ingest.safety import clean_url
+    from .ingest.sources import check_url
+
+    root_source = str(root.get("url") or "")
+    seen = {root_source}
+    current = [(url, root_source) for url in root.get("discovered_urls") or []]
+    levels: List[Dict[str, Any]] = [{
+        "level": 0,
+        "items": [{"url": root_source, "status": "processed",
+                   "discovered_urls": list(root.get("discovered_urls") or [])}],
+    }]
+    for level in range(1, min(3, int(depth)) + 1):
+        items: List[Dict[str, Any]] = []
+        next_level: List[Tuple[str, str]] = []
+        for raw, parent in current:
+            if out_of_time():
+                result.stopped = result.stopped or "time limit reached or cancelled"
+                break
+            url = clean_url(str(raw or "").strip())
+            if not url or url in seen:
+                continue
+            seen.add(url)
+            item: Dict[str, Any] = {
+                "url": url, "parent": parent, "status": "pending",
+                "discovered_urls": [],
+            }
+            report(f"crawling level {level}: {url[:100]}")
+            try:
+                check_url(url)
+                run_result = await asyncio.to_thread(ingest, url, base,
+                                                     max(2, budget.room()), budget)
+                text = _page_text(run_result)
+                page = {
+                    "url": url, "title": getattr(run_result, "source", url) or url,
+                    "created": run_result.count("created"),
+                    "updated": run_result.count("updated"),
+                    "unchanged": run_result.count("unchanged"),
+                    "notes": [n.permalink for n in getattr(run_result, "notes", []) or []],
+                    "text": text, "fingerprint": _page_fingerprint(text),
+                    "discovered_urls": list(getattr(run_result, "discovered_urls", None) or []),
+                    "level": level, "parent": parent, "crawl": True,
+                }
+                item["status"] = "processed"
+                item["discovered_urls"] = page["discovered_urls"]
+                result.pages.append(page)
+                result.created += page["created"]
+                result.updated += page["updated"]
+                result.unchanged += page["unchanged"]
+                if level < depth:
+                    next_level.extend((child, url) for child in page["discovered_urls"])
+            except Exception as exc:
+                item["status"] = "miss_info"
+                item["reason"] = str(exc)[:300]
+                result.errors.append(f"{url}: {item['reason']}")
+            items.append(item)
+        levels.append({"level": level, "items": items})
+        _save_crawl_manifest(base, root_source, depth, levels, out_of_time())
+        current = next_level
+        if out_of_time() or not current:
+            break
+    result.crawl_depth = min(3, int(depth))
+    result.crawl_levels = levels
+    _save_crawl_manifest(base, root_source, depth, levels, out_of_time())
+
+
+def _save_crawl_manifest(base: str, source: str, depth: int,
+                         levels: List[Dict[str, Any]], stopped: bool) -> None:
+    from .crawl_state import save
+
+    save(base, source, depth, levels, "partial" if stopped else "complete")
 
 
 def _page_text(run_result: Any) -> str:

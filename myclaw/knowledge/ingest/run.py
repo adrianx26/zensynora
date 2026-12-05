@@ -50,7 +50,8 @@ def _clamp(n: object, default: int, top: int) -> int:
 
 
 def assimilate(source: str, base: str = "default", max_notes: int = 40,
-               budget: Optional[Budget] = None, trusted: bool = False) -> IngestResult:
+               budget: Optional[Budget] = None, trusted: bool = False,
+               discover_links: bool = False) -> IngestResult:
     """Read a URL, GitHub repository or local file/folder into linked notes.
 
     ``trusted`` skips the allowed-roots check for local paths (CLI only).
@@ -81,7 +82,7 @@ def assimilate(source: str, base: str = "default", max_notes: int = 40,
             else:
                 result.kind = "web"
                 budget.report("fetching the page")
-                doc = fetch_url(source, budget)
+                doc = fetch_url(source, budget, discover_links=discover_links)
         else:
             result.kind = "local"
             # 2026-11-30: a file bigger than one run's byte/time limit is read
@@ -90,9 +91,11 @@ def assimilate(source: str, base: str = "default", max_notes: int = 40,
 
             doc = local_source(source, budget, max_files=max(1, max_notes - 1),
                                trusted=trusted, base=base,
-                               resume=resume_point(base, source))
+                               resume=resume_point(base, source),
+                               discover_links=discover_links)
         result.kind = doc.kind
         result.source = doc.source
+        result.discovered_urls = list(getattr(doc, "discovered_urls", None) or [])
         budget.report("writing notes")
         write_document_notes(doc, base, max_notes=max_notes, budget=budget, result=result)
         return result
