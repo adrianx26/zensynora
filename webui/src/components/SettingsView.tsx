@@ -931,6 +931,10 @@ const SettingsView: React.FC<Props> = ({ onSaved, only }) => {
                 placeholder: '-ngl 99 -c 8192', help: 'Added to every start, e.g. GPU layers and context size.' })}
               {renderField({ path: 'local_models.ollama_models_dir', label: 'Ollama model store (optional)', kind: 'text',
                 help: 'Only for reference: Ollama manages its own files. Empty = ~/.ollama/models.' })}
+              {renderField({ path: 'local_models.ollama_auto_start', label: 'Start local Ollama with the default model', kind: 'bool',
+                help: 'At app startup, start local Ollama if needed and warm the selected default model. Install the model first; applies after restart.' })}
+              {renderField({ path: 'local_models.ollama_cpu_only', label: 'Start Ollama on CPU only', kind: 'bool',
+                help: 'Applies only when ZenSynora starts Ollama. Turn off to allow GPU detection; an already running server is not changed.' })}
             </div>
             <LLMsView />
           </>

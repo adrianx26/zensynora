@@ -35,6 +35,7 @@ interface Overview {
   files: ModelFile[];
   llamacpp: LlamaState;
   ollama: { ok: boolean; url?: string; error?: string; models: OllamaModel[] };
+  ollama_startup?: { state: string; message: string };
 }
 
 type TestResult = { ok?: boolean; error?: string; reply?: string; ms?: number; loading?: boolean };
@@ -83,6 +84,12 @@ const LLMsView: React.FC = () => {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    if (ov?.ollama_startup?.state !== 'starting') return;
+    const timer = window.setInterval(load, 3000);
+    return () => window.clearInterval(timer);
+  }, [ov?.ollama_startup?.state, load]);
 
   // While llama-server runs, follow its log.
   useEffect(() => {
@@ -307,6 +314,11 @@ const LLMsView: React.FC = () => {
             : <span className="probe-err">{ov.ollama.error}</span>}
           {testLine('ollama:')}
         </div>
+        {ov.ollama_startup?.message && (
+          <div className={ov.ollama_startup.state === 'error' ? 'probe-err small' : 'muted small'}>
+            {ov.ollama_startup.message}
+          </div>
+        )}
         <div style={row}>
           <input className="field-input" style={{ flex: 1, minWidth: 220 }} placeholder="model to pull, e.g. qwen2.5:0.5b"
             value={pullName} onChange={e => setPullName(e.target.value)} />

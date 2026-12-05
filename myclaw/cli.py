@@ -96,6 +96,9 @@ def onboard():
 def agent():
     """Start the interactive AI console with readline support"""
     config = load_config()
+    from .ollama_startup import start_background
+
+    start_background(config)
     registry = _build_registry(config)
     agent_names = ", ".join(registry.keys())
 

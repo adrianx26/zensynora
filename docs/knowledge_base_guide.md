@@ -801,6 +801,17 @@ semantic retrieval sanitizes that syntax and respects the word-search candidate
 set for Boolean queries. Exact tag-only and exclusion-only requests retain
 their explicit filter/browse behavior after the four candidate searches run.
 
+**Semantic scan limit.** Each query scans up to the 1,000,000 most recently
+updated vector chunks for the active embedding model. This is a per-query scan
+limit, not a limit on stored notes. Older vectors beyond it are excluded from
+semantic results; knowledge health warns when this happens. The separate
+embedding limit of 48 chunks per note still applies.
+
+The cached vector matrix alone can use about 1.5 GB at this limit with a
+384-dimensional model, or about 4.1 GB with a 1024-dimensional model; peak
+memory can be higher. Large scans and cache rebuilds also require more CPU and
+may take longer. Smaller knowledge bases use proportionally less memory.
+
 **Models** (`knowledge.embedding_model`)
 
 | Model | Size | Licence | Languages | |

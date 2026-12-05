@@ -158,13 +158,36 @@ The folder is the only place the page writes; every file name is reduced to
 its base name, so nothing can land outside it. Nothing here runs a shell: the
 llama-server process is started with an argument list.
 
+#### Ollama startup
+
+A fresh configuration selects Ollama and `phi4-mini` for the default agent.
+Existing saved providers and models remain unchanged. When the default agent
+uses a loopback Ollama endpoint, the Web UI, gateway and interactive agent
+start Ollama if needed and warm the selected model in the background. A
+running Ollama server is reused and is never restarted or stopped by
+ZenSynora. Remote Ollama endpoints and Ollama cloud models are not started or
+warmed automatically.
+
+Install Ollama separately and pull the selected model first: use **Pull** in
+Settings → LLMs, or run `ollama pull phi4-mini` (about 2.5 GB). ZenSynora does
+not download it automatically. Startup errors, including a missing model,
+appear in Settings → LLMs and the application logs. Pulling the selected model
+from the page retries the warm-up. With Ollama `keep_alive` set to zero,
+startup checks the model but does not warm it.
+
+Settings → LLMs can disable automatic startup or allow GPU detection for an
+Ollama server ZenSynora starts. CPU-only is the default; these settings take
+effect at the next app start. An already-running server keeps its own CPU/GPU
+configuration. Ollama started by ZenSynora remains available after the app
+exits.
+
 #### Windows: CPU-only local servers
 
 From the repository folder, run:
 
 ```powershell
 powershell -File scripts\install-local-llms.ps1
-powershell -File scripts\start-ollama-cpu.ps1
+ollama pull phi4-mini
 ```
 
 The installer checks official releases, updates Ollama using winget when
@@ -179,11 +202,11 @@ For a side-by-side update without stopping a running server, pass
 `llama-server.exe` in Settings.
 
 Ollama distributes one official package containing CPU and optional GPU
-libraries, not a separate CPU-only installer. The **CPU launcher** disables
-CUDA, AMD and Vulkan discovery only for the launched server, without changing
-other applications or persistent environment variables. Use this launcher
-again after each reboot; it runs until Ctrl+C. Close another Ollama server
-first. Starting Ollama from its normal desktop app may enable GPU detection.
+libraries, not a separate CPU-only installer. ZenSynora starts it in CPU mode
+by default when needed. Alternatively, the `scripts\start-ollama-cpu.ps1`
+launcher runs a CPU-only server until Ctrl+C. Neither approach changes GPU
+settings for other applications. Close another Ollama server before using the
+launcher; starting Ollama from its normal desktop app may enable GPU detection.
 
 In Settings → LLMs, set Ollama's URL to `http://127.0.0.1:11434`, and llama.cpp's
 URL to `http://127.0.0.1:8080/v1`. Upload/download a compatible GGUF, select it,
@@ -191,8 +214,8 @@ and press **Run**, then **Test**. `-c 4096 -t 8` is an example of llama.cpp
 extra arguments; choose threads for your CPU. Ollama models still use their
 own store and are managed with **Pull**.
 
-**GPU is optional:** use Ollama's normal launcher instead of the CPU launcher
-when acceleration is wanted. For llama.cpp, install an official matching
+**GPU is optional:** turn off **Start Ollama on CPU only** or use Ollama's
+normal launcher when acceleration is wanted. For llama.cpp, install an official matching
 CUDA, ROCm or Vulkan build separately and select its binary path in Settings;
 its runtime/driver requirements depend on the build. This CPU installer does
 not install accelerator toolkits, and re-running it replaces the managed

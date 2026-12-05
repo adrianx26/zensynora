@@ -391,11 +391,14 @@ class Agent:
         try:
             cfg_model = config.agents.defaults.model
         except Exception as e:
+            from .config import DEFAULT_OLLAMA_MODEL
+
             logger.warning(
-                "config.agents.defaults.model unreadable; defaulting to 'llama3.2'",
+                "config.agents.defaults.model unreadable; defaulting to %r",
+                DEFAULT_OLLAMA_MODEL,
                 exc_info=e,
             )
-            cfg_model = "llama3.2"
+            cfg_model = DEFAULT_OLLAMA_MODEL
         self.model = model or cfg_model
 
         # Store paths for lazy profile loading (to avoid blocking in __init__)

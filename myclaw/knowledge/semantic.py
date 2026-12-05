@@ -32,10 +32,9 @@ Lessons from memopad (its sqlite-vec/content-hash work, deleted by release
 5c3b6c4): composite key, checksum dedup per chunk, threads capped, inference
 off the event loop, a model change re-embeds (rows of another model are never
 compared), the query embedding is cached, failures are logged once.
-sqlite-vec is not used: Python's sqlite3 often cannot load extensions,
+sqlite-vec is not used: Python's sqlite3 often cannot load extensions, and
 memopad's vec0 path silently never loaded for months and needed per-dimension
-tables; a numpy scan of a personal knowledge base (<= 60 000 chunks) takes
-milliseconds.
+tables. The numpy scan is bounded to limit memory use and search latency.
 """
 from __future__ import annotations
 
@@ -118,7 +117,7 @@ CHUNK_OVERLAP = 150
 MAX_CHUNKS_PER_NOTE = 48          # ~48 000 characters of one note are embedded
 BATCH_CHUNKS = 16                 # chunks per model call (bounded memory / latency)
 BATCH_NOTES = 32                  # notes read and written per transaction
-MAX_SCAN_CHUNKS = 60_000          # vectors scanned per query (~90 MB at 384 dims)
+MAX_SCAN_CHUNKS = 1_000_000       # vectors scanned per query (~1.5 GB at 384 dims)
 QUEUE_CAP = 20_000                # queued note ids per base; more → "all stale"
 AGENT_TIMEOUT = 1.5               # automatic context: query embedding budget (s)
 SEARCH_TIMEOUT = 15.0             # tool / Web UI search: wait for the model (s)

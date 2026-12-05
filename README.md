@@ -83,6 +83,12 @@ source ~/.local/share/zensynora/source/venv/bin/activate
 zensynora webui                     # open http://localhost:8000
 ```
 
+With a fresh configuration, the default agent uses local Ollama with
+`phi4-mini`. Install Ollama and run `ollama pull phi4-mini` first; the app
+starts a local CPU-only Ollama server when needed. Existing model settings
+are preserved. See [local LLM setup](docs/webui_guide.md#ollama-startup) for
+startup settings and optional GPU support.
+
 Then open **Models**, pick your provider and a model and click *Make
 default* (or run `zensynora onboard` for a terminal wizard). Chat in
 `#general`, or click an agent for a private conversation. Agents hand work to

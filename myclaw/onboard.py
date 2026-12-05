@@ -1,4 +1,4 @@
-from .config import save_config, CONFIG_DIR
+from .config import save_config, CONFIG_DIR, DEFAULT_OLLAMA_MODEL
 from .provider import SUPPORTED_PROVIDERS
 
 _PROVIDER_HINTS = {
@@ -39,7 +39,7 @@ def onboard():
 
     # ── Model ─────────────────────────────────────────────────────────────────
     _model_hints = {
-        "ollama":     "llama3.2",
+        "ollama":     DEFAULT_OLLAMA_MODEL,
         "lmstudio":   "local-model",
         "llamacpp":   "local-model",
         "nvpair":     "llama3.2",

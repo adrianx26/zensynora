@@ -239,6 +239,14 @@ async def _stop_background_runner() -> None:
 
 app.router.add_event_handler("startup", _start_background_runner)
 
+async def _start_default_ollama() -> None:
+    from myclaw.ollama_startup import start_background
+
+    start_background(load_config())
+
+
+app.router.add_event_handler("startup", _start_default_ollama)
+
 
 async def _start_semantic_scans() -> None:
     """2026-10-24 (KB phase 3 review): the Web UI is the long-running process

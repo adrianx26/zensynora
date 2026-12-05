@@ -56,6 +56,7 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_OLLAMA_MODEL = "phi4-mini"
 CONFIG_DIR = Path.home() / ".myclaw"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 WORKSPACE = CONFIG_DIR / "workspace"
@@ -499,7 +500,7 @@ class ProvidersConfig(BaseModel):
 
 
 class AgentDefaults(BaseModel):
-    model: str = "llama3.2"
+    model: str = DEFAULT_OLLAMA_MODEL
     provider: str = "ollama"  # which provider to use by default
     # v0.7.5: skills of the default agent (names from the Skills page)
     skills: list[str] = []
@@ -997,6 +998,9 @@ class LocalModelsConfig(BaseModel):
     # Ollama's own model store, when it is not the default (~/.ollama/models).
     # Only used to show where the space goes; Ollama manages the files.
     ollama_models_dir: str = ""
+    # Start a local Ollama server and warm the selected default model on startup.
+    ollama_auto_start: bool = True
+    ollama_cpu_only: bool = True
     # Largest file the page accepts (MB) for an upload or a download.
     max_file_mb: int = Field(20_000, ge=1, le=500_000)
 

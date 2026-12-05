@@ -35,6 +35,8 @@ from functools import wraps, lru_cache
 from typing import List, Dict, Tuple, Optional, AsyncIterator, TypedDict
 from collections import OrderedDict
 
+from .config import DEFAULT_OLLAMA_MODEL
+
 
 # ── Message envelope types ──────────────────────────────────────────────────────
 #
@@ -641,7 +643,7 @@ class OllamaProvider(BaseLLMProvider):
         self.timeout = timeout
 
     @retry_with_backoff(max_retries=3, base_delay=1.0)
-    async def chat(self, messages, model="llama3.2", stream: bool = False):
+    async def chat(self, messages, model=DEFAULT_OLLAMA_MODEL, stream: bool = False):
         # Check semantic cache first (skip for streaming)
         if not stream:
             cache = _get_configured_semantic_cache()
@@ -752,7 +754,7 @@ class OllamaProvider(BaseLLMProvider):
             raise RuntimeError(f"Ollama HTTP error: {e}") from e
 
     async def stream_chat(
-        self, messages: List[Dict], model: str = "llama3.2"
+        self, messages: List[Dict], model: str = DEFAULT_OLLAMA_MODEL
     ) -> AsyncIterator[str]:
         """Stream chat response from Ollama."""
         # chat(stream=True) returns (async_generator, tool_calls_collector); unpack

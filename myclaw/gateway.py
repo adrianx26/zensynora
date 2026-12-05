@@ -88,6 +88,9 @@ def start(config, webhook_url: str | None = None, port: int = 8443, force_telegr
     webhook_url: run the Telegram bot in webhook mode (default: polling).
     """
 
+    from .ollama_startup import start_background
+
+    start_background(config)
     max_workers = config.channels.telegram.max_workers if hasattr(config.channels, 'telegram') else 20
     executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="MyClawWorker")
 

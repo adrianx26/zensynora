@@ -327,6 +327,14 @@ async def ollama_pull(body: OllamaPull) -> Dict[str, Any]:
                     last = str(event.get("status") or last)
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Ollama could not pull '{model}': {e}") from e
+    if last == "success":
+        cfg = _config()
+        configured = cfg.agents.defaults.model.strip()
+        if (cfg.agents.defaults.provider.strip().lower() == "ollama"
+                and model.removesuffix(":latest") == configured.removesuffix(":latest")):
+            from myclaw.ollama_startup import start_background
+
+            start_background(cfg)
     return {"ok": True, "model": model, "status": last}
 
 
@@ -347,6 +355,8 @@ async def ollama_delete(name: str) -> Dict[str, Any]:
 @router.get("/api/llms", dependencies=guard)
 async def llms_overview() -> Dict[str, Any]:
     """The folder, its files, and the state of both local servers."""
+    from myclaw.ollama_startup import startup_status
+
     folder = models_dir()
     try:
         folder.mkdir(parents=True, exist_ok=True)
@@ -361,6 +371,7 @@ async def llms_overview() -> Dict[str, Any]:
         "files": _files(),
         "llamacpp": _llamacpp_state(),
         "ollama": ollama,
+        "ollama_startup": startup_status(),
     }
 
 
