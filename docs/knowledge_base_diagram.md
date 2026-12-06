@@ -1,6 +1,6 @@
 # Knowledge base — module and function map
 
-> **Applies to v0.8.6 · Updated 2026-12-01.**
+> **Applies to v0.8.6 · Updated 2026-12-06.**
 > Companion to the [knowledge base guide](knowledge_base_guide.md). Every box
 > names the source module and the functions it exposes, so you can jump from
 > the picture to the code. Package root: `myclaw/knowledge/`.
@@ -8,9 +8,10 @@
 **Contents**
 
 1. [Full lifecycle](#1-full-lifecycle)
-2. [Module dependency layers](#2-module-dependency-layers)
-3. [Module → function reference](#3-module--function-reference)
-4. [Where data lives](#4-where-data-lives)
+2. [Assimilation URL depth](#2-assimilation-url-depth)
+3. [Module dependency layers](#3-module-dependency-layers)
+4. [Module → function reference](#4-module--function-reference)
+5. [Where data lives](#5-where-data-lives)
 
 ---
 
@@ -55,7 +56,8 @@ flowchart TB
         G_ENT["ingest/entities.py<br/>extract_entities · entity_note<br/>entity_relations · merge_entities"]
         G_TL["ingest/timeline.py<br/>build_timeline · timeline_facts"]
         G_NTS["ingest/notes.py<br/>plan_document · write_document_notes<br/>sections_diagram · chunk_text"]
-        G_ASM["assimilation.py<br/>plan_topic · plan_questions<br/>research · evaluate · synthesise<br/>verify_against_source"]
+        G_ASM["assimilation.py<br/>plan_topic · plan_questions · run<br/>read level 0 · _crawl_direct 1–3<br/>research · evaluate · synthesise<br/>verify_against_source"]
+        G_CST[(".assimilation/source-hash.json<br/>selected depth · attempted levels<br/>processed / miss_info · history<br/>crawl_state.py")]
         G_RES["researcher.py<br/>knowledge-gap web research"]
     end
 
@@ -145,6 +147,8 @@ flowchart TB
     G_ENT --> G_NTS
     G_TL --> G_NTS
     G_ASM --> G_RUN
+    I_API --> G_ASM
+    G_ASM --> G_CST
     G_RES --> G_ASM
 
     R_MD --> X_DB
@@ -195,7 +199,48 @@ flowchart TB
 
 ---
 
-## 2. Module dependency layers
+## 2. Assimilation URL depth
+
+The Web UI sends one `crawl_depth` for the Assimilation run. A supplied URL or
+file is always level 0; depth controls only links discovered from that direct
+source. Topic research found through web search is a separate branch. A level
+may stop early because it has no undiscovered links or because time/cancellation
+ends the run. The manifest records what was attempted, not a resumable frontier.
+
+```mermaid
+flowchart TD
+    U["User in Assimilation dialog<br/>URL/file + depth 0–3 + duration"]
+    UI["KnowledgeImport.tsx<br/>POST /api/knowledge/assimilation<br/>{ request, crawl_depth, duration_seconds | unlimited }"]
+    API["knowledge_import_api.py<br/>DeepAssimilateIn<br/>clamp depth to 0–3 · start background job"]
+    RUN["assimilation.run<br/>detect direct URL/file"]
+    ROOT["Read supplied source<br/>level 0 · write notes<br/>collect discovered URLs"]
+    DEPTH{"crawl_depth > 0<br/>and links exist?"}
+    CRAWL["assimilation._crawl_direct<br/>breadth-first levels 1…selected depth"]
+    SAFE["clean URL + check_url<br/>cleaned URL dedupe / safety"]
+    INGEST["ingest each discovered URL<br/>write notes · collect its links"]
+    NEXT{"Another level allowed<br/>and discovered links remain?"}
+    RESULT["Crawl levels<br/>processed / miss_info<br/>parent / discovered URLs"]
+    MANIFEST["crawl_state.save<br/>.assimilation/source.json<br/>depth + levels + status + history"]
+    RESEARCH["Plan follow-up questions<br/>separate web-search research"]
+    EVAL["Judge coverage<br/>more research if needed"]
+    NOTES[("Linked knowledge notes<br/>+ overview")]
+    JOBS["Jobs UI<br/>current crawling level<br/>selected vs highest attempted depth"]
+
+    U --> UI --> API --> RUN --> ROOT --> DEPTH
+    DEPTH -- "no" --> RESEARCH
+    DEPTH -- "yes" --> CRAWL --> SAFE --> INGEST --> RESULT --> MANIFEST
+    RESULT --> NEXT
+    NEXT -- "yes" --> SAFE
+    NEXT -- "no" --> RESEARCH
+    RESEARCH --> EVAL --> NOTES
+    INGEST --> NOTES
+    MANIFEST --> JOBS
+    API -. background progress .-> JOBS
+```
+
+---
+
+## 3. Module dependency layers
 
 Each layer only imports from the layers below it, which keeps the Markdown
 files authoritative and the derived data rebuildable.
@@ -248,7 +293,7 @@ flowchart LR
 
 ---
 
-## 3. Module → function reference
+## 4. Module → function reference
 
 | Module | Key functions |
 |---|---|
@@ -275,7 +320,8 @@ flowchart LR
 | `evaluate.py` | `rule_issues`, `results`, `apply_fixes`, `start` |
 | `tuning.py` | `kb_tuning_show`, `kb_tuning_set`, `decide`, `undo`, `ai_suggest`, `is_safe` |
 | `ingest/` | `assimilate`, `import_file`, `read_document`, `analyze_repo`, `import_conversations`, `write_document_notes`, `redact`, `build_timeline` |
-| `assimilation.py` | `plan_topic`, `plan_questions`, `search_pages`, `synthesise`, `evaluate`, `verify_against_source`, `run` |
+| `assimilation.py` | `plan_topic`, `plan_questions`, `_read_direct`, `_crawl_direct`, `search_pages`, `synthesise`, `evaluate`, `verify_against_source`, `run` |
+| `crawl_state.py` | `save`, `load`, `list_manifests`, `crawl_id` |
 | `web/knowledge_import_api.py` | `import_upload` (one or many files), `deep_assimilation`, `_max_running` (`knowledge.assimilation_max_jobs`), `_new_job`, `_start` |
 | `researcher.py` | knowledge-gap research loop |
 | `health.py` | `health`, `index_drift`, `links`, `conflicts`, `embeddings`, `watcher`, `trash`, `merge_operations` |
@@ -287,7 +333,7 @@ flowchart LR
 
 ---
 
-## 4. Where data lives
+## 5. Where data lives
 
 | What | Path | Rebuildable |
 |---|---|---|
@@ -302,4 +348,5 @@ flowchart LR
 | Relevance feedback | `~/.myclaw/knowledge-feedback.db` | no (your data) |
 | Knowledge spaces and roles | `~/.myclaw/knowledge_spaces.db` | no |
 | Ingest run log | `~/.myclaw/logs/knowledge_ingest.jsonl` | no |
+| Assimilation crawl manifests | `~/.myclaw/knowledge/<base>/.assimilation/` | no (attempt history; not a resumable frontier) |
 | Embedding model cache | `~/.myclaw/models` | yes (re-downloadable) |
