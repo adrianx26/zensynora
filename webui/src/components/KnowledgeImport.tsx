@@ -534,15 +534,24 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
             <textarea className="field-input" rows={4}
               placeholder={'e.g. How does Rust ownership and borrowing work?\nhttps://example.com/article\n~/Documents/report.pdf'}
               value={request} onChange={e => setRequest(e.target.value)} />
-            <div style={row}>
-              <label className="muted small" htmlFor="kb-assim-depth">Web crawl depth</label>
-              <select id="kb-assim-depth" className="field-input" style={{ width: 'auto' }}
+            <div style={{
+              padding: '10px 12px', border: '1px solid var(--panel-border)', borderRadius: 8,
+              display: 'flex', flexDirection: 'column', gap: 6,
+            }}>
+              <label className="small" htmlFor="kb-assim-depth"><b>URL crawl depth</b></label>
+              <select id="kb-assim-depth" className="field-input"
                 value={crawlDepth} onChange={e => setCrawlDepth(Number(e.target.value))}>
-                <option value={0}>0 — do not follow source links</option>
-                <option value={1}>1 — source + linked pages</option>
-                <option value={2}>2 — follow links twice</option>
-                <option value={3}>3 — follow links three times (maximum)</option>
+                <option value={0}>0 — source page only; do not follow links</option>
+                <option value={1}>1 — source + directly linked pages (default)</option>
+                <option value={2}>2 — also follow links from level 1</option>
+                <option value={3}>3 — follow links through level 3 (maximum)</option>
               </select>
+              <span className="muted small">
+                For each URL/file request, the starting source is level 0. Depth does not apply to topic-only
+                research; separate research may read other pages through web search.
+              </span>
+            </div>
+            <div style={row}>
               <span className="muted small">· duration</span>
               <input className="field-input" type="number" min={1} step={1} style={{ width: 80 }}
                 value={duration} disabled={unlimited} aria-label="Run duration in minutes"
@@ -559,8 +568,7 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
               </button>
             </div>
             <p className="muted small" style={{ margin: 0 }}>
-              Selected depth: {crawlDepth}. The starting URL or file is level 0. Depth applies to URL/file sources,
-              not topic-only research; separate research may read other pages. Check Jobs for the level currently being crawled.
+              Selected URL depth: {crawlDepth}. Check Jobs for the level currently being crawled.
             </p>
             <p className="muted small" style={{ margin: 0 }}>
               The run continues on the server after this panel closes; its progress and result appear in the

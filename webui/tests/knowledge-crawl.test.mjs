@@ -15,10 +15,10 @@ test('assimilation exposes depth choices and the extension entry point', () => {
   const html = renderToStaticMarkup(React.createElement(KnowledgeImport, {
     base: 'test', open: true, initialTab: 'assimilate', onClose: () => {}, onDone: () => {},
   }));
-  assert.match(html, /Web crawl depth/);
-  assert.match(html, /<option value="0">0 — do not follow source links<\/option>/);
+  assert.match(html, /URL crawl depth/);
+  assert.match(html, /<option value="0">0 — source page only; do not follow links<\/option>/);
   assert.match(html, /<option value="1" selected="">/);
-  assert.match(html, /<option value="3">3 — follow links three times \(maximum\)<\/option>/);
+  assert.match(html, /<option value="3">3 — follow links through level 3 \(maximum\)<\/option>/);
   assert.match(html, /Extend Assimilation/);
   assert.match(html, /does not resume a saved frontier/);
   assert.match(html, /separate research may read other pages/);
