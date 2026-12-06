@@ -1,0 +1,1781 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://adrianx26.github.io/zensynora/knowledge_base_diagram/">
+      
+      
+        <link rel="prev" href="../knowledge_base_guide/">
+      
+      
+        <link rel="next" href="../telegram_guide/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Knowledge base map - ZenSynora Documentation</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#knowledge-base-module-and-function-map" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="ZenSynora Documentation" class="md-header__button md-logo" aria-label="ZenSynora Documentation" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            ZenSynora Documentation
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Knowledge base map
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/adrianx26/zensynora" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="ZenSynora Documentation" class="md-nav__button md-logo" aria-label="ZenSynora Documentation" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    ZenSynora Documentation
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/adrianx26/zensynora" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Using ZenSynora
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Using ZenSynora
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../webui_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Web UI guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rules_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../knowledge_base_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Knowledge base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Knowledge base map
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Knowledge base map
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-full-lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Full lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-assimilation-url-depth" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Assimilation URL depth
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-module-dependency-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Module dependency layers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-module-function-reference" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Module → function reference
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-where-data-lives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Where data lives
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../telegram_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Telegram
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../UPDATING/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Updating
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../medic_agent_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Medic & Doctor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../llm_recommendations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choosing an LLM
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agent_catalog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent catalog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agent_swarm_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent swarms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scheduler_features_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scheduler features
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../TASK_TIMER_INTEGRATION/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Task timer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backends_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Execution backends
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scrapling_agent_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Web scraping
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../skill_adapter_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    External skills
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../newtech_agent_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NewTech agent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How it works
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    How it works
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture_diagram/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visual guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ARCHITECTURE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../MEDIC_CHANGE_MGMT/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Medic change management
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../incidents_and_lessons/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incidents & lessons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    History
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    History
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../archive/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Archive
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dev/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Developer notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-full-lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Full lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-assimilation-url-depth" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Assimilation URL depth
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-module-dependency-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Module dependency layers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-module-function-reference" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Module → function reference
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-where-data-lives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Where data lives
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="knowledge-base-module-and-function-map">Knowledge base — module and function map<a class="headerlink" href="#knowledge-base-module-and-function-map" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>Applies to v0.8.6 · Updated 2026-12-06.</strong>
+Companion to the <a href="../knowledge_base_guide/">knowledge base guide</a>. Every box
+names the source module and the functions it exposes, so you can jump from
+the picture to the code. Package root: <code>myclaw/knowledge/</code>.</p>
+</blockquote>
+<p><strong>Contents</strong></p>
+<ol>
+<li><a href="#1-full-lifecycle">Full lifecycle</a></li>
+<li><a href="#2-assimilation-url-depth">Assimilation URL depth</a></li>
+<li><a href="#3-module-dependency-layers">Module dependency layers</a></li>
+<li><a href="#4-module--function-reference">Module → function reference</a></li>
+<li><a href="#5-where-data-lives">Where data lives</a></li>
+</ol>
+<hr />
+<h2 id="1-full-lifecycle">1. Full lifecycle<a class="headerlink" href="#1-full-lifecycle" title="Permanent link">&para;</a></h2>
+<p>Solid arrows are data flow. Dotted arrows are control or limits (write budget,
+safety policy, scoping). Everything in <strong>④ Index</strong> is derived and can be
+rebuilt from <strong>② Retain</strong> — the Markdown files remain the only source of truth.</p>
+<pre class="mermaid"><code>flowchart TB
+    subgraph I["① INTERFACES — how knowledge is reached"]
+        direction LR
+        I_AG["Agent tools — tools/kb.py&lt;br/&gt;search_knowledge · read_knowledge · write_to_knowledge&lt;br/&gt;list_knowledge · get_knowledge_context · get_related_knowledge&lt;br/&gt;list_knowledge_tags · sync_knowledge_base&lt;br/&gt;knowledge_conflicts · resolve_knowledge_conflict&lt;br/&gt;knowledge_categories · find_duplicate_notes&lt;br/&gt;list_facts · list_scenarios · get_persona&lt;br/&gt;drill_down · distill_knowledge"]
+        I_CLI["CLI — cli.py knowledge&lt;br/&gt;search · read · write · list · tags&lt;br/&gt;sync [--force] · embed · distill&lt;br/&gt;assimilate · import"]
+        I_API["REST — web/knowledge_*_api.py&lt;br/&gt;note CRUD · search · graph · sync&lt;br/&gt;conflicts · duplicates · merge · evaluate&lt;br/&gt;facts · scenarios · persona · pages · drill&lt;br/&gt;import · assimilation · semantic&lt;br/&gt;tuning · usage · overview · benchmarks · health"]
+        I_MCP["MCP — zensynora mcp-server"]
+        I_SP["Knowledge Spaces — knowledge_spaces.py&lt;br/&gt;create_space · add_member · check_permission&lt;br/&gt;viewer / editor / admin"]
+    end
+
+    subgraph R["② RETAIN — canonical Markdown source"]
+        direction TB
+        R_VAL["validation.py&lt;br/&gt;normalize_note_input&lt;br/&gt;title max 120 · body max 200 KB · max 6 tags"]
+        R_PAR["parser.py&lt;br/&gt;parse_note · parse_frontmatter&lt;br/&gt;parse_observations · parse_relations&lt;br/&gt;Observation · Relation · Note"]
+        R_STO["storage.py&lt;br/&gt;write_note · write_notes_batch · read_note&lt;br/&gt;update_note · delete_note · list_notes&lt;br/&gt;search_notes · get_all_tags · get_note_by_tag&lt;br/&gt;validate_permalink · compute_file_checksum"]
+        R_MD[("Markdown notes&lt;br/&gt;~/.myclaw/knowledge/BASE/*.md&lt;br/&gt;frontmatter · facts · links · tags")]
+        R_TR[(".trash/&lt;br/&gt;previous versions&lt;br/&gt;never erased")]
+        R_SYN["sync.py&lt;br/&gt;sync_knowledge · sync_and_report · verify_sync&lt;br/&gt;scan_markdown_files · detect_moves · detect_changes&lt;br/&gt;resolve_forward_references · background_sync"]
+        R_BUD["budget.py&lt;br/&gt;background · foreground · acquire · release&lt;br/&gt;PRIO_SYNC before import before embed before distill"]
+        R_WCH["watch.py&lt;br/&gt;start_background · classify · maybe_relevant&lt;br/&gt;watchfiles or polling"]
+    end
+
+    subgraph G["③ INGEST and ASSIMILATION — bring outside knowledge in"]
+        direction TB
+        G_RUN["ingest/run.py&lt;br/&gt;assimilate · import_file · run_bounded"]
+        G_SRC["ingest/sources.py&lt;br/&gt;fetch_url · fetch_github · walk_folder&lt;br/&gt;local_source · download_document"]
+        G_DOC["ingest/documents.py&lt;br/&gt;read_document · read_text_file&lt;br/&gt;split_markdown · markdown_table"]
+        G_FMT["ingest/formats.py&lt;br/&gt;extract_elements · enrich_web_document&lt;br/&gt;youtube_transcript · normalize_date"]
+        G_REP["ingest/repo.py&lt;br/&gt;analyze_repo · find_imports&lt;br/&gt;repo_diagram · unit_diagram · entry_file"]
+        G_IMP["ingest/importers.py&lt;br/&gt;import_conversations · import_claude_projects&lt;br/&gt;import_mcp_memory · import_markdown"]
+        G_SAF["ingest/safety.py&lt;br/&gt;redact · clean_url · source_key&lt;br/&gt;check_policy · allowed_roots"]
+        G_ENT["ingest/entities.py&lt;br/&gt;extract_entities · entity_note&lt;br/&gt;entity_relations · merge_entities"]
+        G_TL["ingest/timeline.py&lt;br/&gt;build_timeline · timeline_facts"]
+        G_NTS["ingest/notes.py&lt;br/&gt;plan_document · write_document_notes&lt;br/&gt;sections_diagram · chunk_text"]
+        G_ASM["assimilation.py&lt;br/&gt;plan_topic · plan_questions · run&lt;br/&gt;read level 0 · _crawl_direct 1–3&lt;br/&gt;research · evaluate · synthesise&lt;br/&gt;verify_against_source"]
+        G_CST[(".assimilation/source-hash.json&lt;br/&gt;selected depth · attempted levels&lt;br/&gt;processed / miss_info · history&lt;br/&gt;crawl_state.py")]
+        G_RES["researcher.py&lt;br/&gt;knowledge-gap web research"]
+    end
+
+    subgraph X["④ INDEX — derived, rebuildable SQLite"]
+        direction LR
+        X_DB["db.py · KnowledgeDB&lt;br/&gt;entities · observations · relations&lt;br/&gt;FTS5 BM25 · entity_metadata"]
+        X_VEC[("note_vectors&lt;br/&gt;chunked embeddings")]
+        X_QLT[("quality tables&lt;br/&gt;categories · conflicts&lt;br/&gt;relation_strength")]
+        X_DST[("distilled tables&lt;br/&gt;facts L1 · scenarios L2&lt;br/&gt;persona L3 · pages")]
+        X_USG[("usage log&lt;br/&gt;knowledge-usage.db")]
+        X_FB[("feedback&lt;br/&gt;knowledge-feedback.db")]
+    end
+
+    subgraph C["⑤ RECALL — four parallel strategies, one fused result"]
+        direction TB
+        C_Q["Query&lt;br/&gt;AND/OR/NOT · quoted phrase · pyth* · tag:x · memory://"]
+        C_PR["recall.py · parallel_recall&lt;br/&gt;bounded by recall_timeout_seconds, default 1.5 s"]
+        C_FTS["Word / BM25&lt;br/&gt;storage.search_notes&lt;br/&gt;advanced_search.search_advanced"]
+        C_SEM["Semantic&lt;br/&gt;semantic.search_entities&lt;br/&gt;FastEmbed ONNX · rrf · fuse"]
+        C_GRP["Graph&lt;br/&gt;graph.get_related_entities&lt;br/&gt;get_entity_network · get_backlinks&lt;br/&gt;path_reasoning.find_paths"]
+        C_TMP["Temporal&lt;br/&gt;_temporal_window · _temporal_search&lt;br/&gt;captured_at else updated_at"]
+        C_FUS["Fuse and dedupe&lt;br/&gt;strategy attribution · partial status"]
+        C_DEC["decision.py&lt;br/&gt;assess_memory · rank_candidates&lt;br/&gt;rules / local / rules_then_local · 900 ms"]
+        C_CTX["Context budget&lt;br/&gt;context_budget.py&lt;br/&gt;about 2000 chars · 500-char snippets · 3 facts"]
+        C_ANS["Agent answer"]
+    end
+
+    subgraph F["⑥ REFLECT — deterministic distillation L0 to L3"]
+        direction LR
+        F_L0[("L0 notes")]
+        F_L1["L1 facts&lt;br/&gt;distill.list_facts&lt;br/&gt;dedupe · confidence · provenance"]
+        F_L2["L2 scenarios&lt;br/&gt;distill.list_scenarios&lt;br/&gt;clusters of related facts"]
+        F_L3["L3 persona&lt;br/&gt;distill.get_persona"]
+        F_PG["Topic pages&lt;br/&gt;distill.list_pages"]
+        F_DD["drill_down&lt;br/&gt;fact to source lines"]
+    end
+
+    subgraph Q["⑦ QUALITY and MAINTENANCE — explicit, reviewable"]
+        direction TB
+        Q_QC["quality.py&lt;br/&gt;normalize_category · list_categories · merge_category&lt;br/&gt;find_conflicts · list_conflicts · resolve_conflict&lt;br/&gt;find_duplicates · merge_notes · merge_identical&lt;br/&gt;backfill_captured_at"]
+        Q_AIR["ai_resolve.py&lt;br/&gt;propose · apply&lt;br/&gt;model chooses, never writes"]
+        Q_MRV["merge_review.py&lt;br/&gt;review_candidate&lt;br/&gt;read-only pass / hold / reject"]
+        Q_MJ["merge_journal.py&lt;br/&gt;apply_merge · rollback_merge&lt;br/&gt;recover_operation · diagnose_operation&lt;br/&gt;.merge-journal/ snapshots"]
+        Q_EV["evaluate.py&lt;br/&gt;rule_issues · results · apply_fixes&lt;br/&gt;trash_note · remove_link · remove_tag"]
+    end
+
+    subgraph T["⑧ TUNING and RANKING"]
+        direction LR
+        T_TUN["tuning.py&lt;br/&gt;PARAMS hard and safe limits&lt;br/&gt;kb_tuning_show · kb_tuning_set&lt;br/&gt;decide · undo · ai_suggest"]
+        T_DEC["decay.py&lt;br/&gt;note_factor · fact_factor · half_life_for&lt;br/&gt;evergreen · decay_floor · weekly_review"]
+        T_REL["relevance.py&lt;br/&gt;vote · feedback · rerank · autotune&lt;br/&gt;thumbs up / down · MRR"]
+        T_RLS["relations.py&lt;br/&gt;strength 1-5 · set_strength&lt;br/&gt;strengthen_from_usage · set_type · add_link"]
+    end
+
+    subgraph O["⑨ OPERATIONS and OBSERVABILITY"]
+        direction LR
+        O_HLT["health.py&lt;br/&gt;index_drift · links · conflicts&lt;br/&gt;embeddings · watcher · trash · merge_operations"]
+        O_DOC["doctor/checks_knowledge.py"]
+        O_USE["usage.py&lt;br/&gt;record · query_log · stats&lt;br/&gt;note_usage · snapshot"]
+        O_BEN["benchmarks.py&lt;br/&gt;compute · counts&lt;br/&gt;density · hubs · growth"]
+        O_OVR["overview.py&lt;br/&gt;overview · 7/30-day change"]
+        O_SCP["scope.py&lt;br/&gt;kb_user · for_turn · for_tool&lt;br/&gt;internal ids map to default"]
+    end
+
+    I_AG --&gt; R_VAL
+    I_CLI --&gt; R_VAL
+    I_API --&gt; R_VAL
+    I_MCP --&gt; I_AG
+    I_SP --&gt; I_API
+    I_AG --&gt; C_Q
+    I_CLI --&gt; C_Q
+    I_API --&gt; C_Q
+
+    R_VAL --&gt; R_PAR --&gt; R_STO --&gt; R_MD
+    R_STO --&gt; R_TR
+    R_MD --&gt; R_SYN --&gt; X_DB
+    R_WCH --&gt; R_SYN
+    R_BUD -.-&gt; R_SYN
+    R_BUD -.-&gt; R_WCH
+
+    G_RUN --&gt; G_NTS --&gt; R_STO
+    G_SRC --&gt; G_DOC --&gt; G_FMT --&gt; G_NTS
+    G_REP --&gt; G_NTS
+    G_IMP --&gt; G_NTS
+    G_SAF -.-&gt; G_SRC
+    G_SAF -.-&gt; G_IMP
+    G_ENT --&gt; G_NTS
+    G_TL --&gt; G_NTS
+    G_ASM --&gt; G_RUN
+    I_API --&gt; G_ASM
+    G_ASM --&gt; G_CST
+    G_RES --&gt; G_ASM
+
+    R_MD --&gt; X_DB
+    R_MD --&gt; X_VEC
+    X_DB --&gt; X_QLT
+    X_DB --&gt; X_DST
+
+    X_DB --&gt; C_FTS
+    X_VEC --&gt; C_SEM
+    X_DB --&gt; C_GRP
+    X_DB --&gt; C_TMP
+    C_Q --&gt; C_PR
+    C_PR --&gt; C_FTS
+    C_PR --&gt; C_SEM
+    C_PR --&gt; C_GRP
+    C_PR --&gt; C_TMP
+    C_FTS --&gt; C_FUS
+    C_SEM --&gt; C_FUS
+    C_GRP --&gt; C_FUS
+    C_TMP --&gt; C_FUS
+    C_FUS --&gt; C_DEC --&gt; C_CTX --&gt; C_ANS
+    X_DST --&gt; C_CTX
+
+    R_MD --&gt; F_L0
+    F_L0 --&gt; F_L1 --&gt; F_L2 --&gt; F_L3
+    F_L1 --&gt; F_PG
+    F_L2 --&gt; F_PG
+    F_L1 --&gt; F_DD
+    F_L3 --&gt; X_DST
+
+    X_QLT --&gt; Q_QC
+    Q_QC --&gt; Q_AIR --&gt; Q_MRV --&gt; Q_MJ --&gt; R_MD
+    Q_QC --&gt; Q_EV --&gt; R_MD
+
+    T_TUN --&gt; C_DEC
+    T_DEC --&gt; C_DEC
+    T_REL --&gt; C_SEM
+    T_RLS --&gt; C_GRP
+    X_USG --&gt; T_DEC
+    X_FB --&gt; T_REL
+
+    X_DB --&gt; O_HLT
+    O_HLT --&gt; O_DOC
+    X_USG --&gt; O_USE
+    O_USE --&gt; O_BEN --&gt; O_OVR
+    O_SCP --&gt; C_PR</code></pre>
+<hr />
+<h2 id="2-assimilation-url-depth">2. Assimilation URL depth<a class="headerlink" href="#2-assimilation-url-depth" title="Permanent link">&para;</a></h2>
+<p>The Web UI sends one <code>crawl_depth</code> for the Assimilation run. A supplied URL or
+file is always level 0; depth controls only links discovered from that direct
+source. Topic research found through web search is a separate branch. A level
+may stop early because it has no undiscovered links or because time/cancellation
+ends the run. The manifest records what was attempted, not a resumable frontier.</p>
+<pre class="mermaid"><code>flowchart TD
+    U["User in Assimilation dialog&lt;br/&gt;URL/file + depth 0–3 + duration"]
+    UI["KnowledgeImport.tsx&lt;br/&gt;POST /api/knowledge/assimilation&lt;br/&gt;{ request, crawl_depth, duration_seconds | unlimited }"]
+    API["knowledge_import_api.py&lt;br/&gt;DeepAssimilateIn&lt;br/&gt;clamp depth to 0–3 · start background job"]
+    RUN["assimilation.run&lt;br/&gt;detect direct URL/file"]
+    ROOT["Read supplied source&lt;br/&gt;level 0 · write notes&lt;br/&gt;collect discovered URLs"]
+    DEPTH{"crawl_depth &gt; 0&lt;br/&gt;and links exist?"}
+    CRAWL["assimilation._crawl_direct&lt;br/&gt;breadth-first levels 1…selected depth"]
+    SAFE["clean URL + check_url&lt;br/&gt;cleaned URL dedupe / safety"]
+    INGEST["ingest each discovered URL&lt;br/&gt;write notes · collect its links"]
+    NEXT{"Another level allowed&lt;br/&gt;and discovered links remain?"}
+    RESULT["Crawl levels&lt;br/&gt;processed / miss_info&lt;br/&gt;parent / discovered URLs"]
+    MANIFEST["crawl_state.save&lt;br/&gt;.assimilation/source.json&lt;br/&gt;depth + levels + status + history"]
+    RESEARCH["Plan follow-up questions&lt;br/&gt;separate web-search research"]
+    EVAL["Judge coverage&lt;br/&gt;more research if needed"]
+    NOTES[("Linked knowledge notes&lt;br/&gt;+ overview")]
+    JOBS["Jobs UI&lt;br/&gt;current crawling level&lt;br/&gt;selected vs highest attempted depth"]
+
+    U --&gt; UI --&gt; API --&gt; RUN --&gt; ROOT --&gt; DEPTH
+    DEPTH -- "no" --&gt; RESEARCH
+    DEPTH -- "yes" --&gt; CRAWL --&gt; SAFE --&gt; INGEST --&gt; RESULT --&gt; MANIFEST
+    RESULT --&gt; NEXT
+    NEXT -- "yes" --&gt; SAFE
+    NEXT -- "no" --&gt; RESEARCH
+    RESEARCH --&gt; EVAL --&gt; NOTES
+    INGEST --&gt; NOTES
+    MANIFEST --&gt; JOBS
+    API -. background progress .-&gt; JOBS</code></pre>
+<hr />
+<h2 id="3-module-dependency-layers">3. Module dependency layers<a class="headerlink" href="#3-module-dependency-layers" title="Permanent link">&para;</a></h2>
+<p>Each layer only imports from the layers below it, which keeps the Markdown
+files authoritative and the derived data rebuildable.</p>
+<pre class="mermaid"><code>flowchart LR
+    subgraph L1["Layer 1 — primitives"]
+        P1["parser.py"]
+        P2["validation.py"]
+        P3["db.py"]
+        P4["budget.py"]
+    end
+    subgraph L2["Layer 2 — storage"]
+        S1["storage.py"]
+        S2["sync.py"]
+        S3["watch.py"]
+    end
+    subgraph L3["Layer 3 — derived data"]
+        D1["semantic.py"]
+        D2["quality.py"]
+        D3["distill.py"]
+        D4["relations.py"]
+    end
+    subgraph L4["Layer 4 — retrieval"]
+        R1["recall.py"]
+        R2["advanced_search.py"]
+        R3["graph.py"]
+        R4["path_reasoning.py"]
+        R5["decision.py"]
+        R6["decay.py"]
+        R7["relevance.py"]
+    end
+    subgraph L5["Layer 5 — workflows"]
+        W1["ingest/*"]
+        W2["assimilation.py"]
+        W3["ai_resolve.py"]
+        W4["merge_journal.py"]
+        W5["evaluate.py"]
+        W6["tuning.py"]
+    end
+    subgraph L6["Layer 6 — surfaces"]
+        V1["tools/kb.py"]
+        V2["cli.py"]
+        V3["web/knowledge_*_api.py"]
+        V4["health.py · usage.py · benchmarks.py · overview.py"]
+    end
+
+    L1 --&gt; L2 --&gt; L3 --&gt; L4 --&gt; L5 --&gt; L6</code></pre>
+<hr />
+<h2 id="4-module-function-reference">4. Module → function reference<a class="headerlink" href="#4-module-function-reference" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Key functions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>parser.py</code></td>
+<td><code>parse_note</code>, <code>parse_frontmatter</code>, <code>parse_observations</code>, <code>parse_relations</code>, <code>extract_body</code></td>
+</tr>
+<tr>
+<td><code>validation.py</code></td>
+<td><code>normalize_note_input</code></td>
+</tr>
+<tr>
+<td><code>storage.py</code></td>
+<td><code>write_note</code>, <code>write_notes_batch</code>, <code>read_note</code>, <code>update_note</code>, <code>delete_note</code>, <code>list_notes</code>, <code>search_notes</code>, <code>get_all_tags</code>, <code>get_note_by_tag</code>, <code>validate_permalink</code></td>
+</tr>
+<tr>
+<td><code>sync.py</code></td>
+<td><code>sync_knowledge</code>, <code>sync_and_report</code>, <code>verify_sync</code>, <code>scan_markdown_files</code>, <code>detect_moves</code>, <code>detect_changes</code>, <code>resolve_forward_references</code>, <code>background_sync</code></td>
+</tr>
+<tr>
+<td><code>watch.py</code></td>
+<td><code>start_background</code>, <code>stop_background</code>, <code>classify</code>, <code>maybe_relevant</code>, <code>status</code></td>
+</tr>
+<tr>
+<td><code>budget.py</code></td>
+<td><code>background</code>, <code>foreground</code>, <code>acquire</code>, <code>release</code>, <code>checkpoint</code>, <code>retry_locked</code></td>
+</tr>
+<tr>
+<td><code>recall.py</code></td>
+<td><code>parallel_recall</code>, <code>_temporal_window</code>, <code>_temporal_search</code>, <code>_streams</code></td>
+</tr>
+<tr>
+<td><code>advanced_search.py</code></td>
+<td><code>search_advanced</code>, <code>SearchFilters</code>, <code>SearchResult</code>, <code>compute_embedding</code></td>
+</tr>
+<tr>
+<td><code>semantic.py</code></td>
+<td><code>search_entities</code>, <code>embed_notes</code>, <code>backfill_embeddings</code>, <code>rrf</code>, <code>fuse</code>, <code>vector_rank</code>, <code>embedding_status</code>, <code>start_background</code></td>
+</tr>
+<tr>
+<td><code>graph.py</code></td>
+<td><code>get_related_entities</code>, <code>get_entity_network</code>, <code>find_path</code>, <code>get_central_entities</code>, <code>build_context</code>, <code>get_backlinks</code>, <code>search_by_metadata</code></td>
+</tr>
+<tr>
+<td><code>path_reasoning.py</code></td>
+<td><code>find_paths</code>, <code>shortest_path</code></td>
+</tr>
+<tr>
+<td><code>decision.py</code></td>
+<td><code>assess_memory</code>, <code>rank_candidates</code>, <code>status</code>, <code>warm</code></td>
+</tr>
+<tr>
+<td><code>decay.py</code></td>
+<td><code>note_factor</code>, <code>fact_factor</code>, <code>half_life_for</code>, <code>last_used</code>, <code>digest</code>, <code>weekly_review</code></td>
+</tr>
+<tr>
+<td><code>relevance.py</code></td>
+<td><code>vote</code>, <code>feedback</code>, <code>rerank</code>, <code>autotune</code></td>
+</tr>
+<tr>
+<td><code>relations.py</code></td>
+<td><code>set_strength</code>, <code>strengthen_from_usage</code>, <code>set_type</code>, <code>add_link</code>, <code>apply</code>, <code>list_links</code></td>
+</tr>
+<tr>
+<td><code>quality.py</code></td>
+<td><code>normalize_category</code>, <code>merge_category</code>, <code>find_conflicts</code>, <code>resolve_conflict</code>, <code>find_duplicates</code>, <code>merge_notes</code>, <code>merge_identical</code>, <code>backfill_captured_at</code></td>
+</tr>
+<tr>
+<td><code>distill.py</code></td>
+<td><code>distill</code>, <code>list_facts</code>, <code>list_scenarios</code>, <code>get_persona</code>, <code>list_pages</code>, <code>drill_down</code>, <code>consolidation_proposals</code>, <code>status</code></td>
+</tr>
+<tr>
+<td><code>ai_resolve.py</code></td>
+<td><code>propose</code>, <code>apply</code></td>
+</tr>
+<tr>
+<td><code>merge_review.py</code></td>
+<td><code>review_candidate</code></td>
+</tr>
+<tr>
+<td><code>merge_journal.py</code></td>
+<td><code>apply_merge</code>, <code>rollback_merge</code>, <code>recover_operation</code>, <code>diagnose_operation</code>, <code>list_operations</code></td>
+</tr>
+<tr>
+<td><code>evaluate.py</code></td>
+<td><code>rule_issues</code>, <code>results</code>, <code>apply_fixes</code>, <code>start</code></td>
+</tr>
+<tr>
+<td><code>tuning.py</code></td>
+<td><code>kb_tuning_show</code>, <code>kb_tuning_set</code>, <code>decide</code>, <code>undo</code>, <code>ai_suggest</code>, <code>is_safe</code></td>
+</tr>
+<tr>
+<td><code>ingest/</code></td>
+<td><code>assimilate</code>, <code>import_file</code>, <code>read_document</code>, <code>analyze_repo</code>, <code>import_conversations</code>, <code>write_document_notes</code>, <code>redact</code>, <code>build_timeline</code></td>
+</tr>
+<tr>
+<td><code>assimilation.py</code></td>
+<td><code>plan_topic</code>, <code>plan_questions</code>, <code>_read_direct</code>, <code>_crawl_direct</code>, <code>search_pages</code>, <code>synthesise</code>, <code>evaluate</code>, <code>verify_against_source</code>, <code>run</code></td>
+</tr>
+<tr>
+<td><code>crawl_state.py</code></td>
+<td><code>save</code>, <code>load</code>, <code>list_manifests</code>, <code>crawl_id</code></td>
+</tr>
+<tr>
+<td><code>web/knowledge_import_api.py</code></td>
+<td><code>import_upload</code> (one or many files), <code>deep_assimilation</code>, <code>_max_running</code> (<code>knowledge.assimilation_max_jobs</code>), <code>_new_job</code>, <code>_start</code></td>
+</tr>
+<tr>
+<td><code>researcher.py</code></td>
+<td>knowledge-gap research loop</td>
+</tr>
+<tr>
+<td><code>health.py</code></td>
+<td><code>health</code>, <code>index_drift</code>, <code>links</code>, <code>conflicts</code>, <code>embeddings</code>, <code>watcher</code>, <code>trash</code>, <code>merge_operations</code></td>
+</tr>
+<tr>
+<td><code>usage.py</code></td>
+<td><code>record</code>, <code>query_log</code>, <code>stats</code>, <code>note_usage</code>, <code>snapshot</code>, <code>begin_turn</code>, <code>end_turn</code></td>
+</tr>
+<tr>
+<td><code>benchmarks.py</code></td>
+<td><code>compute</code>, <code>counts</code>, <code>clear_cache</code></td>
+</tr>
+<tr>
+<td><code>overview.py</code></td>
+<td><code>overview</code></td>
+</tr>
+<tr>
+<td><code>scope.py</code></td>
+<td><code>kb_user</code>, <code>for_turn</code>, <code>for_tool</code>, <code>migrate_internal_scopes</code></td>
+</tr>
+<tr>
+<td><code>extract.py</code></td>
+<td><code>save_items</code>, <code>existing_titles</code>, <code>parse_json_array</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="5-where-data-lives">5. Where data lives<a class="headerlink" href="#5-where-data-lives" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>What</th>
+<th>Path</th>
+<th>Rebuildable</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Notes of the shared base</td>
+<td><code>~/.myclaw/knowledge/default/*.md</code></td>
+<td>— (source of truth)</td>
+</tr>
+<tr>
+<td>Other bases</td>
+<td><code>~/.myclaw/knowledge/&lt;base&gt;/</code></td>
+<td>— (source of truth)</td>
+</tr>
+<tr>
+<td>Deleted and overwritten notes</td>
+<td><code>~/.myclaw/knowledge/&lt;base&gt;/.trash/</code></td>
+<td>no (kept forever)</td>
+</tr>
+<tr>
+<td>Merge snapshots and journal</td>
+<td><code>~/.myclaw/knowledge/&lt;base&gt;/.merge-journal/</code></td>
+<td>no (kept until purged)</td>
+</tr>
+<tr>
+<td>Search index (FTS, facts, links, dates)</td>
+<td><code>~/.myclaw/knowledge_&lt;base&gt;.db</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td>Embeddings</td>
+<td><code>note_vectors</code> in the same index DB</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>Distilled facts, scenarios, persona, pages</td>
+<td>distilled tables in the same index DB</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>Usage log</td>
+<td><code>~/.myclaw/knowledge-usage.db</code></td>
+<td>no (your data)</td>
+</tr>
+<tr>
+<td>Relevance feedback</td>
+<td><code>~/.myclaw/knowledge-feedback.db</code></td>
+<td>no (your data)</td>
+</tr>
+<tr>
+<td>Knowledge spaces and roles</td>
+<td><code>~/.myclaw/knowledge_spaces.db</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>Ingest run log</td>
+<td><code>~/.myclaw/logs/knowledge_ingest.jsonl</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>Assimilation crawl manifests</td>
+<td><code>~/.myclaw/knowledge/&lt;base&gt;/.assimilation/</code></td>
+<td>no (attempt history; not a resumable frontier)</td>
+</tr>
+<tr>
+<td>Embedding model cache</td>
+<td><code>~/.myclaw/models</code></td>
+<td>yes (re-downloadable)</td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": [], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

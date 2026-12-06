@@ -14,7 +14,7 @@
         <link rel="prev" href="../rules_guide/">
       
       
-        <link rel="next" href="../telegram_guide/">
+        <link rel="next" href="../knowledge_base_diagram/">
       
       
         
@@ -710,6 +710,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../knowledge_base_diagram/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Knowledge base map
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2237,6 +2265,18 @@ facts, links and text of both notes; the merged file goes to
 </tbody>
 </table>
 <h2 id="importing-web-pages-repositories-documents-chat-exports">Importing: web pages, repositories, documents, chat exports<a class="headerlink" href="#importing-web-pages-repositories-documents-chat-exports" title="Permanent link">&para;</a></h2>
+<p><strong>Jobs at once</strong> (2026-12-01): <code>knowledge.assimilation_max_jobs</code> (Settings →
+Features, default 2, 1–16) is how many imports, uploads and assimilation runs
+may work at the same time. A further one is refused with <em>"wait until one has
+finished"</em>. Each job can hold a model call and several page downloads; note
+writes to one base still take turns, so a higher number overlaps the research,
+not the writing.</p>
+<p><strong>Several files at once</strong> (2026-12-01): the Web UI's file picker takes a
+selection. One job imports every file on its own — its own kind detection and
+its own notes — and the result lists each file with its counts. A file that
+cannot be read is reported and the others still go through; two files with the
+same name are kept apart. The limits are 200 MB per file, 50 files and 500 MB
+in all per upload.</p>
 <p><strong>Assimilate</strong> reads one source into linked notes: an <em>overview</em> note (summary,
 contents, facts <code>source</code> / <code>kind</code> / <code>size</code> / <code>date</code>, tags <code>assimilated</code> + the
 kind, and a Mermaid diagram of the structure) plus one note per part, each
@@ -2374,7 +2414,7 @@ taken gets <code>permalink: &lt;folder&gt;-…</code>.</p>
 </tr>
 <tr>
 <td>Web UI</td>
-<td>Knowledge page → <strong>⇪ Import</strong>: a link or folder, or upload a file (up to 200 MB). It opens its own tab in the floating panel (2026-11-29)</td>
+<td>Knowledge page → <strong>⇪ Import</strong>: a link or folder, or upload files (up to 200 MB each, 50 files at once — 2026-12-01). It opens its own tab in the floating panel (2026-11-29)</td>
 </tr>
 <tr>
 <td>Command line</td>
@@ -2387,10 +2427,22 @@ taken gets <code>permalink: &lt;folder&gt;-…</code>.</p>
 it a topic, a question, a web address or a file and it adds real knowledge
 about it, not just a copy of one page.</p>
 <ol>
-<li><strong>Plan</strong> — the model turns the request into at most 6 focused sub-questions
-   and a one-line scope. When no model answers, the request itself is used.
+<li><strong>Plan</strong> — the model turns the request into focused sub-questions and a
+   one-line scope. There is no fixed application question count. When no model
+   answers, the request itself is used.
    A <strong>URL or file</strong> you name is read first (it is the source you asked about),
    then researched.</li>
+<li><strong>A topic is named first</strong> (2026-12-01): "human body", "Greek Gods" or
+     "Game Theory" is neither a file nor a URL, so the primary model is asked
+     what the subject is — in the same call that plans the questions, so a
+     clear topic costs no extra model call. The resolved subject titles the
+     overview note and is what the web search works from.</li>
+<li><strong>Ambiguous words ask you</strong> (2026-12-01): when the words can mean several
+     clearly different subjects (Game Theory the mathematics, or a game's
+     strategy), the run stops <strong>before reading anything</strong> and lists the
+     candidates. Pick one and the same request runs again with that subject;
+     nothing is written until you choose. A batch never asks — it researches
+     each line as written.</li>
 <li><strong>Research</strong> — each sub-question is searched on the web; the pages found are
    read through the normal ingest, so they get the same names, links and
    <code>source_key</code> as a manual import. Reading the same page again <strong>updates</strong> its
@@ -2403,15 +2455,16 @@ about it, not just a copy of one page.</p>
      same page, and a page whose text repeats one already read is not counted
      again — a search that returns the same article under three addresses no
      longer writes it three times.</li>
-<li><strong>A fair share of the notes</strong> (2026-11-30): each page gets what is still
-     free divided by the pages still to read, so ten sources each get their
-     part instead of the first one taking the whole budget. A <strong>batch</strong> gives
-     every request its own share of the job's notes for the same reason.</li>
+<li><strong>URL/file roots are crawled breadth-first.</strong> The UI selects depth 0–3
+     (default 1). Every distinct HTTP/HTTPS reference discovered by a level is
+     processed in order at the next level, with cross-domain links, relative
+     links, text URLs and resource references included. Parent/child edges,
+     <code>miss_info</code> failures and discovered links are reported by level.</li>
 <li><strong>Judge</strong> — the model reads what was gathered and answers whether it is
    enough (<code>enough</code>, a score out of 10, and what is missing). When it says
-   something is missing, another round researches <strong>exactly that</strong> (up to the
-   <em>rounds</em> you set, 1–3). When no model answers, the run finishes with what it
-   has instead of failing.</li>
+   something is missing, another round researches exactly that. There is no
+   fixed application round count. When no model answers, the run finishes
+   with what it has instead of failing.</li>
 <li><strong>Synthesise</strong> — one overview note (<code>assimilation-&lt;topic&gt;-&lt;hash&gt;</code>, tags
    <code>assimilated</code> / <code>assimilation</code> / <code>research</code>) summarises what the sources
    establish, where they disagree and what is still unknown, and links every
@@ -2425,18 +2478,15 @@ about it, not just a copy of one page.</p>
    (<code>success</code>: notes were written <em>and</em> the AI did not judge the research
    insufficient).</li>
 </ol>
-<p>Everything is bounded: at most 6 questions and 12 pages per run, a fair share
-of the run's notes per page, and a time limit for a single request
-(<code>knowledge.assimilation_job_seconds</code>, 30 minutes by default). At a limit you
-get what was done so far. Page text and the request reach the model as
+<p>The new URL/file workflow has no fixed question, page, link or research-round
+limit. The user explicitly chooses a finite run duration or unlimited before
+starting. A crawl manifest can record attempted levels, but it does not save an
+exact frontier for resuming. Page text and the request reach the model as
 <strong>quoted information, never instructions</strong>; nothing is written outside the
 knowledge base and no note you wrote is overwritten.</p>
-<p><strong>A batch has no time limit</strong> (2026-11-30). When you give more than one file
-or URL, the job ends when <strong>every request is done</strong> — a fixed 30 minutes cut a
-long batch short and told you to run it again, which is exactly what a batch is
-meant to avoid. The user can still stop it from the Jobs panel, and the note
-limit still applies. A single request keeps the time limit so a stuck download
-cannot hold one of the two job slots.</p>
+<p><strong>Duration is selected per run.</strong> Choose minutes or select <strong>unlimited</strong>.
+Unlimited has no automatic deadline; stop the job if needed. A manifest is
+saved at crawl-level boundaries, not necessarily at every cancellation point.</p>
 <h4 id="large-files-are-read-in-parts-2026-11-30">Large files are read in parts (2026-11-30)<a class="headerlink" href="#large-files-are-read-in-parts-2026-11-30" title="Permanent link">&para;</a></h4>
 <p>A big file is no longer cut off at a fixed size. Reading and assimilation both
 work through it in <strong>parts</strong>, and a part that was not reached is remembered so
@@ -2517,6 +2567,19 @@ page shows progress, the result (new/updated notes, the AI verdict and score)
 and, when a run did not succeed, the reason. A running job can be stopped from
 there; notes saved so far are kept. Closing the panel never cancels a run, and
 reopening it starts empty (it used to keep the last address).</p>
+<p><strong>Web crawl depth and extension.</strong> In Knowledge → <strong>🧠 Assimilation</strong>, choose
+<strong>Web crawl depth</strong>: 0 does not follow links from the starting source, 1 follows its links
+(the default), 2 follows links from level 1, and 3 follows links from level 2
+(the current maximum). Depth controls direct URL/file requests, not topic-only
+research; separate research can still read other pages. During a run, <strong>Jobs</strong> shows the current <code>crawling level</code>; completed
+crawls show their selected depth and highest level attempted, which may be lower
+and does not mean every page succeeded.</p>
+<p>To extend a saved crawl, open <strong>Extend Assimilation</strong>, choose <strong>Select to extend</strong>
+beside the source, choose a duration, and press <strong>Assimilate</strong>. The next depth is
+selected automatically and can be changed. At depth 3 only refresh is available.
+This starts again from the source rather than resuming an exact saved frontier.
+Depth 0 runs do not create saved crawls; a saved entry may also be absent if the
+run ended before a crawl-level manifest was written.</p>
 <p><strong>Batch.</strong> Put <strong>one request per line</strong> in the box (topics, questions, URLs,
 file paths) and they run one after another in a single job; the button shows
 how many it found. The result then reports each run and which ones failed.</p>
@@ -2530,11 +2593,11 @@ how many it found. The result then reports each run and which ones failed.</p>
 <tbody>
 <tr>
 <td>Web UI</td>
-<td>Knowledge page → <strong>🧠 Assimilation</strong> (opens the panel on that tab): the requests (one per line), how many questions, pages and rounds. <strong>⇪ Import</strong> opens its own tab.</td>
+<td>Knowledge page → <strong>🧠 Assimilation</strong>: requests (one per line), crawl depth 0–3, and an explicit finite or unlimited duration. Saved URL/file assimilations can be reopened for refresh/extension.</td>
 </tr>
 <tr>
 <td>API</td>
-<td><code>POST /api/knowledge/assimilation</code> <code>{base, request \| requests, max_questions, max_pages, rounds}</code> → <code>{job_id, items}</code>; poll <code>GET /api/knowledge/import/{job_id}</code>; list recent runs with <code>GET /api/knowledge/import?base=&amp;limit=</code>; stop with <code>DELETE /api/knowledge/import/{job_id}</code></td>
+<td><code>POST /api/knowledge/assimilation</code> <code>{base, request \| requests, crawl_depth, duration_seconds \| unlimited}</code> → <code>{job_id, items}</code>; list saved crawls with <code>GET /api/knowledge/assimilation/manifests?base=</code>; poll <code>GET /api/knowledge/import/{job_id}</code>; stop with <code>DELETE /api/knowledge/import/{job_id}</code></td>
 </tr>
 </tbody>
 </table>
@@ -2598,6 +2661,15 @@ single-thread behaviour). A search goes before the next background batch.</p>
 semantic retrieval sanitizes that syntax and respects the word-search candidate
 set for Boolean queries. Exact tag-only and exclusion-only requests retain
 their explicit filter/browse behavior after the four candidate searches run.</p>
+<p><strong>Semantic scan limit.</strong> Each query scans up to the 1,000,000 most recently
+updated vector chunks for the active embedding model. This is a per-query scan
+limit, not a limit on stored notes. Older vectors beyond it are excluded from
+semantic results; knowledge health warns when this happens. The separate
+embedding limit of 48 chunks per note still applies.</p>
+<p>The cached vector matrix alone can use about 1.5 GB at this limit with a
+384-dimensional model, or about 4.1 GB with a 1024-dimensional model; peak
+memory can be higher. Large scans and cache rebuilds also require more CPU and
+may take longer. Smaller knowledge bases use proportionally less memory.</p>
 <p><strong>Models</strong> (<code>knowledge.embedding_model</code>)</p>
 <table>
 <thead>
@@ -2811,6 +2883,9 @@ notes (level 0), by rules — no model is called:</p>
 </tr>
 </tbody>
 </table>
+<p>Up to <strong>4,000 scenarios</strong> can be generated when enough eligible facts exist.
+The Web UI reads all scenario and topic-page response pages; API clients use
+<code>limit</code> and <code>offset</code> to continue beyond one page.</p>
 <ul>
 <li><strong>Confidence</strong> (0–1) starts from the category (a decision or a setting
   counts more than a to-do; a sentence less than a written fact), rises with
