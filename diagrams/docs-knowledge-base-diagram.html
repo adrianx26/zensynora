@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Knowledge base — module and function map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="assets/theme.css" />
+</head>
+<body>
+<div class="page">
+<a class="back-link" href="index.html">← All diagrams</a>
+<div class="header">
+  <span class="dot"></span>
+  <h1 class="title">Knowledge base — module and function map</h1>
+</div>
+<p class="subtitle">2 diagram(s) extracted from <code>docs/knowledge_base_diagram.md</code></p>
+<div class="legend">
+  <div class="legend-item"><span class="legend-swatch external"></span>External / User</div>
+  <div class="legend-item"><span class="legend-swatch frontend"></span>Frontend / Gateway</div>
+  <div class="legend-item"><span class="legend-swatch backend"></span>Backend Service</div>
+  <div class="legend-item"><span class="legend-swatch database"></span>Database / Storage</div>
+</div>
+<div class="diagram-card">
+  <h2 class="diagram-title">1. Full lifecycle</h2>
+  <p class="diagram-desc">Solid arrows are data flow. Dotted arrows are control or limits (write budget, safety policy, scoping). Everything in **④ Index** is derived and can be rebuilt from **② Retain** — the Markdown files remain the only source of truth.</p>
+  <div class="mermaid">flowchart TB
+    subgraph I[&quot;① INTERFACES — how knowledge is reached&quot;]
+        direction LR
+        I_AG[&quot;Agent tools — tools/kb.py&lt;br/&gt;search_knowledge · read_knowledge · write_to_knowledge&lt;br/&gt;list_knowledge · get_knowledge_context · get_related_knowledge&lt;br/&gt;list_knowledge_tags · sync_knowledge_base&lt;br/&gt;knowledge_conflicts · resolve_knowledge_conflict&lt;br/&gt;knowledge_categories · find_duplicate_notes&lt;br/&gt;list_facts · list_scenarios · get_persona&lt;br/&gt;drill_down · distill_knowledge&quot;]
+        I_CLI[&quot;CLI — cli.py knowledge&lt;br/&gt;search · read · write · list · tags&lt;br/&gt;sync [--force] · embed · distill&lt;br/&gt;assimilate · import&quot;]
+        I_API[&quot;REST — web/knowledge_*_api.py&lt;br/&gt;note CRUD · search · graph · sync&lt;br/&gt;conflicts · duplicates · merge · evaluate&lt;br/&gt;facts · scenarios · persona · pages · drill&lt;br/&gt;import · assimilation · semantic&lt;br/&gt;tuning · usage · overview · benchmarks · health&quot;]
+        I_MCP[&quot;MCP — zensynora mcp-server&quot;]
+        I_SP[&quot;Knowledge Spaces — knowledge_spaces.py&lt;br/&gt;create_space · add_member · check_permission&lt;br/&gt;viewer / editor / admin&quot;]
+    end
+
+    subgraph R[&quot;② RETAIN — canonical Markdown source&quot;]
+        direction TB
+        R_VAL[&quot;validation.py&lt;br/&gt;normalize_note_input&lt;br/&gt;title max 120 · body max 200 KB · max 6 tags&quot;]
+        R_PAR[&quot;parser.py&lt;br/&gt;parse_note · parse_frontmatter&lt;br/&gt;parse_observations · parse_relations&lt;br/&gt;Observation · Relation · Note&quot;]
+        R_STO[&quot;storage.py&lt;br/&gt;write_note · write_notes_batch · read_note&lt;br/&gt;update_note · delete_note · list_notes&lt;br/&gt;search_notes · get_all_tags · get_note_by_tag&lt;br/&gt;validate_permalink · compute_file_checksum&quot;]
+        R_MD[(&quot;Markdown notes&lt;br/&gt;~/.myclaw/knowledge/BASE/*.md&lt;br/&gt;frontmatter · facts · links · tags&quot;)]
+        R_TR[(&quot;.trash/&lt;br/&gt;previous versions&lt;br/&gt;never erased&quot;)]
+        R_SYN[&quot;sync.py&lt;br/&gt;sync_knowledge · sync_and_report · verify_sync&lt;br/&gt;scan_markdown_files · detect_moves · detect_changes&lt;br/&gt;resolve_forward_references · background_sync&quot;]
+        R_BUD[&quot;budget.py&lt;br/&gt;background · foreground · acquire · release&lt;br/&gt;PRIO_SYNC before import before embed before distill&quot;]
+        R_WCH[&quot;watch.py&lt;br/&gt;start_background · classify · maybe_relevant&lt;br/&gt;watchfiles or polling&quot;]
+    end
+
+    subgraph G[&quot;③ INGEST and ASSIMILATION — bring outside knowledge in&quot;]
+        direction TB
+        G_RUN[&quot;ingest/run.py&lt;br/&gt;assimilate · import_file · run_bounded&quot;]
+        G_SRC[&quot;ingest/sources.py&lt;br/&gt;fetch_url · fetch_github · walk_folder&lt;br/&gt;local_source · download_document&quot;]
+        G_DOC[&quot;ingest/documents.py&lt;br/&gt;read_document · read_text_file&lt;br/&gt;split_markdown · markdown_table&quot;]
+        G_FMT[&quot;ingest/formats.py&lt;br/&gt;extract_elements · enrich_web_document&lt;br/&gt;youtube_transcript · normalize_date&quot;]
+        G_REP[&quot;ingest/repo.py&lt;br/&gt;analyze_repo · find_imports&lt;br/&gt;repo_diagram · unit_diagram · entry_file&quot;]
+        G_IMP[&quot;ingest/importers.py&lt;br/&gt;import_conversations · import_claude_projects&lt;br/&gt;import_mcp_memory · import_markdown&quot;]
+        G_SAF[&quot;ingest/safety.py&lt;br/&gt;redact · clean_url · source_key&lt;br/&gt;check_policy · allowed_roots&quot;]
+        G_ENT[&quot;ingest/entities.py&lt;br/&gt;extract_entities · entity_note&lt;br/&gt;entity_relations · merge_entities&quot;]
+        G_TL[&quot;ingest/timeline.py&lt;br/&gt;build_timeline · timeline_facts&quot;]
+        G_NTS[&quot;ingest/notes.py&lt;br/&gt;plan_document · write_document_notes&lt;br/&gt;sections_diagram · chunk_text&quot;]
+        G_ASM[&quot;assimilation.py&lt;br/&gt;plan_topic · plan_questions&lt;br/&gt;research · evaluate · synthesise&lt;br/&gt;verify_against_source&quot;]
+        G_RES[&quot;researcher.py&lt;br/&gt;knowledge-gap web research&quot;]
+    end
+
+    subgraph X[&quot;④ INDEX — derived, rebuildable SQLite&quot;]
+        direction LR
+        X_DB[&quot;db.py · KnowledgeDB&lt;br/&gt;entities · observations · relations&lt;br/&gt;FTS5 BM25 · entity_metadata&quot;]
+        X_VEC[(&quot;note_vectors&lt;br/&gt;chunked embeddings&quot;)]
+        X_QLT[(&quot;quality tables&lt;br/&gt;categories · conflicts&lt;br/&gt;relation_strength&quot;)]
+        X_DST[(&quot;distilled tables&lt;br/&gt;facts L1 · scenarios L2&lt;br/&gt;persona L3 · pages&quot;)]
+        X_USG[(&quot;usage log&lt;br/&gt;knowledge-usage.db&quot;)]
+        X_FB[(&quot;feedback&lt;br/&gt;knowledge-feedback.db&quot;)]
+    end
+
+    subgraph C[&quot;⑤ RECALL — four parallel strategies, one fused result&quot;]
+        direction TB
+        C_Q[&quot;Query&lt;br/&gt;AND/OR/NOT · quoted phrase · pyth* · tag:x · memory://&quot;]
+        C_PR[&quot;recall.py · parallel_recall&lt;br/&gt;bounded by recall_timeout_seconds, default 1.5 s&quot;]
+        C_FTS[&quot;Word / BM25&lt;br/&gt;storage.search_notes&lt;br/&gt;advanced_search.search_advanced&quot;]
+        C_SEM[&quot;Semantic&lt;br/&gt;semantic.search_entities&lt;br/&gt;FastEmbed ONNX · rrf · fuse&quot;]
+        C_GRP[&quot;Graph&lt;br/&gt;graph.get_related_entities&lt;br/&gt;get_entity_network · get_backlinks&lt;br/&gt;path_reasoning.find_paths&quot;]
+        C_TMP[&quot;Temporal&lt;br/&gt;_temporal_window · _temporal_search&lt;br/&gt;captured_at else updated_at&quot;]
+        C_FUS[&quot;Fuse and dedupe&lt;br/&gt;strategy attribution · partial status&quot;]
+        C_DEC[&quot;decision.py&lt;br/&gt;assess_memory · rank_candidates&lt;br/&gt;rules / local / rules_then_local · 900 ms&quot;]
+        C_CTX[&quot;Context budget&lt;br/&gt;context_budget.py&lt;br/&gt;about 2000 chars · 500-char snippets · 3 facts&quot;]
+        C_ANS[&quot;Agent answer&quot;]
+    end
+
+    subgraph F[&quot;⑥ REFLECT — deterministic distillation L0 to L3&quot;]
+        direction LR
+        F_L0[(&quot;L0 notes&quot;)]
+        F_L1[&quot;L1 facts&lt;br/&gt;distill.list_facts&lt;br/&gt;dedupe · confidence · provenance&quot;]
+        F_L2[&quot;L2 scenarios&lt;br/&gt;distill.list_scenarios&lt;br/&gt;clusters of related facts&quot;]
+        F_L3[&quot;L3 persona&lt;br/&gt;distill.get_persona&quot;]
+        F_PG[&quot;Topic pages&lt;br/&gt;distill.list_pages&quot;]
+        F_DD[&quot;drill_down&lt;br/&gt;fact to source lines&quot;]
+    end
+
+    subgraph Q[&quot;⑦ QUALITY and MAINTENANCE — explicit, reviewable&quot;]
+        direction TB
+        Q_QC[&quot;quality.py&lt;br/&gt;normalize_category · list_categories · merge_category&lt;br/&gt;find_conflicts · list_conflicts · resolve_conflict&lt;br/&gt;find_duplicates · merge_notes · merge_identical&lt;br/&gt;backfill_captured_at&quot;]
+        Q_AIR[&quot;ai_resolve.py&lt;br/&gt;propose · apply&lt;br/&gt;model chooses, never writes&quot;]
+        Q_MRV[&quot;merge_review.py&lt;br/&gt;review_candidate&lt;br/&gt;read-only pass / hold / reject&quot;]
+        Q_MJ[&quot;merge_journal.py&lt;br/&gt;apply_merge · rollback_merge&lt;br/&gt;recover_operation · diagnose_operation&lt;br/&gt;.merge-journal/ snapshots&quot;]
+        Q_EV[&quot;evaluate.py&lt;br/&gt;rule_issues · results · apply_fixes&lt;br/&gt;trash_note · remove_link · remove_tag&quot;]
+    end
+
+    subgraph T[&quot;⑧ TUNING and RANKING&quot;]
+        direction LR
+        T_TUN[&quot;tuning.py&lt;br/&gt;PARAMS hard and safe limits&lt;br/&gt;kb_tuning_show · kb_tuning_set&lt;br/&gt;decide · undo · ai_suggest&quot;]
+        T_DEC[&quot;decay.py&lt;br/&gt;note_factor · fact_factor · half_life_for&lt;br/&gt;evergreen · decay_floor · weekly_review&quot;]
+        T_REL[&quot;relevance.py&lt;br/&gt;vote · feedback · rerank · autotune&lt;br/&gt;thumbs up / down · MRR&quot;]
+        T_RLS[&quot;relations.py&lt;br/&gt;strength 1-5 · set_strength&lt;br/&gt;strengthen_from_usage · set_type · add_link&quot;]
+    end
+
+    subgraph O[&quot;⑨ OPERATIONS and OBSERVABILITY&quot;]
+        direction LR
+        O_HLT[&quot;health.py&lt;br/&gt;index_drift · links · conflicts&lt;br/&gt;embeddings · watcher · trash · merge_operations&quot;]
+        O_DOC[&quot;doctor/checks_knowledge.py&quot;]
+        O_USE[&quot;usage.py&lt;br/&gt;record · query_log · stats&lt;br/&gt;note_usage · snapshot&quot;]
+        O_BEN[&quot;benchmarks.py&lt;br/&gt;compute · counts&lt;br/&gt;density · hubs · growth&quot;]
+        O_OVR[&quot;overview.py&lt;br/&gt;overview · 7/30-day change&quot;]
+        O_SCP[&quot;scope.py&lt;br/&gt;kb_user · for_turn · for_tool&lt;br/&gt;internal ids map to default&quot;]
+    end
+
+    I_AG --&gt; R_VAL
+    I_CLI --&gt; R_VAL
+    I_API --&gt; R_VAL
+    I_MCP --&gt; I_AG
+    I_SP --&gt; I_API
+    I_AG --&gt; C_Q
+    I_CLI --&gt; C_Q
+    I_API --&gt; C_Q
+
+    R_VAL --&gt; R_PAR --&gt; R_STO --&gt; R_MD
+    R_STO --&gt; R_TR
+    R_MD --&gt; R_SYN --&gt; X_DB
+    R_WCH --&gt; R_SYN
+    R_BUD -.-&gt; R_SYN
+    R_BUD -.-&gt; R_WCH
+
+    G_RUN --&gt; G_NTS --&gt; R_STO
+    G_SRC --&gt; G_DOC --&gt; G_FMT --&gt; G_NTS
+    G_REP --&gt; G_NTS
+    G_IMP --&gt; G_NTS
+    G_SAF -.-&gt; G_SRC
+    G_SAF -.-&gt; G_IMP
+    G_ENT --&gt; G_NTS
+    G_TL --&gt; G_NTS
+    G_ASM --&gt; G_RUN
+    G_RES --&gt; G_ASM
+
+    R_MD --&gt; X_DB
+    R_MD --&gt; X_VEC
+    X_DB --&gt; X_QLT
+    X_DB --&gt; X_DST
+
+    X_DB --&gt; C_FTS
+    X_VEC --&gt; C_SEM
+    X_DB --&gt; C_GRP
+    X_DB --&gt; C_TMP
+    C_Q --&gt; C_PR
+    C_PR --&gt; C_FTS
+    C_PR --&gt; C_SEM
+    C_PR --&gt; C_GRP
+    C_PR --&gt; C_TMP
+    C_FTS --&gt; C_FUS
+    C_SEM --&gt; C_FUS
+    C_GRP --&gt; C_FUS
+    C_TMP --&gt; C_FUS
+    C_FUS --&gt; C_DEC --&gt; C_CTX --&gt; C_ANS
+    X_DST --&gt; C_CTX
+
+    R_MD --&gt; F_L0
+    F_L0 --&gt; F_L1 --&gt; F_L2 --&gt; F_L3
+    F_L1 --&gt; F_PG
+    F_L2 --&gt; F_PG
+    F_L1 --&gt; F_DD
+    F_L3 --&gt; X_DST
+
+    X_QLT --&gt; Q_QC
+    Q_QC --&gt; Q_AIR --&gt; Q_MRV --&gt; Q_MJ --&gt; R_MD
+    Q_QC --&gt; Q_EV --&gt; R_MD
+
+    T_TUN --&gt; C_DEC
+    T_DEC --&gt; C_DEC
+    T_REL --&gt; C_SEM
+    T_RLS --&gt; C_GRP
+    X_USG --&gt; T_DEC
+    X_FB --&gt; T_REL
+
+    X_DB --&gt; O_HLT
+    O_HLT --&gt; O_DOC
+    X_USG --&gt; O_USE
+    O_USE --&gt; O_BEN --&gt; O_OVR
+    O_SCP --&gt; C_PR</div>
+</div>
+<div class="diagram-card">
+  <h2 class="diagram-title">2. Module dependency layers</h2>
+  <p class="diagram-desc">Each layer only imports from the layers below it, which keeps the Markdown files authoritative and the derived data rebuildable.</p>
+  <div class="mermaid">flowchart LR
+    subgraph L1[&quot;Layer 1 — primitives&quot;]
+        P1[&quot;parser.py&quot;]
+        P2[&quot;validation.py&quot;]
+        P3[&quot;db.py&quot;]
+        P4[&quot;budget.py&quot;]
+    end
+    subgraph L2[&quot;Layer 2 — storage&quot;]
+        S1[&quot;storage.py&quot;]
+        S2[&quot;sync.py&quot;]
+        S3[&quot;watch.py&quot;]
+    end
+    subgraph L3[&quot;Layer 3 — derived data&quot;]
+        D1[&quot;semantic.py&quot;]
+        D2[&quot;quality.py&quot;]
+        D3[&quot;distill.py&quot;]
+        D4[&quot;relations.py&quot;]
+    end
+    subgraph L4[&quot;Layer 4 — retrieval&quot;]
+        R1[&quot;recall.py&quot;]
+        R2[&quot;advanced_search.py&quot;]
+        R3[&quot;graph.py&quot;]
+        R4[&quot;path_reasoning.py&quot;]
+        R5[&quot;decision.py&quot;]
+        R6[&quot;decay.py&quot;]
+        R7[&quot;relevance.py&quot;]
+    end
+    subgraph L5[&quot;Layer 5 — workflows&quot;]
+        W1[&quot;ingest/*&quot;]
+        W2[&quot;assimilation.py&quot;]
+        W3[&quot;ai_resolve.py&quot;]
+        W4[&quot;merge_journal.py&quot;]
+        W5[&quot;evaluate.py&quot;]
+        W6[&quot;tuning.py&quot;]
+    end
+    subgraph L6[&quot;Layer 6 — surfaces&quot;]
+        V1[&quot;tools/kb.py&quot;]
+        V2[&quot;cli.py&quot;]
+        V3[&quot;web/knowledge_*_api.py&quot;]
+        V4[&quot;health.py · usage.py · benchmarks.py · overview.py&quot;]
+    end
+
+    L1 --&gt; L2 --&gt; L3 --&gt; L4 --&gt; L5 --&gt; L6</div>
+</div>
+
+<div class="footer">
+  ZenSynora (MyClaw) <span class="sep">•</span> Architecture Diagrams <span class="sep">•</span> Generated from docs/knowledge_base_diagram.md
+</div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script>
+mermaid.initialize({
+  startOnLoad: true,
+  theme: 'base',
+  fontFamily: "'JetBrains Mono', 'Consolas', monospace",
+  securityLevel: 'loose',
+  themeVariables: {
+    background: '#0a0e14',
+    primaryColor: '#131924',
+    primaryTextColor: '#cbd5e1',
+    primaryBorderColor: '#22d3ee',
+    lineColor: '#64748b',
+    secondaryColor: '#0f141d',
+    tertiaryColor: '#0a0e14',
+    clusterBkg: 'rgba(15, 20, 29, 0.5)',
+    clusterBorder: '#2a3543',
+    edgeLabelBackground: '#0f141d',
+    nodeBorder: '#22d3ee',
+    mainBkg: '#131924',
+    titleColor: '#22d3ee',
+    actorBorder: '#22d3ee',
+    actorBkg: '#131924',
+    actorTextColor: '#cbd5e1',
+    actorLineColor: '#2a3543',
+    signalColor: '#cbd5e1',
+    signalTextColor: '#cbd5e1',
+    labelBoxBkgColor: '#131924',
+    labelBoxBorderColor: '#22d3ee',
+    labelTextColor: '#cbd5e1',
+    loopTextColor: '#cbd5e1',
+    noteBorderColor: '#a855f7',
+    noteBkgColor: '#131924',
+    noteTextColor: '#cbd5e1',
+    activationBkgColor: '#0f141d',
+    activationBorderColor: '#10b981'
+  },
+  flowchart: { curve: 'basis', padding: 16, htmlLabels: true },
+  sequence: { useMaxWidth: true, mirrorActors: false }
+});
+</script>
+</body>
+</html>
