@@ -38,12 +38,12 @@ logger = logging.getLogger(__name__)
 
 
 @contextmanager
-def _crawl_progress(budget: Any, level: int) -> Iterator[None]:
+def _crawl_progress(budget: Any, label: str) -> Iterator[None]:
     callback = getattr(budget, "_progress", None)
     if not callback:
         yield
         return
-    budget._progress = lambda text: callback(f"crawling level {level}: {text}")
+    budget._progress = lambda text: callback(f"{label}: {text}")
     try:
         yield
     finally:
@@ -900,10 +900,16 @@ async def run(config: Any, request: str, base: str = "default", *,
 
     # Crawl the user-provided source breadth-first. Search sources stay outside
     # this frontier and never become crawl roots.
-    if direct and crawl_depth > 0 and result.pages:
-        await _crawl_direct(
-            result.pages[0], base, ingest, budget, result, crawl_depth,
-            out_of_time, report)
+    if direct and result.pages:
+        if crawl_depth > 0:
+            await _crawl_direct(
+                result.pages[0], base, ingest, budget, result, crawl_depth,
+                out_of_time, report)
+        else:
+            result.crawl_levels = [{
+                "level": 0, "count": 1,
+                "items": [{"url": result.pages[0]["url"], "status": "processed"}],
+            }]
 
     # 2026-11-29: the AI decides whether the research is enough. When it says
     # something is missing, one more round researches exactly that (bounded by
@@ -1122,28 +1128,39 @@ async def _crawl_direct(root: Dict[str, Any], base: str, ingest: Any,
     current = [(url, root_source) for url in root.get("discovered_urls") or []]
     levels: List[Dict[str, Any]] = [{
         "level": 0,
+        "count": 1,
         "items": [{"url": root_source, "status": "processed",
                    "discovered_urls": list(root.get("discovered_urls") or [])}],
     }]
+    report("crawling level 0: 1 page")
     for level in range(1, min(3, int(depth)) + 1):
-        items: List[Dict[str, Any]] = []
-        next_level: List[Tuple[str, str]] = []
+        frontier: List[Tuple[str, str]] = []
         for raw, parent in current:
-            if out_of_time():
-                result.stopped = result.stopped or "time limit reached or cancelled"
-                break
             url = clean_url(str(raw or "").strip())
             if not url or url in seen:
                 continue
             seen.add(url)
+            frontier.append((url, parent))
+
+        total = len(frontier)
+        report(f"crawling level {level}: {total} page(s) found")
+        items: List[Dict[str, Any]] = []
+        next_level: List[Tuple[str, str]] = []
+        stopped = False
+        for index, (url, parent) in enumerate(frontier, 1):
+            if out_of_time():
+                result.stopped = result.stopped or "time limit reached or cancelled"
+                stopped = True
+                break
+            label = f"crawling level {level} ({index}/{total} pages)"
             item: Dict[str, Any] = {
                 "url": url, "parent": parent, "status": "pending",
                 "discovered_urls": [],
             }
-            report(f"crawling level {level}: {url[:100]}")
+            report(f"{label}: {url[:100]}")
             try:
                 check_url(url)
-                with _crawl_progress(budget, level):
+                with _crawl_progress(budget, label):
                     run_result = await asyncio.to_thread(ingest, url, base,
                                                          max(2, budget.room()), budget)
                 text = _page_text(run_result)
@@ -1170,10 +1187,16 @@ async def _crawl_direct(root: Dict[str, Any], base: str, ingest: Any,
                 item["reason"] = str(exc)[:300]
                 result.errors.append(f"{url}: {item['reason']}")
             items.append(item)
-        levels.append({"level": level, "items": items})
+        levels.append({"level": level, "count": total, "items": items})
         _save_crawl_manifest(base, root_source, depth, levels, out_of_time())
         current = next_level
-        if out_of_time() or not current:
+        if stopped or out_of_time():
+            break
+        if not current:
+            # Keep explicit zeroes for selected depths with no discovered pages.
+            for empty_level in range(level + 1, min(3, int(depth)) + 1):
+                report(f"crawling level {empty_level}: 0 page(s) found")
+                levels.append({"level": empty_level, "count": 0, "items": []})
             break
     result.crawl_depth = min(3, int(depth))
     result.crawl_levels = levels

@@ -746,7 +746,11 @@ reopening it starts empty (it used to keep the last address).
 (the default), 2 follows links from level 1, and 3 follows links from level 2
 (the current maximum). Depth controls direct URL/file requests, not topic-only
 research; separate research can still read other pages. During a run, **Jobs** shows the current `crawling level`; completed
-crawls show their selected depth and highest level attempted, which may be lower
+crawls show the selected depth, highest level attempted and the number of pages
+found and attempted at each level. Progress includes the current page number
+within its level.
+There is no per-level page-count cap; the selected run duration and cancellation
+still apply. The highest level attempted may be lower than the selected depth,
 and does not mean every page succeeded.
 
 To extend a saved crawl, open **Extend Assimilation**, choose **Select to extend**

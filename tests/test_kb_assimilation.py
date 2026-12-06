@@ -277,6 +277,7 @@ def test_direct_source_crawls_discovered_urls_breadth_first(home, monkeypatch):
         "https://example.com/b", "https://example.com/c",
     ]
     assert [level["level"] for level in result.crawl_levels] == [0, 1, 2]
+    assert [level["count"] for level in result.crawl_levels] == [1, 2, 1]
     from myclaw.knowledge.crawl_state import load
 
     saved = load("default", "https://example.com/root")
@@ -329,14 +330,43 @@ def test_crawl_level_survives_real_ingest_progress_and_errors(home, monkeypatch)
         budget=budget, crawl_depth=2, seconds=30,
     ))
 
-    for level in range(3):
-        assert f"crawling level {level}: fetching the page" in events
-        assert f"crawling level {level}: writing notes" in events
+    assert "crawling level 0: 1 page" in events
+    assert "crawling level 1: 2 page(s) found" in events
+    assert "crawling level 2: 1 page(s) found" in events
+    assert any("crawling level 1 (1/2 pages): fetching the page" in event for event in events)
+    assert any("crawling level 1 (2/2 pages): writing notes" in event for event in events)
+    assert any("crawling level 2 (1/1 pages): fetching the page" in event for event in events)
+    assert any("crawling level 2 (1/1 pages): writing notes" in event for event in events)
     assert any("fetch failed" in error for error in result.errors)
     assert "checking whether the research is enough" in events
     assert budget._progress is callback
     budget.report("after crawl")
     assert events[-1] == "after crawl"
+
+
+def test_direct_crawl_has_no_page_cap_per_level(home, monkeypatch):
+    from myclaw.knowledge.assimilation import AssimilationResult, _crawl_direct
+    from myclaw.knowledge.ingest import IngestResult
+    from myclaw.knowledge.ingest import sources
+    from myclaw.knowledge.ingest.model import Budget
+
+    urls = [f"https://example.com/page-{index}" for index in range(205)]
+    monkeypatch.setattr(sources, "check_url", lambda url: ["203.0.113.10"])
+
+    def ingest(url, base, max_notes, budget):
+        return IngestResult(base=base, source=url, kind="web")
+
+    result = AssimilationResult(base="default", request="https://example.com/root")
+    events = []
+    asyncio.run(_crawl_direct(
+        {"url": "https://example.com/root", "discovered_urls": urls},
+        "default", ingest, Budget(max_notes=1000, seconds=30),
+        result, 1, lambda: False, events.append,
+    ))
+
+    assert result.crawl_levels[1]["count"] == 205
+    assert len(result.crawl_levels[1]["items"]) == 205
+    assert "crawling level 1: 205 page(s) found" in events
 
 
 # ── 2026-12-01: a topic is resolved by the model before the web is searched ──

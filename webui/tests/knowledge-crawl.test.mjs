@@ -34,21 +34,22 @@ const renderJobs = jobs => renderToStaticMarkup(React.createElement(KnowledgeJob
 
 test('job progress and finished results distinguish attempted from selected depth', () => {
   const html = renderJobs([
-    { ...job, id: 'running', status: 'running', progress: 'crawling level 2: https://example.com' },
+    { ...job, id: 'running', status: 'running', progress: 'crawling level 2 (1/3 pages): https://example.com' },
     { ...job, result: { created: 1, updated: 0, crawl_depth: 3, crawl_levels: [
-      { level: 0, items: [{ status: 'processed' }] },
-      { level: 1, items: [{ status: 'miss_info' }] },
-      { level: 2, items: [] },
+      { level: 0, count: 1, items: [{ status: 'processed' }] },
+      { level: 1, count: 1, items: [{ status: 'miss_info' }] },
+      { level: 2, count: 0, items: [] },
     ] } },
   ]);
   assert.match(html, /crawling level 2/);
   assert.match(html, /crawl depth selected 3, highest level attempted 1/);
+  assert.match(html, /pages per level: L0 1 found \(1 attempted\), L1 1 found \(1 attempted\), L2 0 found \(0 attempted\), L3 not reached/);
 });
 
 test('batch crawl results identify each source without inventing a depth for topics', () => {
   const html = renderJobs([{ ...job, result: { batch: true, created: 1, updated: 0, runs: [
     { request: 'https://example.com', success: true, crawl_depth: 2, crawl_levels: [
-      { level: 0, items: [{}] }, { level: 1, items: [{}] },
+      { level: 0, count: 1, items: [{}] }, { level: 1, count: 1, items: [{}] },
     ] },
     { request: 'topic', success: true, crawl_depth: 0, crawl_levels: [] },
   ] } }]);

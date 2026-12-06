@@ -78,7 +78,17 @@ function crawlSummary(result: Record<string, unknown> | null): string[] {
     if (!attempted.length) return [];
     const highest = Math.max(...attempted.map(level => level.level as number));
     const source = result.batch ? `${String(run.request || 'Source')}: ` : '';
-    return [`${source}crawl depth selected ${run.crawl_depth}, highest level attempted ${highest}`];
+    const levels = run.crawl_levels as { level: number; count?: number; items: unknown[] }[];
+    const counts = Array.from({ length: Math.min(3, run.crawl_depth) + 1 }, (_, level) => {
+      const current = levels.find(item => item.level === level);
+      if (!current) return `L${level} not reached`;
+      const count = typeof current.count === 'number' ? current.count : current.items.length;
+      return `L${level} ${count} found (${current.items.length} attempted)`;
+    }).join(', ');
+    return [
+      `${source}crawl depth selected ${run.crawl_depth}, highest level attempted ${highest}`,
+      `${source}pages per level: ${counts}`,
+    ];
   });
 }
 

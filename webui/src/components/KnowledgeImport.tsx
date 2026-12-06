@@ -72,7 +72,7 @@ interface AssimilationResult {
   ambiguous?: boolean;
   needs_clarification?: boolean;
   crawl_depth?: number;
-  crawl_levels?: { level: number; items: {
+  crawl_levels?: { level: number; count?: number; items: {
     url: string; parent?: string; status: string; reason?: string; discovered_urls?: string[]
   }[] }[];
 }
@@ -246,20 +246,24 @@ const AssimilationSummary: React.FC<{
     {(result.crawl_levels?.length ?? 0) > 0 && (
       <details open>
         <summary className="small">Crawl levels (depth {result.crawl_depth ?? 0})</summary>
-        {result.crawl_levels?.map(level => (
-          <div key={level.level} className="small">
-            <b>Level {level.level}</b>
-            <ul style={{ marginTop: 4 }}>
-              {level.items.map((item, i) => (
-                <li key={`${level.level}-${i}`}>
-                  <a href={item.url} target="_blank" rel="noreferrer">{item.url}</a>
-                  {' — '}{item.status}
-                  {item.reason ? `: ${item.reason}` : ''}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+        {Array.from({ length: Math.min(3, result.crawl_depth ?? 0) + 1 }, (_, levelNumber) => {
+          const level = result.crawl_levels?.find(item => item.level === levelNumber);
+          if (!level) return <div key={levelNumber} className="small"><b>Level {levelNumber} — not reached</b></div>;
+          return (
+            <div key={level.level} className="small">
+              <b>Level {level.level} ({level.count ?? level.items.length} found, {level.items.length} attempted)</b>
+              <ul style={{ marginTop: 4 }}>
+                {level.items.map((item, i) => (
+                  <li key={`${level.level}-${i}`}>
+                    <a href={item.url} target="_blank" rel="noreferrer">{item.url}</a>
+                    {' — '}{item.status}
+                    {item.reason ? `: ${item.reason}` : ''}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
       </details>
     )}
     {result.skipped.length > 0 && (
