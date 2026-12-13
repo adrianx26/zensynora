@@ -52,6 +52,7 @@ PRIO_SYNC = 10        # file watcher, background sync (a user is waiting for the
 PRIO_INGEST = 20      # imports / assimilate jobs
 PRIO_SEMANTIC = 30    # embedding batches
 PRIO_DISTILL = 40     # distillation runs (long; yield to everyone)
+PRIO_MAINTENANCE = 50 # user maintenance yields to normal knowledge writers
 
 GLOBAL_SLOTS = 2              # background writers at once in this process (all bases)
 FOREGROUND_GRACE = 10.0       # a background writer waits at most this long for foreground writes

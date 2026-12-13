@@ -353,6 +353,38 @@ def sync(base, force):
     stats = sync_knowledge(base, force=force)
     click.echo(f"✅ Sync complete: {stats['added'] + stats['updated'] + stats['deleted']} changes")
 
+@knowledge.command(name="maintain")
+@_BASE_OPTION
+@click.option(
+    "--action",
+    "actions",
+    multiple=True,
+    type=click.Choice(["quick_check", "optimize", "analyze", "checkpoint", "vacuum"]),
+    help="Maintenance action; repeat for several. Defaults to the safe optimization set.",
+)
+@click.option("--confirm-vacuum", is_flag=True, help="Confirm the exclusive VACUUM operation.")
+def maintain(base, actions, confirm_vacuum):
+    """Check, optimize and compact the knowledge index."""
+    from .knowledge.maintenance import DEFAULT_ACTIONS, inspect_database, maintain_database
+
+    selected = actions or DEFAULT_ACTIONS
+    if "vacuum" in selected and not confirm_vacuum:
+        raise click.ClickException("VACUUM requires --confirm-vacuum.")
+    before = inspect_database(base)
+    click.echo(f"Index: {before['path']} ({before['total_bytes']} bytes)")
+    try:
+        result = maintain_database(
+            base,
+            selected,
+            vacuum_confirmed=confirm_vacuum,
+            progress=lambda phase: click.echo(f"→ {phase.replace('_', ' ')}…"),
+        )
+    except (OSError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    after = result["database"]
+    reclaimed = max(0, int(before["total_bytes"]) - int(after["total_bytes"]))
+    click.echo(f"✅ Maintenance complete: {after['total_bytes']} bytes ({reclaimed} bytes reclaimed)")
+
 @knowledge.command(name="embed")
 @_BASE_OPTION
 @click.option("--all", "all_notes", is_flag=True,

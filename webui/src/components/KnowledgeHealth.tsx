@@ -25,6 +25,26 @@ interface Health {
   };
 }
 
+interface MaintenanceJob {
+  status: 'running' | 'done' | 'error' | 'stopped';
+  phase: string;
+  error: string | null;
+  actions: string[];
+}
+interface Maintenance {
+  database: {
+    exists: boolean;
+    path: string;
+    size_bytes: number;
+    wal_bytes: number;
+    free_pages: number;
+    reclaimable_bytes: number;
+    free_disk_bytes?: number;
+    vacuum_supported: boolean;
+  };
+  job: MaintenanceJob | null;
+}
+
 const POLL_MS = 15000;
 
 function clock(ts: number | null): string {
@@ -35,29 +55,141 @@ function clock(ts: number | null): string {
 const KnowledgeHealth: React.FC<{ base: string; reloadKey: unknown; onReindexed: () => void }> = ({ base, reloadKey, onReindexed }) => {
   const [h, setH] = useState<Health | null>(null);
   const [open, setOpen] = useState(false);
+  const [maintenanceOpen, setMaintenanceOpen] = useState(false);
+  const [maintenance, setMaintenance] = useState<Maintenance | null>(null);
+  const [maintenanceError, setMaintenanceError] = useState<string | null>(null);
   const lastSeen = useRef<number | null>(null);
   const cb = useRef(onReindexed);
   useEffect(() => { cb.current = onReindexed; }, [onReindexed]);
 
   useEffect(() => {
     let live = true;
+    let controller: AbortController | null = null;
+    let timer: number | undefined;
     lastSeen.current = null;
-    const get = () => api<Health>(`/api/knowledge/health?base=${encodeURIComponent(base)}`)
-      .then(d => {
+    const get = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const d = await api<Health>(
+          `/api/knowledge/health?base=${encodeURIComponent(base)}`,
+          { signal: controller.signal, timeoutMs: 12000 },
+        );
         if (!live) return;
         setH(d);
         // the watcher re-indexed notes changed on disk: refresh the graph
         const ts = d.watcher?.last_reindex ?? null;
         if (ts && lastSeen.current !== null && ts > lastSeen.current) cb.current();
         lastSeen.current = ts ?? 0;
-      })
-      .catch(() => { if (live) setH(null); });
-    get();
-    const t = window.setInterval(() => { if (!document.hidden) get(); }, POLL_MS);
-    return () => { live = false; window.clearInterval(t); };
+      } catch {
+        if (live) setH(null);
+      } finally {
+        if (live) {
+          timer = window.setTimeout(() => {
+            if (!document.hidden) void get();
+            else timer = window.setTimeout(() => void get(), POLL_MS);
+          }, POLL_MS);
+        }
+      }
+    };
+    void get();
+    return () => { live = false; controller?.abort(); if (timer !== undefined) window.clearTimeout(timer); };
   }, [base, reloadKey]);
 
-  if (!h) return null;
+  useEffect(() => {
+    if (!maintenanceOpen) return;
+    const controller = new AbortController();
+    void api<Maintenance>(
+      `/api/knowledge/maintenance?base=${encodeURIComponent(base)}`,
+      { signal: controller.signal, timeoutMs: 12000 },
+    )
+      .then(value => { setMaintenance(value); setMaintenanceError(null); })
+      .catch(e => { if ((e as Error).name !== 'AbortError') setMaintenanceError((e as Error).message); });
+    return () => controller.abort();
+  }, [base, maintenanceOpen]);
+
+  const maintenanceRunning = maintenance?.job?.status === 'running';
+  useEffect(() => {
+    if (!maintenanceOpen || !maintenanceRunning) return;
+    let live = true;
+    let controller: AbortController | null = null;
+    let timer: number | undefined;
+    const poll = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const value = await api<Maintenance>(
+          `/api/knowledge/maintenance?base=${encodeURIComponent(base)}`,
+          { signal: controller.signal, timeoutMs: 12000 },
+        );
+        if (live) setMaintenance(value);
+        if (live && value.job?.status === 'running') timer = window.setTimeout(poll, 1200);
+      } catch (e) {
+        if (live && (e as Error).name !== 'AbortError') setMaintenanceError((e as Error).message);
+      }
+    };
+    void poll();
+    return () => { live = false; controller?.abort(); if (timer !== undefined) window.clearTimeout(timer); };
+  }, [base, maintenanceOpen, maintenanceRunning]);
+
+  const runMaintenance = async (vacuum: boolean) => {
+    if (vacuum && !window.confirm('VACUUM exclusively rewrites the whole index. It can take time and needs free disk space. Continue?')) return;
+    setMaintenanceError(null);
+    try {
+      const result = await api<{ job: MaintenanceJob }>(
+        `/api/knowledge/maintenance?base=${encodeURIComponent(base)}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            actions: vacuum ? ['quick_check', 'vacuum', 'analyze', 'checkpoint'] : ['quick_check', 'optimize', 'analyze', 'checkpoint'],
+            vacuum_confirmed: vacuum,
+          }),
+          timeoutMs: 15000,
+        },
+      );
+      setMaintenance(current => current ? { ...current, job: result.job } : current);
+    } catch (e) {
+      setMaintenanceError((e as Error).message);
+    }
+  };
+
+  const maintenanceTools = (
+    <div style={{ flexBasis: '100%', marginTop: 4 }}>
+      <span className="muted">
+        Index {maintenance ? `${Math.round(maintenance.database.size_bytes / 1048576)} MB` : '…'}
+        {maintenance?.database.wal_bytes ? ` · WAL ${Math.round(maintenance.database.wal_bytes / 1048576)} MB` : ''}
+        {maintenance?.database.reclaimable_bytes ? ` · ${Math.round(maintenance.database.reclaimable_bytes / 1048576)} MB reclaimable` : ''}
+      </span>
+      {' '}
+      <button type="button" className="ghost-btn small-btn" disabled={!maintenance?.database.exists || maintenanceRunning}
+        onClick={() => void runMaintenance(false)} title="Check integrity, optimize queries, refresh statistics and trim the WAL">
+        {maintenanceRunning ? `Running ${maintenance?.job?.phase || 'maintenance'}…` : 'Optimize'}
+      </button>
+      {' '}
+      <button type="button" className="ghost-btn small-btn" disabled={!maintenance?.database.vacuum_supported || maintenanceRunning}
+        onClick={() => void runMaintenance(true)} title="Rewrite the index to reclaim unused pages; this operation is exclusive and slower">
+        Compact
+      </button>
+      {maintenance?.job && maintenance.job.status !== 'running' && (
+        <span className={maintenance.job.status === 'error' ? 'probe-err' : 'muted'}>
+          {' '} · {maintenance.job.status === 'done' ? 'maintenance complete' : maintenance.job.error || maintenance.job.status}
+        </span>
+      )}
+      {maintenanceError && <span className="probe-err"> · {maintenanceError}</span>}
+    </div>
+  );
+
+  if (!h) {
+    return (
+      <div className="kb-health small" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', alignItems: 'center', margin: '2px 0 6px' }}>
+        <span className="muted">Health status is temporarily unavailable.</span>
+        <button type="button" className="chip small-chip" onClick={() => setMaintenanceOpen(o => !o)} aria-expanded={maintenanceOpen}>
+          Database {maintenanceOpen ? '▴' : '▾'}
+        </button>
+        {maintenanceOpen && maintenanceTools}
+      </div>
+    );
+  }
   const w = h.watcher || ({} as Health['watcher']);
   const drift = (h.index?.missing || 0) + (h.index?.extra || 0) + (h.index?.changed || 0);
   const parts: React.ReactNode[] = [];
@@ -91,11 +223,15 @@ const KnowledgeHealth: React.FC<{ base: string; reloadKey: unknown; onReindexed:
         <button type="button" className="chip small-chip" onClick={() => setOpen(o => !o)} aria-expanded={open}
           style={{ color: '#d29922' }}>{h.warnings.length} warning{h.warnings.length === 1 ? '' : 's'} {open ? '▴' : '▾'}</button>
       )}
+      <button type="button" className="chip small-chip" onClick={() => setMaintenanceOpen(o => !o)} aria-expanded={maintenanceOpen}>
+        Database {maintenanceOpen ? '▴' : '▾'}
+      </button>
       {open && h.warnings.length > 0 && (
         <ul style={{ flexBasis: '100%', margin: '4px 0 0', paddingLeft: 18 }}>
           {h.warnings.map(x => <li key={x.id}>{x.text} — <span className="muted">{x.fix}</span></li>)}
         </ul>
       )}
+      {maintenanceOpen && maintenanceTools}
     </div>
   );
 };

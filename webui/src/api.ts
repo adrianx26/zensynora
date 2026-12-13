@@ -52,22 +52,47 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
+export interface ApiRequestInit extends RequestInit {
+  /** Abort an interactive read if the backend does not answer in this many ms. */
+  timeoutMs?: number;
+}
+
+export async function api<T = unknown>(path: string, init: ApiRequestInit = {}): Promise<T> {
   // 2026-10-27: marks requests from this UI; rule and code approvals need it.
   const headers = authHeaders(true);
-  const res = await fetch(`${getApiBase()}${path}`, {
-    ...init,
-    headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
-  });
-  if (!res.ok) {
-    let detail = `HTTP ${res.status}`;
-    try {
-      const body = await res.json();
-      if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
-    } catch { /* ignore */ }
-    throw new ApiError(res.status, detail);
+  const { timeoutMs, signal, ...requestInit } = init;
+  const controller = new AbortController();
+  let timedOut = false;
+  const forwardAbort = () => controller.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) forwardAbort();
+    else signal.addEventListener('abort', forwardAbort, { once: true });
   }
-  return res.json() as Promise<T>;
+  const timer = timeoutMs
+    ? window.setTimeout(() => { timedOut = true; controller.abort(new Error('Request timed out')); }, timeoutMs)
+    : null;
+  try {
+    const res = await fetch(`${getApiBase()}${path}`, {
+      ...requestInit,
+      signal: controller.signal,
+      headers: { ...headers, ...(requestInit.headers as Record<string, string> | undefined) },
+    });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const body = await res.json();
+        if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+      } catch { /* ignore */ }
+      throw new ApiError(res.status, detail);
+    }
+    return res.json() as Promise<T>;
+  } catch (error) {
+    if (timedOut) throw new ApiError(408, `The request took too long. Try again; the page is still responsive.`);
+    throw error;
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+    signal?.removeEventListener('abort', forwardAbort);
+  }
 }
 
 /** Download a file from the backend (sends the admin key, like api()). 2026-10-31 */

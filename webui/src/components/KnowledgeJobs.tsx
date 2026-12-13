@@ -96,9 +96,12 @@ const KnowledgeJobs: React.FC<Props> = ({ base, jobs, setJobs, onDone }) => {
   const [open, setOpen] = useState(true);
   const doneRef = useRef<Set<string>>(new Set());
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      const r = await api<{ jobs: KnowledgeJob[] }>(`/api/knowledge/import?base=${encodeURIComponent(base)}&limit=20`);
+      const r = await api<{ jobs: KnowledgeJob[] }>(
+        `/api/knowledge/import?base=${encodeURIComponent(base)}&limit=20`,
+        { signal, timeoutMs: 10000 },
+      );
       setJobs(r.jobs);
       let finished = false;
       for (const j of r.jobs) {
@@ -114,9 +117,21 @@ const KnowledgeJobs: React.FC<Props> = ({ base, jobs, setJobs, onDone }) => {
   // Poll while something runs; slower when everything is finished.
   const anyRunning = jobs.some(j => j.status === 'running');
   useEffect(() => {
-    load();
-    const iv = window.setInterval(load, anyRunning ? POLL_MS : 15000);
-    return () => window.clearInterval(iv);
+    let live = true;
+    let timer: number | undefined;
+    let controller: AbortController | null = null;
+    const poll = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      await load(controller.signal);
+      if (live) timer = window.setTimeout(poll, anyRunning ? POLL_MS : 15000);
+    };
+    void poll();
+    return () => {
+      live = false;
+      controller?.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, [load, anyRunning]);
 
   const cancel = async (id: string) => {

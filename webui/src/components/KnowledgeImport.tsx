@@ -311,26 +311,33 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
   useEffect(() => {
     if (!jobId) return;
     let stopped = false;
+    let controller: AbortController | null = null;
+    let timer: number | undefined;
     const poll = async () => {
       try {
-        const j = await api<ImportJob>(`/api/knowledge/import/${encodeURIComponent(jobId)}`);
+        controller?.abort();
+        controller = new AbortController();
+        const j = await api<ImportJob>(
+          `/api/knowledge/import/${encodeURIComponent(jobId)}`,
+          { signal: controller.signal, timeoutMs: 10000 },
+        );
         if (stopped) return;
         setJob(j);
         if (j.status !== 'running') {
           stopped = true;
-          clearInterval(iv);
           if (j.status === 'done' && doneRef.current !== j.id) {
             doneRef.current = j.id;
             onDone();
           }
+          return;
         }
       } catch (e) {
-        if (!stopped) setError(errorText(e));
+        if (!stopped && (e as Error).name !== 'AbortError') setError(errorText(e));
       }
+      if (!stopped) timer = window.setTimeout(poll, 1000);
     };
-    const iv = setInterval(poll, 1000);
-    poll();
-    return () => { stopped = true; clearInterval(iv); };
+    void poll();
+    return () => { stopped = true; controller?.abort(); if (timer !== undefined) window.clearTimeout(timer); };
   }, [jobId, onDone]);
 
   const close = useCallback(() => {

@@ -1074,9 +1074,9 @@ collected into one re-index (at most ~2 s after the first).
 * Command-line commands never watch; the switch only affects the Web UI.
 
 **Background work.** Everything that writes the index in the background — the
-watcher, imports, semantic-search embeddings, distillation, the gateway's
+watcher, imports, semantic-search embeddings, distillation, database maintenance, the gateway's
 periodic sync — shares one budget: **one background writer per knowledge base at
-a time**, in this order (watcher/sync → imports → embeddings → distillation).
+a time**, in this order (watcher/sync → imports → embeddings → distillation → maintenance).
 What you and the agents write (a note saved in the Web UI, `write_to_knowledge`)
 never waits for it: a background job lets it go first between two of its
 writes. When the database is busy anyway (another program), a write is retried
@@ -1100,6 +1100,23 @@ under a second):
 | .trash | more than 10 000 files or 500 MB | delete old versions by hand (ZenSynora never empties it) |
 
 API: `GET /api/knowledge/health?base=`.
+
+**Database maintenance.** The status line's **Database** panel shows the index
+and WAL sizes and can run a guarded integrity check, SQLite query optimization,
+statistics refresh and WAL checkpoint without blocking the Web UI. **Compact**
+also runs `VACUUM`; it requires confirmation and enough free disk space. The
+operation runs in the background, yields to normal knowledge writers and
+cooperatively stops between actions. You can use the same controls from a
+terminal:
+
+```text
+zensynora knowledge maintain [--base NAME]
+zensynora knowledge maintain --action vacuum --confirm-vacuum
+```
+
+Markdown notes remain the source of truth, so neither operation changes note
+content. API: `GET /api/knowledge/maintenance`, `POST` with `actions` and
+`vacuum_confirmed`, and `DELETE` to request a stop.
 
 ## Usage log and benchmarks
 

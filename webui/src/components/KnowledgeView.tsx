@@ -51,6 +51,8 @@ type ColorBy = 'group' | 'tag' | 'links' | 'none';
 const PALETTE = ['#58a6ff', '#3fb950', '#d29922', '#f778ba', '#a371f7', '#39c5cf', '#ff7b72', '#e3b341', '#7ee787', '#79c0ff'];
 const BASE_KEY = 'zensynora_kb_base';
 const VIEW_KEY = 'zensynora_kb_graph_view';   // 2026-10-31: colour, links, labels
+const GRAPH_RENDER_LIMIT = 1200;
+const NOTE_RENDER_LIMIT = 500;
 // Link-type colours: distinct from the note colours' blue so links stand out.
 const LINK_PALETTE = ['#e3b341', '#3fb950', '#f778ba', '#39c5cf', '#ff7b72', '#a371f7', '#7ee787', '#79c0ff', '#d29922', '#58a6ff'];
 
@@ -123,44 +125,102 @@ const KnowledgeView: React.FC = () => {
   const [graphStyle, setGraphStyle] = useState<GraphStyle>(prefs.style);
   const [spacing, setSpacing] = useState<GraphSpacing>(prefs.spacing);
   const [bigGraph, setBigGraph] = useState(false); // 2026-10-31: graph over the whole window
+  const [renderFullGraph, setRenderFullGraph] = useState(false);
+  const [noteRenderLimit, setNoteRenderLimit] = useState(NOTE_RENDER_LIMIT);
   const orphansAuto = useRef<string | null>(null); // base for which "hide unlinked" was set automatically
   const [edgeLabels, setEdgeLabels] = useState(false);
   const [paused, setPaused] = useState(false);
   const [sort, setSort] = useState<{ key: 'title' | 'observations' | 'degree' | 'updated'; dir: 1 | -1 }>({ key: 'degree', dir: -1 });
   const graphRef = useRef<GraphHandle>(null);
   const searchSeq = useRef(0); // 2026-10-24 (review): only the latest search answer is used
+  const basesController = useRef<AbortController | null>(null);
+  const graphController = useRef<AbortController | null>(null);
+  const detailController = useRef<AbortController | null>(null);
+  const baseRef = useRef(base);
 
   const loadBases = useCallback(async () => {
+    basesController.current?.abort();
+    const controller = new AbortController();
+    basesController.current = controller;
     try {
-      const r = await api<{ bases: { name: string; notes: number }[] }>('/api/knowledge/bases');
+      const r = await api<{ bases: { name: string; notes: number }[] }>(
+        '/api/knowledge/bases',
+        { signal: controller.signal, timeoutMs: 15000 },
+      );
+      if (controller !== basesController.current) return;
       setBases(r.bases);
-      if (!r.bases.some(b => b.name === base)) setBase('default');
-    } catch { /* shown by the graph load */ }
-  }, [base]);
+      if (!r.bases.some(b => b.name === baseRef.current)) setBase('default');
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') { /* shown by the graph load */ }
+    }
+  }, []);
 
   const load = useCallback(async () => {
+    graphController.current?.abort();
+    const controller = new AbortController();
+    graphController.current = controller;
     setLoading(true);
     setError(null);
     try {
-      setData(await api<GraphData>(`/api/knowledge/graph?base=${encodeURIComponent(base)}`));
+      const next = await api<GraphData>(
+        `/api/knowledge/graph?base=${encodeURIComponent(base)}`,
+        { signal: controller.signal, timeoutMs: 45000 },
+      );
+      if (controller === graphController.current) setData(next);
     } catch (e) {
-      setError((e as Error).message);
+      if ((e as Error).name !== 'AbortError' && controller === graphController.current) {
+        setError((e as Error).message);
+      }
     } finally {
-      setLoading(false);
+      if (controller === graphController.current) setLoading(false);
     }
   }, [base]);
 
   useEffect(() => { loadBases(); }, [loadBases]);
   const semantic = useSemanticStatus(base, data);
-  useEffect(() => { store(BASE_KEY, base); setSelected(null); setTagFilter([]); setRelFilter([]); setCatFilter([]); setSide(null); load(); }, [base, load]);
+  useEffect(() => {
+    baseRef.current = base;
+    store(BASE_KEY, base);
+    graphController.current?.abort();
+    detailController.current?.abort();
+    setData(null);
+    setLoading(false);
+    setSelected(null);
+    setTagFilter([]);
+    setRelFilter([]);
+    setCatFilter([]);
+    setSide(null);
+    setRenderFullGraph(false);
+    setNoteRenderLimit(NOTE_RENDER_LIMIT);
+  }, [base]);
+  useEffect(() => {
+    if (
+      (tab === 'graph' || tab === 'notes' || tab === 'tags')
+      && (!data || data.base !== base)
+    ) void load();
+  }, [tab, load, data, base]);
+  useEffect(() => () => {
+    basesController.current?.abort();
+    graphController.current?.abort();
+    detailController.current?.abort();
+  }, []);
 
   const loadDetail = useCallback(async (id: string) => {
+    detailController.current?.abort();
+    const controller = new AbortController();
+    detailController.current = controller;
     setDetailErr(null);
     try {
-      setDetail(await api<NoteDetail>(`/api/knowledge/note/${encodeURIComponent(id)}?base=${encodeURIComponent(base)}`));
+      const next = await api<NoteDetail>(
+        `/api/knowledge/note/${encodeURIComponent(id)}?base=${encodeURIComponent(base)}`,
+        { signal: controller.signal, timeoutMs: 30000 },
+      );
+      if (controller === detailController.current) setDetail(next);
     } catch (e) {
-      setDetail(null);
-      setDetailErr((e as Error).message);
+      if ((e as Error).name !== 'AbortError' && controller === detailController.current) {
+        setDetail(null);
+        setDetailErr((e as Error).message);
+      }
     }
   }, [base]);
 
@@ -175,25 +235,25 @@ const KnowledgeView: React.FC = () => {
     const q = query.trim();
     const seq = ++searchSeq.current;
     if (!q) { setHits(null); setSearchNote(null); return; }
+    const controller = new AbortController();
     const t = window.setTimeout(async () => {
       try {
         const r = await api<{ results: string[]; note?: string | null; partial?: boolean }>(
-          `/api/knowledge/search?base=${encodeURIComponent(base)}&q=${encodeURIComponent(q)}`);
+          `/api/knowledge/search?base=${encodeURIComponent(base)}&q=${encodeURIComponent(q)}`,
+          { signal: controller.signal, timeoutMs: 30000 },
+        );
         if (seq !== searchSeq.current) return; // a newer search was started meanwhile
         setSearchNote(r.partial ? (r.note || 'Some search strategies did not finish; these results are partial.') : null);
-        const ql = q.toLowerCase();
-        const s = new Set(r.results);
-        data?.nodes.forEach(n => { if (n.title.toLowerCase().includes(ql) || n.id.includes(ql)) s.add(n.id); });
-        setHits(s);
+        setHits(new Set(r.results));
       } catch (e) {
-        if (seq === searchSeq.current) {
+        if (seq === searchSeq.current && (e as Error).name !== 'AbortError') {
           setHits(new Set());
           setSearchNote((e as Error).message);
         }
       }
     }, 250);
-    return () => window.clearTimeout(t);
-  }, [query, base, data]);
+    return () => { window.clearTimeout(t); controller.abort(); };
+  }, [query, base]);
 
   // ── Filtered graph ──
   const view = useMemo(() => {
@@ -234,8 +294,18 @@ const KnowledgeView: React.FC = () => {
       edges.forEach(e => { linked.add(e.source); linked.add(e.target); });
       nodes = nodes.filter(n => linked.has(n.id) || n.id === selected);
     }
-    return { nodes, edges };
-  }, [data, tagFilter, catFilter, relFilter, hits, depth, selected, hideMissing, hideOrphans]);
+    let limited = false;
+    if (!renderFullGraph && nodes.length > GRAPH_RENDER_LIMIT) {
+      limited = true;
+      const selectedNode = selected ? nodes.find(n => n.id === selected) : undefined;
+      const ranked = [...nodes].sort((a, b) => b.degree - a.degree).slice(0, GRAPH_RENDER_LIMIT);
+      if (selectedNode && !ranked.some(n => n.id === selectedNode.id)) ranked[ranked.length - 1] = selectedNode;
+      nodes = ranked;
+      const ids = new Set(nodes.map(n => n.id));
+      edges = edges.filter(e => ids.has(e.source) && ids.has(e.target));
+    }
+    return { nodes, edges, limited, total: data.nodes.length };
+  }, [data, tagFilter, catFilter, relFilter, hits, depth, selected, hideMissing, hideOrphans, renderFullGraph]);
 
   useEffect(() => {
     const t = window.setTimeout(() => graphRef.current?.fit(), 60);
@@ -558,7 +628,15 @@ const KnowledgeView: React.FC = () => {
                   <button type="button" className="ghost-btn" onClick={() => graphRef.current?.reheat()} title="Lay the graph out again with the current style and spacing">⟳ Re-layout</button>
                 )}
               </div>
-              {data && view.nodes.length === 0 ? (
+              {view.limited && (
+                <div className="notice kb-graph-limit">
+                  Showing the {GRAPH_RENDER_LIMIT.toLocaleString()} most connected notes from {view.total.toLocaleString()} to keep the graph responsive.
+                  {' '}<button type="button" className="ghost-btn" onClick={() => setRenderFullGraph(true)}>Render all</button>
+                </div>
+              )}
+              {loading && !data ? (
+                <div className="kb-empty" role="status">Building the knowledge graph… The rest of the page remains available.</div>
+              ) : !loading && data && view.nodes.length === 0 ? (
                 <div className="kb-empty">
                   {data.stats.notes === 0
                     ? <>This knowledge base is empty. Agents add notes when they learn something (the <code>write_to_knowledge</code> tool), or click <b>+ New note</b>.</>
@@ -615,7 +693,7 @@ const KnowledgeView: React.FC = () => {
                 <div className="kb-row kb-head">
                   {sortBtn('title', 'Note')}<span>Tags</span>{sortBtn('observations', 'Facts')}{sortBtn('degree', 'Links')}{sortBtn('updated', 'Updated')}
                 </div>
-                {sortedNotes.map(n => (
+                {sortedNotes.slice(0, noteRenderLimit).map(n => (
                   <button type="button" key={n.id} className={`kb-row ${selected === n.id ? 'active' : ''}`} onClick={() => select(n.id)}>
                     <span className="kb-title"><span className="kb-swatch" style={{ background: colorOf(n) }} />{n.title}
                       {n.preview && <span className="muted small kb-preview">{n.preview}</span>}</span>
@@ -626,6 +704,12 @@ const KnowledgeView: React.FC = () => {
                   </button>
                 ))}
                 {sortedNotes.length === 0 && <div className="kb-empty">No notes{hits || tagFilter.length ? ' match the filters' : ' yet'}.</div>}
+                {sortedNotes.length > noteRenderLimit && (
+                  <div className="kb-empty">
+                    Showing {noteRenderLimit.toLocaleString()} of {sortedNotes.length.toLocaleString()} notes.
+                    {' '}<button type="button" className="ghost-btn" onClick={() => setNoteRenderLimit(n => n + NOTE_RENDER_LIMIT)}>Show more</button>
+                  </div>
+                )}
               </div>
             </div>
           )}

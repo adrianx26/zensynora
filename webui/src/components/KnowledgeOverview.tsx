@@ -70,24 +70,61 @@ const KnowledgeOverview: React.FC<{
 }> = ({ base, onOpenNote, onReviewDuplicates }) => {
   const [data, setData] = useState<Overview | null>(null);
   const [dups, setDups] = useState<Dups | null>(null);   // slower (up to ~20 s): loaded on its own
+  const [dupsLoading, setDupsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [span, setSpan] = useState<Span>('day');
   const panel = useRef<HTMLDivElement>(null);
+  const dupsController = useRef<AbortController | null>(null);
+  const overviewController = useRef<AbortController | null>(null);
 
-  const load = useCallback(async () => {
+  const loadDups = useCallback(async () => {
+    dupsController.current?.abort();
+    const controller = new AbortController();
+    dupsController.current = controller;
+    setDupsLoading(true);
     setDups(null);
-    api<Dups>(`/api/knowledge/duplicates?base=${encodeURIComponent(base)}&limit=500&evidence=false`)
-      .then(setDups).catch(() => setDups({ pairs: [], partial: true }));
     try {
-      setData(await api<Overview>(`/api/knowledge/overview?base=${encodeURIComponent(base)}`));
-      setError(null);
-    } catch (e) {
-      setError((e as Error).message);
+      const result = await api<Dups>(
+        `/api/knowledge/duplicates?base=${encodeURIComponent(base)}&limit=100&evidence=false`,
+        { signal: controller.signal, timeoutMs: 30000 },
+      );
+      if (controller === dupsController.current) setDups(result);
+    } catch {
+      if (controller === dupsController.current) setDups({ pairs: [], partial: true });
+    } finally {
+      if (controller === dupsController.current) setDupsLoading(false);
     }
   }, [base]);
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- data load
-  useEffect(() => { load(); }, [load]);
+  const load = useCallback(async () => {
+    overviewController.current?.abort();
+    const controller = new AbortController();
+    overviewController.current = controller;
+    dupsController.current?.abort();
+    setDupsLoading(false);
+    setDups(null);
+    try {
+      const result = await api<Overview>(
+        `/api/knowledge/overview?base=${encodeURIComponent(base)}`,
+        { signal: controller.signal, timeoutMs: 30000 },
+      );
+      if (controller !== overviewController.current) return;
+      setData(result);
+      setError(null);
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError' && controller === overviewController.current) {
+        setError((e as Error).message);
+      }
+    }
+  }, [base]);
+
+  useEffect(() => {
+    void load();
+    return () => {
+      overviewController.current?.abort();
+      dupsController.current?.abort();
+    };
+  }, [load]);
 
   const rows = useMemo(() => (data ? group(data.growth, span) : []), [data, span]);
   if (error) return <div className="notice error">{error}</div>;
@@ -186,7 +223,12 @@ const KnowledgeOverview: React.FC<{
         </div>
         <div className="viz-block">
           <h4>Duplicates <span className="muted small">notes that look the same</span></h4>
-          {!dups ? <div className="muted small">Looking for duplicates…</div> : dups.pairs.length === 0 ? (
+          {!dups ? (
+            <div className="muted small">
+              {dupsLoading ? 'Checking up to 100 candidate pairs…' : 'Duplicate checking is deferred to keep the overview responsive. '}
+              {!dupsLoading && <button className="ghost-btn small-btn" onClick={loadDups}>Check now</button>}
+            </div>
+          ) : dups.pairs.length === 0 ? (
             <div className="muted small">{dups.partial ? 'The check stopped early; open Find duplicates for the full list.' : '✓ No duplicate notes found.'}</div>
           ) : (
             <>

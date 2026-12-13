@@ -276,8 +276,7 @@ def build_graph(base: str) -> dict[str, Any]:
     }
 
 
-@router.get("/api/knowledge/bases", dependencies=guard)
-async def list_bases():
+def _list_bases() -> dict[str, Any]:
     root = _root()
     out = []
     if root.exists():
@@ -290,9 +289,33 @@ async def list_bases():
     return {"bases": out}
 
 
+@router.get("/api/knowledge/bases", dependencies=guard)
+async def list_bases():
+    return await asyncio.to_thread(_list_bases)
+
+
+_graph_flights: dict[str, asyncio.Task[Any]] = {}
+_graph_flights_lock = asyncio.Lock()
+
+
+async def _graph_job(b: str) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(build_graph, b)
+    finally:
+        async with _graph_flights_lock:
+            if _graph_flights.get(b) is asyncio.current_task():
+                _graph_flights.pop(b, None)
+
+
 @router.get("/api/knowledge/graph", dependencies=guard)
 async def graph(base: str | None = None):
-    return await asyncio.to_thread(build_graph, _base(base))
+    b = _base(base)
+    async with _graph_flights_lock:
+        task = _graph_flights.get(b)
+        if task is None:
+            task = asyncio.create_task(_graph_job(b))
+            _graph_flights[b] = task
+    return await asyncio.shield(task)
 
 
 def _note_file(base: str, permalink: str) -> Path:
