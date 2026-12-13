@@ -3007,9 +3007,9 @@ collected into one re-index (at most ~2 s after the first).</p>
 <li>Command-line commands never watch; the switch only affects the Web UI.</li>
 </ul>
 <p><strong>Background work.</strong> Everything that writes the index in the background — the
-watcher, imports, semantic-search embeddings, distillation, the gateway's
+watcher, imports, semantic-search embeddings, distillation, database maintenance, the gateway's
 periodic sync — shares one budget: <strong>one background writer per knowledge base at
-a time</strong>, in this order (watcher/sync → imports → embeddings → distillation).
+a time</strong>, in this order (watcher/sync → imports → embeddings → distillation → maintenance).
 What you and the agents write (a note saved in the Web UI, <code>write_to_knowledge</code>)
 never waits for it: a background job lets it go first between two of its
 writes. When the database is busy anyway (another program), a write is retried
@@ -3071,6 +3071,19 @@ under a second):</p>
 </tbody>
 </table>
 <p>API: <code>GET /api/knowledge/health?base=</code>.</p>
+<p><strong>Database maintenance.</strong> The status line's <strong>Database</strong> panel shows the index
+and WAL sizes and can run a guarded integrity check, SQLite query optimization,
+statistics refresh and WAL checkpoint without blocking the Web UI. <strong>Compact</strong>
+also runs <code>VACUUM</code>; it requires confirmation and enough free disk space. The
+operation runs in the background, yields to normal knowledge writers and
+cooperatively stops between actions. You can use the same controls from a
+terminal:</p>
+<div class="highlight"><pre><span></span><code>zensynora knowledge maintain [--base NAME]
+zensynora knowledge maintain --action vacuum --confirm-vacuum
+</code></pre></div>
+<p>Markdown notes remain the source of truth, so neither operation changes note
+content. API: <code>GET /api/knowledge/maintenance</code>, <code>POST</code> with <code>actions</code> and
+<code>vacuum_confirmed</code>, and <code>DELETE</code> to request a stop.</p>
 <h2 id="usage-log-and-benchmarks">Usage log and benchmarks<a class="headerlink" href="#usage-log-and-benchmarks" title="Permanent link">&para;</a></h2>
 <p>Added 2026-10-27. The <strong>Usage</strong> tab on the Knowledge page shows which agent used
 which notes, and for what.</p>
