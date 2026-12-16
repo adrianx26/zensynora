@@ -496,6 +496,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#6-materialized-overview-lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Materialized overview lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1205,6 +1216,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#6-materialized-overview-lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Materialized overview lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1227,7 +1249,7 @@
 
 <h1 id="knowledge-base-module-and-function-map">Knowledge base — module and function map<a class="headerlink" href="#knowledge-base-module-and-function-map" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p><strong>Applies to v0.8.6 · Updated 2026-12-06.</strong>
+<p><strong>Applies to v0.8.7 · Updated 2026-12-13.</strong>
 Companion to the <a href="../knowledge_base_guide/">knowledge base guide</a>. Every box
 names the source module and the functions it exposes, so you can jump from
 the picture to the code. Package root: <code>myclaw/knowledge/</code>.</p>
@@ -1239,6 +1261,7 @@ the picture to the code. Package root: <code>myclaw/knowledge/</code>.</p>
 <li><a href="#3-module-dependency-layers">Module dependency layers</a></li>
 <li><a href="#4-module--function-reference">Module → function reference</a></li>
 <li><a href="#5-where-data-lives">Where data lives</a></li>
+<li><a href="#6-materialized-overview-lifecycle">Materialized overview lifecycle</a></li>
 </ol>
 <hr />
 <h2 id="1-full-lifecycle">1. Full lifecycle<a class="headerlink" href="#1-full-lifecycle" title="Permanent link">&para;</a></h2>
@@ -1286,7 +1309,8 @@ rebuilt from <strong>② Retain</strong> — the Markdown files remain the only 
 
     subgraph X["④ INDEX — derived, rebuildable SQLite"]
         direction LR
-        X_DB["db.py · KnowledgeDB&lt;br/&gt;entities · observations · relations&lt;br/&gt;FTS5 BM25 · entity_metadata"]
+        X_DB["db.py · KnowledgeDB&lt;br/&gt;entities · observations · relations&lt;br/&gt;FTS5 BM25 · entity_metadata&lt;br/&gt;overview revision triggers + counters"]
+        X_OVC[("overview snapshot&lt;br/&gt;knowledge_overview_cache&lt;br/&gt;revision · JSON · generation time")]
         X_VEC[("note_vectors&lt;br/&gt;chunked embeddings")]
         X_QLT[("quality tables&lt;br/&gt;categories · conflicts&lt;br/&gt;relation_strength")]
         X_DST[("distilled tables&lt;br/&gt;facts L1 · scenarios L2&lt;br/&gt;persona L3 · pages")]
@@ -1342,6 +1366,7 @@ rebuilt from <strong>② Retain</strong> — the Markdown files remain the only 
         O_USE["usage.py&lt;br/&gt;record · query_log · stats&lt;br/&gt;note_usage · snapshot"]
         O_BEN["benchmarks.py&lt;br/&gt;compute · counts&lt;br/&gt;density · hubs · growth"]
         O_OVR["overview.py&lt;br/&gt;overview · 7/30-day change"]
+        O_OC["overview_cache.py&lt;br/&gt;sectioned payload · stale-while-revalidate&lt;br/&gt;3 s debounce · one worker/base"]
         O_SCP["scope.py&lt;br/&gt;kb_user · for_turn · for_tool&lt;br/&gt;internal ids map to default"]
     end
 
@@ -1378,6 +1403,7 @@ rebuilt from <strong>② Retain</strong> — the Markdown files remain the only 
     R_MD --&gt; X_VEC
     X_DB --&gt; X_QLT
     X_DB --&gt; X_DST
+    X_DB --&gt; X_OVC
 
     X_DB --&gt; C_FTS
     X_VEC --&gt; C_SEM
@@ -1416,7 +1442,8 @@ rebuilt from <strong>② Retain</strong> — the Markdown files remain the only 
     X_DB --&gt; O_HLT
     O_HLT --&gt; O_DOC
     X_USG --&gt; O_USE
-    O_USE --&gt; O_BEN --&gt; O_OVR
+    O_USE --&gt; O_BEN --&gt; O_OVR --&gt; O_OC
+    X_OVC --&gt; O_OC
     O_SCP --&gt; C_PR</code></pre>
 <hr />
 <h2 id="2-assimilation-url-depth">2. Assimilation URL depth<a class="headerlink" href="#2-assimilation-url-depth" title="Permanent link">&para;</a></h2>
@@ -1635,6 +1662,10 @@ files authoritative and the derived data rebuildable.</p>
 <td><code>overview</code></td>
 </tr>
 <tr>
+<td><code>overview_cache.py</code></td>
+<td><code>ensure_schema</code>, <code>get_overview</code>, <code>schedule_refresh</code>, <code>refresh_now</code></td>
+</tr>
+<tr>
 <td><code>scope.py</code></td>
 <td><code>kb_user</code>, <code>for_turn</code>, <code>for_tool</code>, <code>migrate_internal_scopes</code></td>
 </tr>
@@ -1681,6 +1712,11 @@ files authoritative and the derived data rebuildable.</p>
 <td>yes</td>
 </tr>
 <tr>
+<td>Overview revision, counters and JSON snapshot</td>
+<td>same index DB: <code>knowledge_overview_*</code> tables</td>
+<td>yes</td>
+</tr>
+<tr>
 <td>Embeddings</td>
 <td><code>note_vectors</code> in the same index DB</td>
 <td>yes</td>
@@ -1722,6 +1758,43 @@ files authoritative and the derived data rebuildable.</p>
 </tr>
 </tbody>
 </table>
+<hr />
+<h2 id="6-materialized-overview-lifecycle">6. Materialized overview lifecycle<a class="headerlink" href="#6-materialized-overview-lifecycle" title="Permanent link">&para;</a></h2>
+<p>The page never waits for topology generation. A persisted snapshot is returned
+immediately, while exact database revisions tell the background worker when a
+new generation is needed.</p>
+<pre class="mermaid"><code>sequenceDiagram
+    participant W as Web UI
+    participant API as /api/knowledge/overview
+    participant C as knowledge_overview_cache
+    participant DB as Knowledge index
+    participant J as One refresh worker/base
+
+    W-&gt;&gt;API: summary + known_revision
+    API-&gt;&gt;C: read state/cache counters
+    alt known revision is still fresh
+        C--&gt;&gt;API: exact match
+        API--&gt;&gt;W: 204 No Content (reuse session copy)
+    else cached snapshot exists but changed
+        C--&gt;&gt;API: old revision payload
+        API--&gt;&gt;W: snapshot + cache_status=stale
+        API-&gt;&gt;J: enqueue with 3 s debounce
+    else no snapshot exists
+        C--&gt;&gt;API: cheap counters only
+        API--&gt;&gt;W: cold summary
+        API-&gt;&gt;J: enqueue
+    end
+    J-&gt;&gt;DB: compute overview at revision R
+    Note over DB,J: scans, groups and usage stay off the request path
+    J-&gt;&gt;C: persist JSON(snapshot revision R)
+    opt index changed during generation
+        DB--&gt;&gt;J: current revision &gt; R
+        J-&gt;&gt;J: coalesce one more pass
+    end
+    W-&gt;&gt;API: poll while stale/refreshing
+    API--&gt;&gt;W: fresh summary
+    W-&gt;&gt;API: request analytics section
+    API--&gt;&gt;W: cached growth/groups/attention only</code></pre>
 
 
 

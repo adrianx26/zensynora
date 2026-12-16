@@ -1537,7 +1537,8 @@
 
 <h1 id="zensynora-architecture">ZenSynora Architecture<a class="headerlink" href="#zensynora-architecture" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p><strong>Current release: v0.8.6</strong> (2026-11-29: assimilation runs as a background
+<p><strong>Current release: v0.8.7</strong> (2026-12-13: revisioned knowledge statistics,
+worker graph layout and lazy Knowledge views; 2026-11-29: assimilation runs as a background
 job that never blocks the Web UI, judges its own research and takes a batch;
 pages are read a few at a time and the embedding model uses several threads.
 2026-11-27: modular maintenance progress,
@@ -1609,6 +1610,7 @@ fit together. It complements <a href="../architecture_diagram/"><code>docs/archi
 │   ├── tuning.py            # ranking values: hard / safe limits, AI suggest, proposals, history, undo [0.8.2]
 │   ├── decay.py · relevance.py  # temporal decay; 👍 / 👎, re-rank step, measured auto-tune [0.8.2]
 │   ├── relations.py         # link strength (xN), strengthen from use, AI precise types / new links [0.8.2]
+│   ├── overview_cache.py    # revision triggers, hot counters, persistent snapshot + coalesced refresh
 │   ├── ingest/              # assimilate URL/GitHub/folder/documents, chat &amp; vault importers [0.8.0]
 │   ├── budget.py · watch.py · health.py  # write budget, live re-index, health checks [0.8.0]
 │   ├── path_reasoning.py    # find_paths / shortest_path [Sprint 7]
@@ -1649,7 +1651,7 @@ fit together. It complements <a href="../architecture_diagram/"><code>docs/archi
 │   ├── medic_api.py         # Change proposals, problems, lessons, self-review [0.7.1]
 │   ├── evolve_api.py        # Evolve page: overview, levels, change requests, fusion, restore [0.8.1]
 │   ├── doctor_api.py        # Reports, logs, timeline, approved GitHub reinstall [0.8.5]
-│   ├── knowledge_usage_api.py # Knowledge usage log, benchmarks, overview infographic [0.8.1]
+│   ├── knowledge_usage_api.py # Usage log and revisioned overview cache API [0.8.1]
 │   ├── knowledge_tuning_api.py # Knowledge → Tune: values, decay, test bench, relations, curate duplicates [0.8.2]
 │   ├── update_api.py        # Check/update/rollback/restart + optional-step decisions [0.8.5]
 │   ├── telegram_api.py      # Telegram status/test/restart for the Web UI [0.8.1]
@@ -1686,7 +1688,8 @@ webui/src/
     ├── UpdatesView.tsx      # Check for updates, update, roll back, restart [0.7.4]
     ├── SkillsView.tsx       # Skills page [0.7.5]
     ├── KnowledgeView.tsx    # Knowledge page: graph, notes, tags, note panel [0.8.1]
-    ├── KnowledgeGraph.tsx   # Canvas force-directed graph (no extra libraries) [0.8.1]
+    ├── KnowledgeOverview.tsx # Session-cached summary + lazy analytics [0.8.1]
+    ├── KnowledgeGraph.tsx   # Canvas graph + Web Worker deterministic layout/cache [0.8.7]
     ├── KnowledgeImport.tsx  # Import / Assimilation floating panel (batch, rounds) [0.8.6]
     ├── KnowledgeJobs.tsx    # Background import / assimilation jobs: progress, result, stop [0.8.6]
     ├── ModelPicker.tsx      # Model list per provider + key, ⚡ latency test [0.8.1]
