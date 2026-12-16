@@ -720,6 +720,11 @@ class KnowledgeDB:
         from . import relations as _relations
 
         _relations.ensure_schema(conn)
+        # Revision invalidation is transaction-triggered: every normal index
+        # writer automatically marks derived Knowledge statistics stale.
+        from .overview_cache import ensure_schema as ensure_overview_schema
+
+        ensure_overview_schema(conn, self.user_id)
 
         # Phase 4 (MemoPad import): sync_meta table for watermark-based incremental scanning
         conn.execute("""

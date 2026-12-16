@@ -16,6 +16,8 @@ Online
   gemini      – Google Gemini  (gemini-1.5-pro, …)
   groq        – Groq  (llama3-70b-8192, mixtral-8x7b-32768, …)
   openrouter  – OpenRouter  (any model via openrouter.ai)
+  deepseek    – DeepSeek  (deepseek-chat, deepseek-reasoner)
+  byteplus    – BytePlus ModelArk  (hosted DeepSeek models)
 
 Select with  agents.defaults.provider  (or per named-agent  provider  field)
 in ~/.myclaw/config.json.
@@ -789,6 +791,7 @@ class OpenAICompatProvider(BaseLLMProvider):
         extra_headers: Optional[Dict[str, str]] = None,
         temperature: Optional[float] = None,
         max_tokens: int = 0,
+        provider_name: str = "openai_compat",
     ):
         try:
             from openai import AsyncOpenAI
@@ -807,6 +810,7 @@ class OpenAICompatProvider(BaseLLMProvider):
         )
         self.temperature = temperature
         self.max_tokens = int(max_tokens or 0)
+        self.provider_name = provider_name
 
     # None = unknown, False = the server rejected tool definitions once
     # (e.g. llama-server started without --jinja); then we stop sending them.
@@ -955,7 +959,7 @@ class OpenAICompatProvider(BaseLLMProvider):
             pt = getattr(usage, "prompt_tokens", 0) if usage else 0
             ct = getattr(usage, "completion_tokens", 0) if usage else 0
             metrics.record_llm_request(
-                provider="openai_compat",
+                provider=self.provider_name,
                 model=model,
                 prompt_tokens=pt,
                 completion_tokens=ct,
@@ -965,11 +969,11 @@ class OpenAICompatProvider(BaseLLMProvider):
             try:
                 from .cost_tracker import record_usage
 
-                record_usage("openai_compat", model, pt, ct)
+                record_usage(self.provider_name, model, pt, ct)
             except Exception as cost_err:
-                logger.warning("Cost tracking failed (openai_compat)", exc_info=cost_err)
+                logger.warning("Cost tracking failed (%s)", self.provider_name, exc_info=cost_err)
         except Exception as metrics_err:
-            logger.warning("Metrics recording failed (openai_compat)", exc_info=metrics_err)
+            logger.warning("Metrics recording failed (%s)", self.provider_name, exc_info=metrics_err)
 
         # Cache the response
         cache = _get_configured_semantic_cache()
@@ -1144,16 +1148,30 @@ class _CloudOpenAIProvider(OpenAICompatProvider):
     DEFAULT_URL: str = ""
 
     def __init__(self, config, timeout: int = DEFAULT_TIMEOUT):
+        temperature: Optional[float] = None
+        max_tokens = 0
         try:
             cfg = getattr(config.providers, self.NAME)
             api_key = cfg.api_key.get_secret_value()
             base_url = getattr(cfg, "base_url", "") or self.DEFAULT_URL
+            temperature = getattr(cfg, "temperature", None)
+            max_tokens = int(getattr(cfg, "max_tokens", 0) or 0)
+            cfg_timeout = int(getattr(cfg, "timeout_seconds", 0) or 0)
+            if cfg_timeout > 0:
+                timeout = cfg_timeout
         except Exception:
             api_key = ""
             base_url = self.DEFAULT_URL
         if not api_key:
             raise ValueError(f"{self.NAME}.api_key is not set in config.")
-        super().__init__(api_key=api_key, base_url=base_url, timeout=timeout)
+        super().__init__(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=timeout,
+            provider_name=self.NAME,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
 
 
 class CopilotProvider(_CloudOpenAIProvider):
@@ -1178,6 +1196,18 @@ class OpenCodeProvider(_CloudOpenAIProvider):
     """OpenCode Zen OpenAI-compatible provider."""
 
     NAME, DEFAULT_URL = "opencode", "https://opencode.ai/zen/v1"
+
+
+class DeepSeekProvider(_CloudOpenAIProvider):
+    """DeepSeek's official OpenAI-compatible API."""
+
+    NAME, DEFAULT_URL = "deepseek", "https://api.deepseek.com/v1"
+
+
+class BytePlusProvider(_CloudOpenAIProvider):
+    """BytePlus ModelArk OpenAI-compatible DeepSeek endpoint."""
+
+    NAME, DEFAULT_URL = "byteplus", "https://ark.ap-southeast.bytepluses.com/api/v3"
 
 
 class CompatibleProvider(OpenAICompatProvider):
@@ -1528,6 +1558,8 @@ _PROVIDER_MAP = {
     "github": GitHubProvider,
     "kilo": KiloProvider,
     "opencode": OpenCodeProvider,
+    "deepseek": DeepSeekProvider,
+    "byteplus": BytePlusProvider,
 }
 
 SUPPORTED_PROVIDERS = list(_PROVIDER_MAP.keys())
@@ -1598,8 +1630,13 @@ def get_provider(config, provider_name: str = "ollama", key_id: Optional[str] = 
             _provider_cache_timestamps.pop(cache_key, None)
 
         cls = _PROVIDER_MAP.get(name)
-        if cls is None:
-            custom = find_custom_provider(config, name)
+        legacy_custom = None
+        if cls is not None and name in {"deepseek", "byteplus"}:
+            built_in = getattr(config.providers, name, None)
+            if not built_in.api_key.get_secret_value():
+                legacy_custom = find_custom_provider(config, name)
+        if cls is None or legacy_custom is not None:
+            custom = legacy_custom or find_custom_provider(config, name)
             if custom is None:
                 raise ValueError(
                     f"Unknown provider '{name}'. Available: {', '.join(provider_names(config))}"
@@ -1665,6 +1702,12 @@ LOCAL_BUILTIN_PROVIDERS = ("ollama", "lmstudio", "llamacpp", "nvpair", "freetoke
 _CLOUD_DEFAULT_URLS = {
     "anthropic": "https://api.anthropic.com/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
+    "deepseek": "https://api.deepseek.com/v1",
+    "byteplus": "https://ark.ap-southeast.bytepluses.com/api/v3",
+}
+_BUILTIN_PROVIDER_LABELS = {
+    "deepseek": "DeepSeek",
+    "byteplus": "BytePlus ModelArk (DeepSeek)",
 }
 
 
@@ -1686,6 +1729,19 @@ def provider_endpoint(config, name: str, key_id: Optional[str] = None) -> Option
         return ep
     if name in SUPPORTED_PROVIDERS:
         pcfg = getattr(config.providers, name, None)
+        if name in {"deepseek", "byteplus"} and not pcfg.api_key.get_secret_value():
+            legacy = find_custom_provider(config, name)
+            if legacy is not None and legacy.api_key.get_secret_value():
+                return {
+                    "kind": (legacy.kind or "openai").lower(),
+                    "base_url": legacy.base_url.rstrip("/"),
+                    "api_key": legacy.api_key.get_secret_value(),
+                    "local": bool(legacy.local),
+                    "label": legacy.label or legacy.name,
+                    "custom": True,
+                    "models": list(legacy.models),
+                    "legacy_custom": True,
+                }
         key = pcfg.api_key.get_secret_value() if pcfg is not None and hasattr(pcfg, "api_key") else ""
         kind = "ollama" if name in ("ollama", "ollama_cloud") else (
             name if name in ("anthropic", "gemini") else "openai"
@@ -1694,7 +1750,7 @@ def provider_endpoint(config, name: str, key_id: Optional[str] = None) -> Option
         url = normalize_provider_base_url(name, url)
         is_local = bool(getattr(pcfg, "local", False)) if name == "compatible" else (name in LOCAL_BUILTIN_PROVIDERS)
         return {"kind": kind, "base_url": url.rstrip("/"), "api_key": key,
-                "local": is_local, "label": name, "custom": False,
+                "local": is_local, "label": _BUILTIN_PROVIDER_LABELS.get(name, name), "custom": False,
                 "models": list(getattr(pcfg, "models", []) or [])}
     cp = find_custom_provider(config, name)
     if cp is None:
@@ -1718,6 +1774,7 @@ def _build_custom_provider(cp) -> BaseLLMProvider:
         raise ValueError(f"Custom provider '{cp.name}' has no server URL.")
     return OpenAICompatProvider(
         api_key=cp.api_key.get_secret_value(), base_url=cp.base_url.rstrip("/"),
+        provider_name=cp.name,
     )
 
 

@@ -9,7 +9,7 @@ your conversations, builds a personal knowledge base, uses 121 tools, and can
 split work across teams of agents — with a local model like llama.cpp or
 Ollama, or any major cloud provider.
 
-[![Version](https://img.shields.io/badge/version-0.8.6-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.8.7-blue.svg)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.11%E2%80%933.14-blue.svg)](#requirements)
 [![Tests](https://img.shields.io/badge/tests-1937-brightgreen.svg)](#development)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
@@ -140,9 +140,11 @@ search it before answering and save what is worth keeping.
   `- [category] fact (source: …)` and `- relation [[Other note]]`. Links work
   by title or alias, also to notes written later. Deleted and replaced notes
   go to `.trash/`, never erased.
-- **Knowledge page:** graph, notes list, tags and categories, ⚠ contradicting
-  facts (*Keep A / Keep B / Both are fine*), ⧉ duplicates with a merge
-  preview, a health line.
+- **Knowledge page:** an instantly cached overview, graph, notes list, tags and
+  categories, ⚠ contradicting facts (*Keep A / Keep B / Both are fine*), ⧉
+  duplicates with a merge preview, a health line, and guarded database
+  maintenance. Overview snapshots are revisioned and refreshed in the
+  background, so reopening the page does not rescan a growing knowledge base.
 - **Search:** `AND` / `OR` / `NOT`, `"phrases"`, `tag:name` — and, if you
   switch it on, **search by meaning** with a small model that runs on your
   computer (Settings → Features, *Install* on the Knowledge page).
@@ -234,9 +236,9 @@ API key.
 | LM Studio | `lmstudio`, `http://localhost:1234/v1` | |
 | NVIDIA PAIR (Personal AI Router) | `nvpair`, `http://127.0.0.1:11434/v1` | one endpoint that routes each request to a free GPU at home (Ollama / LM Studio / llama.cpp on each machine); use the URL from PAIR's *Endpoints* window; same computer only |
 | FreeToken / FreeToken Desktop | `freetoken`, `http://127.0.0.1:1919/v1` | large MoE models on one GPU (`ft serve` or the desktop app) |
-| OpenAI · Groq · OpenRouter | API key | OpenAI-compatible |
+| OpenAI · Groq · OpenRouter · DeepSeek · BytePlus ModelArk | API key | OpenAI-compatible |
 | Anthropic · Gemini | API key | install `anthropic` / `google-generativeai` |
-| **Your own** (Models → Add provider) | URL (+ key) | any OpenAI-compatible server or another Ollama; presets for vLLM, LocalAI, DeepSeek, BytePlus ModelArk (DeepSeek), Mistral, Cerebras, GitHub Models … |
+| **Your own** (Models → Add provider) | URL (+ key) | any OpenAI-compatible server or another Ollama; presets for vLLM, LocalAI, Mistral, Cerebras, GitHub Models … |
 
 Each provider has a **context length** (Settings → Providers, 0 = unknown):
 requests are fitted to it — the oldest messages left out, a shorter tool list
@@ -298,6 +300,7 @@ flowchart LR
 | Safe updater and optional-step decisions | `updater/`, `update.sh`, `myclaw/web/update_api.py` |
 
 Diagrams of every major flow: [docs/architecture_diagram.md](docs/architecture_diagram.md) ·
+[docs/runtime_loops.md](docs/runtime_loops.md) ·
 module reference: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Other ways to run

@@ -19,12 +19,13 @@ import ChannelsView from './components/ChannelsView';
 import UpdatesView from './components/UpdatesView';
 import SkillsView from './components/SkillsView';
 import RulesView from './components/RulesView';
-import KnowledgeView from './components/KnowledgeView';
 import EvolveView from './components/EvolveView';
 import CustomizeView from './components/CustomizeView';
 import { restartServer } from './updates';
 import { ADMIN_KEY_EVENT, api, getAdminKey, getApiBase, type AgentInfo, type Channel, type SystemHealth } from './api';
 import { restartApp } from './updates';
+
+const KnowledgeView = React.lazy(() => import('./components/KnowledgeView'));
 
 type View = 'chat' | 'channels' | 'models' | 'jobs' | 'skills' | 'rules' | 'knowledge' | 'evolve' | 'customize' | 'backups' | 'updates' | 'settings' | 'costs' | 'tools' | 'doctor';
 const VIEWS: View[] = ['chat', 'channels', 'models', 'jobs', 'skills', 'rules', 'knowledge', 'evolve', 'customize', 'backups', 'updates', 'settings', 'costs', 'tools', 'doctor'];
@@ -365,7 +366,11 @@ function App() {
           {view === 'updates' && <UpdatesView />}
           {view === 'skills' && <SkillsView />}
           {view === 'rules' && <RulesView onChanged={loadHealth} />}
-          {view === 'knowledge' && <KnowledgeView />}
+          {view === 'knowledge' && (
+            <React.Suspense fallback={<div className="muted" style={{ padding: 24 }}>Loading Knowledge…</div>}>
+              <KnowledgeView />
+            </React.Suspense>
+          )}
           {view === 'customize' && <CustomizeView />}
           {view === 'evolve' && <EvolveView onOpenModels={() => go('models')} onOpenJobs={() => go('jobs')} onOpenUpdates={() => go('updates')} />}
           {view === 'backups' && <BackupsView onRestored={() => { loadAgents(); loadChannels(); loadHealth(); }} />}

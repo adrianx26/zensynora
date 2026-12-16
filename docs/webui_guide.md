@@ -1,6 +1,6 @@
 # Web UI Guide — chat, models, jobs, backups
 
-> **Applies to:** v0.8.6 · **Updated:** 2026-11-29. Detailed colored
+> **Applies to:** v0.8.7 · **Updated:** 2026-12-13. Detailed colored
 > maintenance steps, safe optional decisions, approved Doctor GitHub reinstall,
 > reviewed Medic investigation exports, and opt-in job insights.
 
@@ -275,14 +275,18 @@ you control: an agent can then change or delete anything your user account can.
   be loaded — test before you rely on it.
 * **Your providers** — *Add provider* for any OpenAI-compatible server
   (local: vLLM, LocalAI, Jan, KoboldCpp, text-generation-webui; online:
-  DeepSeek, BytePlus ModelArk (DeepSeek), Mistral, Cerebras, Together, GitHub
+  Mistral, Cerebras, Together, GitHub
   Models, Hugging Face, NVIDIA NIM, Gemini, xAI, Fireworks — several have free
   tiers) or another Ollama server. Presets fill the URL; add the key, *Test
-  connection*, save. The **BytePlus ModelArk (DeepSeek)** preset also fills the
-  DeepSeek model names; edit the list when BytePlus publishes other versions
-  or when your account uses another region's URL. The new
+  connection*, save. The built-in **DeepSeek** and **BytePlus ModelArk
+  (DeepSeek)** providers live in *Settings → Providers*: each has named-key
+  rotation, editable base URL and saved model names. The BytePlus list can be
+  changed when your account uses endpoint IDs or a different region. The new
   provider then appears everywhere a provider can be chosen. Keys are stored
   in `~/.myclaw/config.json` and never sent back to the browser.
+  Existing custom providers already named `deepseek` or `byteplus` keep
+  working through a compatibility path until their key/URL is moved to the
+  built-in provider card.
 
 **Settings → Providers** separates Ollama Local from Ollama Cloud; configure
 the cloud API key separately. Each provider card offers model selection and
@@ -619,9 +623,25 @@ note is shown (until 2026-11-06 only the first 2000):
   notes without links, facts or tags, links to notes that do not exist,
   open conflicts, two-note islands, notes no agent used in 30 days, notes
   not changed in 90 days — each with examples to click and what to do.
+  The last summary is stored for the current browser session and the backend
+  keeps a revisioned snapshot in the knowledge index. Opening the page shows
+  the saved values immediately; if notes changed, one debounced background
+  worker refreshes the snapshot while the old values remain usable. The status
+  says when it was updated and whether a refresh is running. The initial
+  request loads only summary values; growth, connected groups and attention
+  details arrive as a second, idle-time section.
   **Show as table** lists the numbers; **⬇ Download as image** saves the
   whole panel as a PNG.
-* **Graph** — every note is a dot, every link (`- uses [[Other note]]`) a
+* **Graph** — the toolbar's **Graph on/off** button is remembered by the
+  browser. Turning it off unmounts the canvas and stops graph layout/animation;
+  opening the Graph tab will not load graph data until it is enabled again.
+  *Show in graph* enables it automatically for the selected note. When on,
+  its deterministic layout is calculated in a Web Worker and cached in the
+  browser for the current knowledge revision, style and spacing. Large bases
+  arrive in bounded graph pages instead of one unbounded transfer. The canvas
+  redraws only while it needs animation or interaction, and pauses while the
+  browser tab is hidden. When on,
+  every note is a dot and every link (`- uses [[Other note]]`) a
   line. *Style* (2026-11-04, more in 2026-11-29): **neurons** (the default)
   draws every group of linked notes as its own radial burst. Its
   best-connected note sits in the centre (named, bigger dot), the notes it

@@ -5,6 +5,7 @@
 // result are shown — the Web UI is never blocked by a long run.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { VirtualList } from './VirtualList';
 
 export interface KnowledgeJob {
   id: string;
@@ -151,9 +152,14 @@ const KnowledgeJobs: React.FC<Props> = ({ base, jobs, setJobs, onDone }) => {
         <span className="muted small">{jobs.length} recent</span>
       </button>
       {open && (
-        <ul className="kb-jobs-list">
-          {jobs.map(j => (
-            <li key={j.id} className={`kb-job ${j.status}`}>
+        <VirtualList
+          items={jobs}
+          itemHeight={34}
+          height={Math.min(240, Math.max(68, jobs.length * 34 + 10))}
+          className="kb-jobs-list"
+          itemKey={job => job.id}
+          renderItem={j => (
+            <div role="listitem" className={`kb-job ${j.status}`} style={{ height: 34 }}>
               <span className={`kb-job-dot ${j.status}`} aria-hidden />
               <span className="kb-job-kind">{j.kind === 'assimilation' ? '🧠' : '⇪'}</span>
               <span className="kb-job-source" title={j.source}>{j.source}</span>
@@ -175,9 +181,9 @@ const KnowledgeJobs: React.FC<Props> = ({ base, jobs, setJobs, onDone }) => {
               {j.status === 'running' && (
                 <button type="button" className="ghost-btn small" onClick={() => cancel(j.id)} title="Stop this job; notes saved so far are kept">Stop</button>
               )}
-            </li>
-          ))}
-        </ul>
+            </div>
+          )}
+        />
       )}
     </div>
   );

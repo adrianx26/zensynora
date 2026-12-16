@@ -2,6 +2,7 @@
 // derived from notes. Nothing here changes a note.
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { VirtualList } from './VirtualList';
 
 interface Fact {
   id: number; text: string; category: string; kind: string; tags: string[];
@@ -379,10 +380,15 @@ const KnowledgeDistilled: React.FC<{ base: string; onOpenNote: (permalink: strin
           <label className="kb-check small"><input type="checkbox" checked={aboutOnly} onChange={e => setAboutOnly(e.target.checked)} /> about you only</label>
         </div>
         {shown.length === 0 && <p className="muted small">{query.trim() ? 'No fact matches.' : 'No facts yet — press Distil now.'}</p>}
-        {shown.map(f => (
-          <div key={f.id}>
+        <VirtualList
+          items={shown}
+          itemHeight={44}
+          height={Math.min(440, Math.max(88, shown.length * 44))}
+          className="kb-facts-virtual"
+          itemKey={fact => fact.id}
+          renderItem={f => (
             <button type="button" onClick={() => toggle(`f${f.id}`)} title="Show the notes and lines this fact comes from"
-              style={{ background: 'none', border: 0, padding: '3px 0', color: 'inherit', textAlign: 'left', cursor: 'pointer', width: '100%', display: 'flex', gap: 8, alignItems: 'center' }}>
+              style={{ background: 'none', border: 0, padding: '3px 0', height: 44, color: 'inherit', textAlign: 'left', cursor: 'pointer', width: '100%', display: 'flex', gap: 8, alignItems: 'center' }}>
               <Conf value={f.confidence} />
               <span className="kb-tag">{f.category}</span>
               <span className="small" style={{ flex: 1 }}>{f.display || f.text}</span>
@@ -390,9 +396,12 @@ const KnowledgeDistilled: React.FC<{ base: string; onOpenNote: (permalink: strin
               {f.conflicted && <span title="Contradicts another fact on its note (open the note to resolve)" style={{ color: '#d29922' }}>⚠</span>}
               <span className="muted small" title="Supporting notes">{f.support} note{f.support === 1 ? '' : 's'}</span>
             </button>
-            {open === `f${f.id}` && <DrillView base={base} kind="fact" id={f.id} onOpenNote={onOpenNote} />}
-          </div>
-        ))}
+          )}
+        />
+        {open?.startsWith('f') && (() => {
+          const fact = shown.find(item => `f${item.id}` === open);
+          return fact ? <DrillView base={base} kind="fact" id={fact.id} onOpenNote={onOpenNote} /> : null;
+        })()}
       </section>
     </div>
   );

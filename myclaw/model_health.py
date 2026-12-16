@@ -241,13 +241,14 @@ async def replace_model(old_provider: str, old_model: str, new_provider: str, ne
 
 # ── provider/model pairs that cannot work ───────────────────────────────────
 _HOSTS = {"generativelanguage.googleapis.com": "gemini", "openrouter.ai": "openrouter",
-          "api.openai.com": "openai", "api.groq.com": "groq", "api.anthropic.com": "anthropic"}
+          "api.openai.com": "openai", "api.groq.com": "groq", "api.anthropic.com": "anthropic",
+          "api.deepseek.com": "deepseek", "bytepluses.com": "byteplus"}
 
 
 def _service(provider: str, config: Any = None) -> str:
     """Which hosted service a provider is (built-in name, or a custom provider's URL/name)."""
     name = (provider or "").lower()
-    if name in ("gemini", "openrouter", "openai", "groq", "anthropic"):
+    if name in ("gemini", "openrouter", "openai", "groq", "anthropic", "deepseek", "byteplus"):
         return name
     url = ""
     if config is not None:

@@ -93,6 +93,8 @@ class PrometheusMetrics:
         "compatible": {},
         "ollama_cloud": {},
         "openrouter": {},
+        "deepseek": {},
+        "byteplus": {},
         "copilot": {},
         "github": {},
         "kilo": {},

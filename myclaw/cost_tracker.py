@@ -52,6 +52,8 @@ _PRICING = {
     "compatible": {},
     "ollama_cloud": {},
     "openrouter": {},
+    "deepseek": {},
+    "byteplus": {},
     "copilot": {},
     "github": {},
     "kilo": {},

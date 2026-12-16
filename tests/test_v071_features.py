@@ -191,11 +191,11 @@ def test_models_switch_rotate_and_custom_provider(home):
     assert {"provider": "deep", "model": "deepseek-chat"} in r["rotation"]["entries"]
 
 
-def test_byteplus_preset_becomes_a_working_provider(home, monkeypatch):
+def test_byteplus_is_a_working_builtin_provider(home, monkeypatch):
     import httpx
 
     from myclaw.config import load_config
-    from myclaw.provider import find_custom_provider, provider_endpoint
+    from myclaw.provider import SUPPORTED_PROVIDERS, provider_endpoint
     from myclaw.web import models_api, settings_api
 
     app = FastAPI()
@@ -203,23 +203,17 @@ def test_byteplus_preset_becomes_a_working_provider(home, monkeypatch):
     app.include_router(models_api.router)
     c = TestClient(app)
 
-    preset = next(p for p in c.get("/api/settings").json()["provider_presets"] if p["name"] == "byteplus")
-    assert preset["kind"] == "openai" and not preset["local"]
-    assert preset["base_url"] == "https://ark.ap-southeast.bytepluses.com/api/v3"
-    assert preset["models"] and all(m.startswith("deepseek-") for m in preset["models"])
-
-    # What the form saves when the preset is chosen and a key is pasted.
-    saved = {k: preset[k] for k in ("name", "label", "kind", "base_url", "local", "models")}
-    r = c.put("/api/settings", json={"changes": {"providers.custom": [{**saved, "api_key": "ark-secret"}]}})
+    assert "byteplus" in SUPPORTED_PROVIDERS
+    assert "byteplus" not in {p["name"] for p in c.get("/api/settings").json()["provider_presets"]}
+    r = c.put("/api/settings", json={"changes": {"providers.byteplus.api_key": "ark-secret"}})
     assert r.status_code == 200, r.text
     assert "ark-secret" not in json.dumps(c.get("/api/settings").json())
     cfg = load_config(force_reload=True)
-    stored = find_custom_provider(cfg, "byteplus")
-    assert stored.models == preset["models"] and stored.base_url == preset["base_url"]
-    # Chat reaches it as an OpenAI-compatible endpoint with the saved key.
+    stored = cfg.providers.byteplus
+    assert stored.models and stored.base_url == "https://ark.ap-southeast.bytepluses.com/api/v3"
     ep = provider_endpoint(cfg, "byteplus")
-    assert ep["kind"] == "openai" and ep["base_url"] == preset["base_url"]
-    assert ep["api_key"] == "ark-secret" and ep["models"] == preset["models"]
+    assert ep["kind"] == "openai" and ep["base_url"] == stored.base_url
+    assert ep["api_key"] == "ark-secret" and ep["models"] == stored.models
 
     # The preset's model names stay available when the server cannot list models.
     seen = {}
@@ -231,13 +225,99 @@ def test_byteplus_preset_becomes_a_working_provider(home, monkeypatch):
     monkeypatch.setattr(settings_api, "_get_with_retry", no_listing)
     monkeypatch.setattr(settings_api, "_missing_sdk", lambda provider: None)  # as with the SDK installed
     probe = c.post("/api/settings/probe", json={"provider": "byteplus"}).json()
-    assert seen == {"endpoint": preset["base_url"] + "/models", "auth": "Bearer ark-secret"}
-    assert probe["models"] == preset["models"]
-
-    model = preset["models"][0]
+    assert seen == {"endpoint": stored.base_url + "/models", "auth": "Bearer ark-secret"}
+    assert probe["models"] == stored.models
+    model = stored.models[0]
     r = c.post("/api/models/default", json={"provider": "byteplus", "model": model})
     assert r.json()["default"] == {"provider": "byteplus", "model": model}
 
+
+def test_deepseek_is_a_builtin_openai_provider(home, monkeypatch):
+    from myclaw.config import AppConfig
+    from myclaw.provider import DeepSeekProvider, SUPPORTED_PROVIDERS, provider_endpoint
+
+    cfg = AppConfig.model_validate({
+        "providers": {"deepseek": {"api_key": "deep-secret", "base_url": "https://api.deepseek.test/v1"}}
+    })
+    assert "deepseek" in SUPPORTED_PROVIDERS
+    endpoint = provider_endpoint(cfg, "deepseek")
+    assert endpoint == {
+        "kind": "openai",
+        "base_url": "https://api.deepseek.test/v1",
+        "api_key": "deep-secret",
+        "local": False,
+        "label": "DeepSeek",
+        "custom": False,
+        "models": ["deepseek-chat", "deepseek-reasoner"],
+    }
+
+    class Client:
+        pass
+
+    monkeypatch.setattr("openai.AsyncOpenAI", lambda **kwargs: Client())
+    provider = DeepSeekProvider(cfg)
+    assert provider.provider_name == "deepseek"
+
+
+def test_deepseek_and_byteplus_support_named_keys_and_metrics(monkeypatch):
+    from myclaw.config import AppConfig
+    from myclaw.provider import get_provider
+    from myclaw.provider_keys import key_ids, keys_overview
+
+    cfg = AppConfig.model_validate({
+        "providers": {
+            "deepseek": {
+                "api_key": "deep-default",
+                "keys": [{"id": "work", "label": "Work", "api_key": "deep-work"}],
+            },
+            "byteplus": {
+                "api_key": "ark-default",
+                "keys": [{"id": "prod", "label": "Prod", "api_key": "ark-prod"}],
+            },
+        }
+    })
+    assert key_ids(cfg, "deepseek") == ["default", "work"]
+    assert key_ids(cfg, "byteplus") == ["default", "prod"]
+    assert keys_overview(cfg)["deepseek"]["keys"][1]["set"] is True
+
+    clients = []
+    class Client:
+        pass
+
+    def make_client(**kwargs):
+        clients.append(kwargs)
+        return Client()
+
+    monkeypatch.setattr("openai.AsyncOpenAI", make_client)
+    assert get_provider(cfg, "deepseek", "work").provider_name == "deepseek"
+    assert get_provider(cfg, "byteplus", "prod").provider_name == "byteplus"
+    assert clients[0]["api_key"] == "deep-work"
+    assert clients[1]["api_key"] == "ark-prod"
+
+
+def test_existing_custom_deepseek_config_keeps_working():
+    from myclaw.config import AppConfig
+    from myclaw.provider import provider_endpoint
+    from myclaw.provider_keys import key_ids
+
+    cfg = AppConfig.model_validate({
+        "providers": {
+            "custom": [{
+                "name": "deepseek",
+                "label": "My DeepSeek",
+                "kind": "openai",
+                "base_url": "https://legacy.example/v1",
+                "api_key": "legacy-key",
+                "models": ["deepseek-chat"],
+                "keys": [{"id": "work", "api_key": "legacy-work"}],
+            }]
+        }
+    })
+    endpoint = provider_endpoint(cfg, "deepseek")
+    assert endpoint["base_url"] == "https://legacy.example/v1"
+    assert endpoint["api_key"] == "legacy-key"
+    assert endpoint["legacy_custom"] is True
+    assert key_ids(cfg, "deepseek") == ["default", "work"]
 
 def test_generate_prompt_uses_main_llm(home, monkeypatch):
     import myclaw.provider as prov

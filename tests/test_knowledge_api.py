@@ -217,3 +217,27 @@ def test_graph_shows_every_note_not_only_the_first_2000(client):
     g = c.get("/api/knowledge/graph").json()
     assert g["stats"]["notes"] >= 2100 and len(g["nodes"]) >= before + 2100
     assert "truncated" not in g
+
+
+def test_graph_pagination_preserves_full_stats_and_cross_page_edges(client):
+    c, kdir = client
+    for i in range(105):
+        (kdir / f"page-{i}.md").write_text(
+            f"---\ntitle: Page {i}\npermalink: page-{i}\n---\n# Page {i}\n"
+            f"- related_to [[Page 0]]\n",
+            encoding="utf-8",
+        )
+
+    first = c.get("/api/knowledge/graph", params={"limit": 100, "cursor": 0}).json()
+    second = c.get(
+        "/api/knowledge/graph",
+        params={"limit": 100, "cursor": first["page"]["next_cursor"]},
+    ).json()
+
+    assert len(first["nodes"]) == 100
+    assert first["page"]["truncated"] is True
+    assert first["stats"]["notes"] >= 108
+    assert second["revision"] == first["revision"]
+    assert second["nodes"] and second["page"]["next_cursor"] > 100
+    assert len({node["id"] for node in first["nodes"] + second["nodes"]}) == len(first["nodes"]) + len(second["nodes"])
+    assert any(edge["target"] in {"python", "pip", "lonely", "page-0"} for edge in first["edges"] + second["edges"])

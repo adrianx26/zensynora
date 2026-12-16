@@ -66,7 +66,8 @@ def _require_provider(provider: str):
 def _stored(provider: str) -> Dict[str, Any]:
     """The provider's settings as stored on disk (secrets in plain text, server side only)."""
     raw = settings_api._read_raw_config()
-    if provider in _builtin_names():
+    legacy_custom = _is_legacy_custom(provider, raw)
+    if provider in _builtin_names() and not legacy_custom:
         return copy.deepcopy((raw.get("providers") or {}).get(provider) or {})
     for c in (raw.get("providers") or {}).get("custom") or []:
         if isinstance(c, dict) and c.get("name") == provider:
@@ -80,13 +81,27 @@ def _builtin_names() -> List[str]:
     return list(SUPPORTED_PROVIDERS)
 
 
+def _is_legacy_custom(provider: str, raw: Dict[str, Any]) -> bool:
+    """A DeepSeek/BytePlus custom entry from before they became built-in."""
+    if provider not in {"deepseek", "byteplus"}:
+        return False
+    providers = raw.get("providers") or {}
+    builtin = providers.get(provider) or {}
+    if builtin.get("api_key"):
+        return False
+    return any(
+        isinstance(item, dict) and item.get("name") == provider
+        for item in (providers.get("custom") or [])
+    )
+
+
 async def _save(provider: str, changes: Dict[str, Any]) -> None:
     """Write some fields of one provider (built-in path or its custom-list item)."""
-    if provider in _builtin_names():
+    raw = settings_api._read_raw_config()
+    if provider in _builtin_names() and not _is_legacy_custom(provider, raw):
         await settings_api.update_settings(SettingsUpdate(changes={
             f"providers.{provider}.{field}": value for field, value in changes.items()}))
         return
-    raw = settings_api._read_raw_config()
     items = copy.deepcopy((raw.get("providers") or {}).get("custom") or [])
     for item in items:
         if isinstance(item, dict) and item.get("name") == provider:

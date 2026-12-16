@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Runtime loops and recurring control cycles</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="assets/theme.css" />
+</head>
+<body>
+<div class="page">
+<a class="back-link" href="index.html">← All diagrams</a>
+<div class="header">
+  <span class="dot"></span>
+  <h1 class="title">Runtime loops and recurring control cycles</h1>
+</div>
+<p class="subtitle">3 diagram(s) extracted from <code>docs/runtime_loops.md</code></p>
+<div class="legend">
+  <div class="legend-item"><span class="legend-swatch external"></span>External / User</div>
+  <div class="legend-item"><span class="legend-swatch frontend"></span>Frontend / Gateway</div>
+  <div class="legend-item"><span class="legend-swatch backend"></span>Backend Service</div>
+  <div class="legend-item"><span class="legend-swatch database"></span>Database / Storage</div>
+</div>
+<div class="diagram-card">
+  <h2 class="diagram-title">1. Whole-application loop landscape</h2>
+  <p class="diagram-desc">The Web UI is not driven by one central loop. Small, bounded loops sit around the event loop, while the knowledge subsystem owns independent workers so that filesystem, SQLite, embedding and browser work do not share one lock.</p>
+  <div class="mermaid">flowchart TB
+    subgraph FE[&quot;Browser — 19 recurring loop types&quot;]
+        direction LR
+        FE_H[&quot;1 · app health poll&quot;]
+        FE_C[&quot;1 · chat heartbeat / reconnect&quot;]
+        FE_J[&quot;2 · jobs + backups polling&quot;]
+        FE_O[&quot;1 · costs polling&quot;]
+        FE_M[&quot;3 · models, proposals + settings/Telegram&quot;]
+        FE_U[&quot;1 · update polling&quot;]
+        FE_K[&quot;7 · Knowledge semantic, evaluate, health,&lt;br/&gt;maintenance, import, jobs + overview&quot;]
+        FE_D[&quot;1 · distilled progress / decisions&quot;]
+        FE_R[&quot;2 · graph canvas RAF + typewriter RAF&quot;]
+    end
+
+    subgraph API[&quot;Web API / event loop&quot;]
+        API_WS[&quot;WebSocket receive + event pumps&quot;]
+        API_HTTP[&quot;REST requests&quot;]
+        API_START[&quot;startup / shutdown wiring&quot;]
+    end
+
+    subgraph BE[&quot;Backend — 20 recurring loop types&quot;]
+        direction LR
+        BE_S[&quot;2 · async scheduler&lt;br/&gt;job runner&quot;]
+        BE_W[&quot;3 · worker pool&lt;br/&gt;agent mailboxes&lt;br/&gt;semantic inference&quot;]
+        BE_C[&quot;4 · channel WebSocket&lt;br/&gt;legacy WebSocket&lt;br/&gt;Telegram queue + typing&quot;]
+        BE_K[&quot;8 · background sync&lt;br/&gt;watcher · embedding · recall&lt;br/&gt;distill · evaluate · usage&lt;br/&gt;overview cache&quot;]
+        BE_O[&quot;3 · hourly snapshots&lt;br/&gt;Doctor auto-explain&lt;br/&gt;Medic review&quot;]
+    end
+
+    subgraph STORE[&quot;State and external work&quot;]
+        DB[(&quot;SQLite indexes&lt;br/&gt;usage · cache · jobs&quot;)]
+        FS[(&quot;Markdown files&lt;br/&gt;and imports&quot;)]
+        LLM[&quot;Model / provider calls&quot;]
+    end
+
+    FE_H --&gt; API_HTTP
+    FE_J --&gt; API_HTTP
+    FE_K --&gt; API_HTTP
+    FE_C --&gt; API_WS
+    FE_R -. local canvas/text work .-&gt; FE_R
+
+    API_HTTP --&gt; BE_S
+    API_HTTP --&gt; BE_W
+    API_WS --&gt; BE_C
+    API_START --&gt; BE_K
+    API_START --&gt; BE_O
+
+    BE_S --&gt; DB
+    BE_W --&gt; LLM
+    BE_K --&gt; DB
+    BE_K --&gt; FS
+    BE_C --&gt; API_WS
+    BE_O --&gt; DB</div>
+</div>
+<div class="diagram-card">
+  <h2 class="diagram-title">2. Knowledge-page loop cascade</h2>
+  <p class="diagram-desc">The Knowledge page can activate several loops, but they serve different purposes and run with different bounds. The graph visualisation can be turned off independently, which removes its request and canvas work.</p>
+  <div class="mermaid">flowchart LR
+    V[&quot;Open Knowledge page&quot;]
+    O[&quot;Overview summary&lt;br/&gt;session cache + 204 revision check&quot;]
+    S[&quot;Semantic status&lt;br/&gt;recursive poll while busy&quot;]
+    H[&quot;Health poll&lt;br/&gt;15 s after request settles&quot;]
+    J[&quot;Import/job poll&lt;br/&gt;1–15 s; active jobs faster&quot;]
+    E[&quot;Evaluation poll&lt;br/&gt;while a run is active&quot;]
+    M[&quot;Maintenance poll&lt;br/&gt;only while Optimize / Compact runs&quot;]
+    G{&quot;Graph enabled?&quot;}
+    R[&quot;Graph RAF + layout&lt;br/&gt;only while mounted / animated&quot;]
+    A[&quot;Lazy analytics&lt;br/&gt;growth · groups · attention&quot;]
+    OFF[&quot;No graph request&lt;br/&gt;no canvas · no layout&quot;]
+
+    V --&gt; O --&gt; A
+    V --&gt; H
+    V --&gt; S
+    V --&gt; J
+    V --&gt; E
+    V --&gt; M
+    V --&gt; G
+    G -- &quot;yes&quot; --&gt; R
+    G -- &quot;no&quot; --&gt; OFF
+
+    O -. revision stale .-&gt; C[&quot;Overview refresh worker&lt;br/&gt;3 s debounce · one per base&quot;]
+    C --&gt; DB[(&quot;overview cache&lt;br/&gt;revision + JSON&quot;)]
+    DB --&gt; O
+    DB -. graph/note changes .-&gt; R</div>
+</div>
+<div class="diagram-card">
+  <h2 class="diagram-title">3. Start, wait, work, stop</h2>
+  <p class="diagram-desc">The recurring loops use one of three stopping models: an application shutdown event, an explicit per-job stop flag, or unmount/visibility cleanup in React. No polling loop should begin another request before the previous one settles.</p>
+  <div class="mermaid">stateDiagram-v2
+    [*] --&gt; Idle
+    Idle --&gt; Waiting: feature enabled / component mounted / job queued
+    Waiting --&gt; Working: due time, event, queue item or state change
+    Working --&gt; Waiting: result committed; schedule next wake
+    Working --&gt; Debounced: more changes arrived during work
+    Debounced --&gt; Working: debounce expires
+    Waiting --&gt; Stopped: shutdown, tab hidden, feature off
+    Working --&gt; Stopped: cancellation requested
+    Stopped --&gt; Idle: remount / restart / next user action
+
+    state Working {
+        [*] --&gt; AcquireBudget
+        AcquireBudget --&gt; ReadOrCompute
+        ReadOrCompute --&gt; Persist
+        Persist --&gt; Publish
+        Publish --&gt; [*]
+    }</div>
+</div>
+
+<div class="footer">
+  ZenSynora (MyClaw) <span class="sep">•</span> Architecture Diagrams <span class="sep">•</span> Generated from docs/runtime_loops.md
+</div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script>
+mermaid.initialize({
+  startOnLoad: true,
+  theme: 'base',
+  fontFamily: "'JetBrains Mono', 'Consolas', monospace",
+  securityLevel: 'loose',
+  themeVariables: {
+    background: '#0a0e14',
+    primaryColor: '#131924',
+    primaryTextColor: '#cbd5e1',
+    primaryBorderColor: '#22d3ee',
+    lineColor: '#64748b',
+    secondaryColor: '#0f141d',
+    tertiaryColor: '#0a0e14',
+    clusterBkg: 'rgba(15, 20, 29, 0.5)',
+    clusterBorder: '#2a3543',
+    edgeLabelBackground: '#0f141d',
+    nodeBorder: '#22d3ee',
+    mainBkg: '#131924',
+    titleColor: '#22d3ee',
+    actorBorder: '#22d3ee',
+    actorBkg: '#131924',
+    actorTextColor: '#cbd5e1',
+    actorLineColor: '#2a3543',
+    signalColor: '#cbd5e1',
+    signalTextColor: '#cbd5e1',
+    labelBoxBkgColor: '#131924',
+    labelBoxBorderColor: '#22d3ee',
+    labelTextColor: '#cbd5e1',
+    loopTextColor: '#cbd5e1',
+    noteBorderColor: '#a855f7',
+    noteBkgColor: '#131924',
+    noteTextColor: '#cbd5e1',
+    activationBkgColor: '#0f141d',
+    activationBorderColor: '#10b981'
+  },
+  flowchart: { curve: 'basis', padding: 16, htmlLabels: true },
+  sequence: { useMaxWidth: true, mirrorActors: false }
+});
+</script>
+</body>
+</html>

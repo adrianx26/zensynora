@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Providers: **DeepSeek** and **BytePlus ModelArk (DeepSeek)** are built-in
+  OpenAI-compatible providers with editable endpoints, saved model IDs,
+  multiple API keys, key rotation, model probing, onboarding and health checks.
+- Web UI: responsive Knowledge performance architecture with revisioned
+  overview snapshots, paged graph payloads, worker-based graph layout,
+  lazy-loaded Knowledge views, virtualized large lists, cached positions and
+  bounded performance telemetry.
 - Knowledge base: **every fact keeps its source**. The ingester writes the
   place a fact was read from on the fact line
   (`- [date] 2026-11-05 (source: https://example.com/nas#setup@13)`), so
@@ -3211,7 +3218,8 @@ A comprehensive code optimization initiative implementing 21 performance, reliab
 
 ---
 
-[Unreleased]: https://github.com/adrianx26/zensynora/compare/v0.8.6...HEAD
+[Unreleased]: https://github.com/adrianx26/zensynora/compare/v0.8.7...HEAD
+[0.8.7]: https://github.com/adrianx26/zensynora/compare/v0.8.6...v0.8.7
 [0.8.6]: https://github.com/adrianx26/zensynora/compare/v0.8.5...v0.8.6
 [0.1.0]: https://github.com/adrianx26/zensynora/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/adrianx26/zensynora/releases/tag/v0.0.1

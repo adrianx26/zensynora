@@ -1114,7 +1114,7 @@ textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; fon
 .kb-jobs { border: 1px solid var(--panel-border); border-radius: 10px; background: var(--panel-bg, rgba(128,128,128,0.04)); }
 .kb-jobs-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; background: none; border: 0; color: var(--text-primary); font: inherit; cursor: pointer; text-align: left; }
 .kb-jobs-badge { padding: 1px 8px; border-radius: 999px; background: var(--accent-color, #58a6ff); color: #0d1117; font-size: 0.72rem; font-weight: 600; }
-.kb-jobs-list { list-style: none; margin: 0; padding: 0 12px 10px; display: flex; flex-direction: column; gap: 6px; }
+.kb-jobs-list { list-style: none; margin: 0; padding: 0 12px 10px; display: block; }
 .kb-job { display: grid; grid-template-columns: 10px 18px minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: center; gap: 8px; font-size: 0.82rem; }
 .kb-job-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-secondary); }
 .kb-job-dot.running { background: var(--accent-color, #58a6ff); animation: kb-pulse 1.4s ease-in-out infinite; }
@@ -1140,6 +1140,8 @@ textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; fon
 .kb-check { cursor: pointer; }
 .kb-spacer { flex: 1; }
 .kg-wrap { position: relative; flex: 1; min-height: 300px; }
+.kg-layout-status { position: absolute; inset: 12px auto auto 12px; z-index: 2; padding: 6px 9px; border-radius: 6px; background: var(--bg-elevated, var(--bg-color)); box-shadow: var(--shadow-sm, 0 2px 10px rgba(0,0,0,.2)); pointer-events: none; }
+.kb-row:not(.kb-head) { content-visibility: auto; contain-intrinsic-size: 68px; }
 .kg-canvas { position: absolute; inset: 0; cursor: grab; touch-action: none; }
 .kg-canvas:active { cursor: grabbing; }
 .kg-tip {

@@ -3,8 +3,8 @@
 Routes
 ------
 GET    /api/knowledge/bases                 knowledge bases on this computer (folders) + counts
-GET    /api/knowledge/graph?base=           every note as a node, relations as edges, plus stats,
-                                            tags, observation categories and relation types
+GET    /api/knowledge/graph?base=&limit=&cursor= note/edge pages plus stats and facets;
+                                            omit limit for the legacy complete response
 GET    /api/knowledge/note/{permalink}      one note: markdown, observations, links out, backlinks
 POST   /api/knowledge/note                  create a note ({name, title?, tags?, content?})
 PUT    /api/knowledge/note/{permalink}      replace a note's markdown ({content})
@@ -39,10 +39,12 @@ computer, or the admin API key).
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
 import shutil
+import threading
 import time
 from collections import Counter
 from pathlib import Path
@@ -296,11 +298,44 @@ async def list_bases():
 
 _graph_flights: dict[str, asyncio.Task[Any]] = {}
 _graph_flights_lock = asyncio.Lock()
+_graph_cache: dict[str, tuple[str, dict[str, Any]]] = {}
+_graph_cache_lock = threading.Lock()
+
+
+def _graph_signature(base: str) -> str:
+    """Bounded metadata fingerprint for invalidating progressive graph pages."""
+    digest = hashlib.sha256()
+    files = _note_files(base)
+    digest.update(str(len(files)).encode("ascii"))
+    for path in files:
+        try:
+            stat = path.stat()
+            digest.update(str(path).encode("utf-8", "replace"))
+            digest.update(str(stat.st_mtime_ns).encode("ascii"))
+            digest.update(str(stat.st_size).encode("ascii"))
+        except OSError:
+            digest.update(b"!missing")
+    return digest.hexdigest()
+
+
+def _cached_graph(base: str) -> dict[str, Any]:
+    signature = _graph_signature(base)
+    with _graph_cache_lock:
+        cached = _graph_cache.get(base)
+        if cached and cached[0] == signature:
+            return cached[1]
+    graph = build_graph(base)
+    graph["revision"] = signature
+    with _graph_cache_lock:
+        _graph_cache[base] = (signature, graph)
+        if len(_graph_cache) > 8:
+            _graph_cache.pop(next(iter(_graph_cache)))
+    return graph
 
 
 async def _graph_job(b: str) -> dict[str, Any]:
     try:
-        return await asyncio.to_thread(build_graph, b)
+        return await asyncio.to_thread(_cached_graph, b)
     finally:
         async with _graph_flights_lock:
             if _graph_flights.get(b) is asyncio.current_task():
@@ -308,14 +343,45 @@ async def _graph_job(b: str) -> dict[str, Any]:
 
 
 @router.get("/api/knowledge/graph", dependencies=guard)
-async def graph(base: str | None = None):
+async def graph(
+    base: str | None = None,
+    cursor: int = Query(0, ge=0),
+    limit: int | None = Query(None, ge=100, le=5000),
+):
     b = _base(base)
     async with _graph_flights_lock:
         task = _graph_flights.get(b)
         if task is None:
             task = asyncio.create_task(_graph_job(b))
             _graph_flights[b] = task
-    return await asyncio.shield(task)
+    data = await asyncio.shield(task)
+    if limit is None:
+        return data
+    nodes = data["nodes"]
+    page = nodes[cursor:cursor + limit]
+    ids = {node["id"] for node in page}
+    # Include an edge on either incident page. The client de-duplicates it;
+    # crossing-page links therefore appear as soon as either endpoint loads.
+    edges = [
+        edge for edge in data["edges"]
+        if edge["source"] in ids or edge["target"] in ids
+    ]
+    next_cursor = cursor + len(page)
+    return {
+        **data,
+        "nodes": page,
+        "edges": edges,
+        "tags": data["tags"] if cursor == 0 else [],
+        "categories": data["categories"] if cursor == 0 else [],
+        "relation_types": data["relation_types"] if cursor == 0 else [],
+        "page": {
+            "cursor": cursor,
+            "next_cursor": next_cursor,
+            "limit": limit,
+            "total_nodes": len(nodes),
+            "truncated": next_cursor < len(nodes),
+        },
+    }
 
 
 def _note_file(base: str, permalink: str) -> Path:

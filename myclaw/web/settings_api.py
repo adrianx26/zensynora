@@ -50,6 +50,8 @@ _PROVIDER_SDK = {
     "openai": ("openai", "openai"),
     "groq": ("openai", "openai"),
     "openrouter": ("openai", "openai"),
+    "deepseek": ("openai", "openai"),
+    "byteplus": ("openai", "openai"),
     "copilot": ("openai", "openai"),
     "github": ("openai", "openai"),
     "kilo": ("openai", "openai"),
@@ -89,13 +91,6 @@ PROVIDER_PRESETS: List[Dict[str, Any]] = [
     {"name": "textgen", "label": "text-generation-webui", "kind": "openai", "base_url": "http://localhost:5000/v1", "local": True},
     {"name": "ollama-remote", "label": "Ollama on another machine", "kind": "ollama", "base_url": "http://192.168.1.10:11434", "local": True},
     # Online services
-    {"name": "deepseek", "label": "DeepSeek", "kind": "openai", "base_url": "https://api.deepseek.com/v1", "local": False},
-    # 2026-11-29: DeepSeek models hosted by BytePlus ModelArk (key from the ModelArk console).
-    {"name": "byteplus", "label": "BytePlus ModelArk (DeepSeek)", "kind": "openai",
-     "base_url": "https://ark.ap-southeast.bytepluses.com/api/v3", "local": False,
-     "models": ["deepseek-v4-1-flash-261017", "deepseek-v4-1-flash-economy-261017",
-                "deepseek-v4-1-flash-260910", "deepseek-v4-pro-ga-260813",
-                "deepseek-v4-flash-ga-260731", "deepseek-v4-pro-260425", "deepseek-v4-flash-260425"]},
     {"name": "mistral", "label": "Mistral AI", "kind": "openai", "base_url": "https://api.mistral.ai/v1", "local": False, "free": True},
     {"name": "cerebras", "label": "Cerebras", "kind": "openai", "base_url": "https://api.cerebras.ai/v1", "local": False, "free": True},
     {"name": "together", "label": "Together AI", "kind": "openai", "base_url": "https://api.together.xyz/v1", "local": False},
@@ -388,7 +383,7 @@ def _merge_custom_providers(new_items: Any, raw: Dict[str, Any]) -> List[Dict[st
         name = str(item.get("name", "")).strip()
         if not name or not all(ch.isalnum() or ch in "-_." for ch in name):
             raise HTTPException(status_code=400, detail=f"Custom provider name '{name}' must use letters, digits, - _ .")
-        if name in SUPPORTED_PROVIDERS:
+        if name in SUPPORTED_PROVIDERS and name not in stored:
             raise HTTPException(status_code=400, detail=f"'{name}' is a built-in provider; pick another name.")
         if name in seen:
             raise HTTPException(status_code=400, detail=f"Two custom providers are called '{name}'.")
@@ -590,6 +585,7 @@ async def _update_settings_unlocked(update: SettingsUpdate):
         elif not endpoint or endpoint.get("local"):
             raise HTTPException(status_code=400, detail="Cloud knowledge decisions require a configured cloud provider.")
         elif decision_cfg.decision_provider in ("ollama_cloud", "openai", "groq", "openrouter",
+                                                 "deepseek", "byteplus",
                                                  "anthropic", "gemini", "copilot", "github", "kilo", "opencode") and not endpoint.get("api_key"):
             raise HTTPException(status_code=400, detail="Set the cloud provider's default API key in Settings → Providers.")
     # v0.7.5: an agent or rotation entry must not point at a key that does not exist.
@@ -775,8 +771,8 @@ async def _probe(provider: str, base_url: Optional[str], api_key: Optional[str],
 
     # Built-in cloud providers always need a key. Custom ones may not (local
     # servers); a cloud server without a key answers 401, reported below.
-    if provider in ("ollama_cloud", "openai", "groq", "openrouter", "anthropic", "gemini",
-                    "copilot", "github", "kilo", "opencode") and not key:
+    if provider in ("ollama_cloud", "openai", "groq", "openrouter", "deepseek", "byteplus",
+                    "anthropic", "gemini", "copilot", "github", "kilo", "opencode") and not key:
         return {"ok": False, "error": "API key is not set.", "models": [], "url": url}
 
     started = time.monotonic()

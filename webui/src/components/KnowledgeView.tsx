@@ -3,31 +3,38 @@
 // panel to read, edit, create or trash a note. Data: /api/knowledge/*.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
-import KnowledgeGraph, { type GEdge, type GNode, type GraphHandle, type GraphSpacing, type GraphStyle, type LabelMode } from './KnowledgeGraph';
-import KnowledgeImport from './KnowledgeImport';
 import KnowledgeJobs, { type KnowledgeJob } from './KnowledgeJobs';
-import KnowledgeDistilled from './KnowledgeDistilled';
 import KnowledgeHealth from './KnowledgeHealth';
-import KnowledgeUsage, { NoteUsageLine } from './KnowledgeUsage';
-import KnowledgeOverview from './KnowledgeOverview';
-import KnowledgeAIResolve from './KnowledgeAIResolve';
-import KnowledgeEvaluate from './KnowledgeEvaluate';
-import KnowledgeTune from './KnowledgeTune';
+import type { GEdge, GNode, GraphHandle, GraphSpacing, GraphStyle, LabelMode } from './KnowledgeGraph';
 import { CategoriesCard, CategoryMergePanel, ConflictsSection, DuplicatesPanel, type Conflict } from './KnowledgeQuality';
 import { SemanticCard } from './KnowledgeSemantic';
 import { useSemanticStatus } from '../knowledgeSemantic';
 import { useAutoClear } from '../notice';
 
+const KnowledgeGraph = React.lazy(() => import('./KnowledgeGraph'));
+const KnowledgeImport = React.lazy(() => import('./KnowledgeImport'));
+const KnowledgeDistilled = React.lazy(() => import('./KnowledgeDistilled'));
+const KnowledgeOverview = React.lazy(() => import('./KnowledgeOverview'));
+const KnowledgeUsage = React.lazy(() => import('./KnowledgeUsage'));
+const KnowledgeTune = React.lazy(() => import('./KnowledgeTune'));
+const KnowledgeAIResolve = React.lazy(() => import('./KnowledgeAIResolve'));
+const KnowledgeEvaluate = React.lazy(() => import('./KnowledgeEvaluate'));
+const NoteUsageLine = React.lazy(() =>
+  import('./KnowledgeUsage').then(module => ({ default: module.NoteUsageLine }))
+);
+
 interface Count { name: string; count: number }
 interface GraphNode extends GNode { updated: string | null; size: number; categories?: string[] }
 interface GraphData {
   base: string;
+  revision?: string;
   nodes: GraphNode[];
   edges: GEdge[];
   stats: { notes: number; observations: number; relations: number; missing: number; orphans: number; tags: number };
   tags: Count[];
   categories: Count[];
   relation_types: Count[];
+  page?: { cursor: number; next_cursor: number; limit: number; total_nodes: number; truncated: boolean };
 }
 interface NoteDetail {
   permalink: string;
@@ -51,7 +58,9 @@ type ColorBy = 'group' | 'tag' | 'links' | 'none';
 const PALETTE = ['#58a6ff', '#3fb950', '#d29922', '#f778ba', '#a371f7', '#39c5cf', '#ff7b72', '#e3b341', '#7ee787', '#79c0ff'];
 const BASE_KEY = 'zensynora_kb_base';
 const VIEW_KEY = 'zensynora_kb_graph_view';   // 2026-10-31: colour, links, labels
+const GRAPH_ENABLED_KEY = 'zensynora_kb_graph_enabled';
 const GRAPH_RENDER_LIMIT = 1200;
+const GRAPH_PAGE_SIZE = 1200;
 const NOTE_RENDER_LIMIT = 500;
 // Link-type colours: distinct from the note colours' blue so links stand out.
 const LINK_PALETTE = ['#e3b341', '#3fb950', '#f778ba', '#39c5cf', '#ff7b72', '#a371f7', '#7ee787', '#79c0ff', '#d29922', '#58a6ff'];
@@ -77,6 +86,14 @@ function hashColor(s: string): string {
   return PALETTE[h % PALETTE.length];
 }
 
+function layoutHash(parts: { id: string }[], edgeCount: number): string {
+  let hash = 0;
+  for (const part of parts) {
+    for (let i = 0; i < part.id.length; i++) hash = ((hash * 31) + part.id.charCodeAt(i)) >>> 0;
+  }
+  return `${hash.toString(36)}-${edgeCount}`;
+}
+
 function linkColor(degree: number): string {
   if (degree === 0) return '#8b949e';
   if (degree <= 2) return '#39c5cf';
@@ -93,6 +110,7 @@ const KnowledgeView: React.FC = () => {
   const [data, setData] = useState<GraphData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [tab, setTab] = useState<Tab>('overview');   // the infographic is the landing view
   const [usageQuery, setUsageQuery] = useState(''); // 2026-10-27: usage log filter from a note
   const [selected, setSelected] = useState<string | null>(null);
@@ -124,6 +142,7 @@ const KnowledgeView: React.FC = () => {
   const [labelMode, setLabelMode] = useState<LabelMode>(prefs.labels);
   const [graphStyle, setGraphStyle] = useState<GraphStyle>(prefs.style);
   const [spacing, setSpacing] = useState<GraphSpacing>(prefs.spacing);
+  const [graphEnabled, setGraphEnabled] = useState(() => stored(GRAPH_ENABLED_KEY) !== 'false');
   const [bigGraph, setBigGraph] = useState(false); // 2026-10-31: graph over the whole window
   const [renderFullGraph, setRenderFullGraph] = useState(false);
   const [noteRenderLimit, setNoteRenderLimit] = useState(NOTE_RENDER_LIMIT);
@@ -163,7 +182,7 @@ const KnowledgeView: React.FC = () => {
     setError(null);
     try {
       const next = await api<GraphData>(
-        `/api/knowledge/graph?base=${encodeURIComponent(base)}`,
+        `/api/knowledge/graph?base=${encodeURIComponent(base)}&limit=${GRAPH_PAGE_SIZE}&cursor=0`,
         { signal: controller.signal, timeoutMs: 45000 },
       );
       if (controller === graphController.current) setData(next);
@@ -175,6 +194,42 @@ const KnowledgeView: React.FC = () => {
       if (controller === graphController.current) setLoading(false);
     }
   }, [base]);
+  const loadMore = useCallback(async () => {
+    if (!data?.page?.truncated || loadingMore) return;
+    graphController.current?.abort();
+    const controller = new AbortController();
+    graphController.current = controller;
+    setLoadingMore(true);
+    try {
+      const page = await api<GraphData>(
+        `/api/knowledge/graph?base=${encodeURIComponent(base)}&limit=${GRAPH_PAGE_SIZE}&cursor=${data.page.next_cursor}`,
+        { signal: controller.signal, timeoutMs: 45000 },
+      );
+      if (controller !== graphController.current) return;
+      setData(current => {
+        if (!current || current.base !== page.base || current.revision !== page.revision) return page;
+        const nodeIds = new Set(current.nodes.map(node => node.id));
+        const edgeIds = new Set(current.edges.map(edge => `${edge.source}\0${edge.target}\0${edge.type}`));
+        return {
+          ...current,
+          nodes: [...current.nodes, ...page.nodes.filter(node => !nodeIds.has(node.id))],
+          edges: [...current.edges, ...page.edges.filter(edge => !edgeIds.has(`${edge.source}\0${edge.target}\0${edge.type}`))],
+          page: page.page,
+        };
+      });
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError' && controller === graphController.current) setError((e as Error).message);
+    } finally {
+      if (controller === graphController.current) setLoadingMore(false);
+    }
+  }, [base, data, loadingMore]);
+  const refreshVisibleGraphData = useCallback(async () => {
+    // Mutations on other tabs must not wake the expensive graph payload merely
+    // because the visualization preference is currently disabled.
+    if (tab === 'notes' || tab === 'tags' || (tab === 'graph' && graphEnabled)) {
+      await load();
+    }
+  }, [tab, graphEnabled, load]);
 
   useEffect(() => { loadBases(); }, [loadBases]);
   const semantic = useSemanticStatus(base, data);
@@ -185,6 +240,7 @@ const KnowledgeView: React.FC = () => {
     detailController.current?.abort();
     setData(null);
     setLoading(false);
+    setLoadingMore(false);
     setSelected(null);
     setTagFilter([]);
     setRelFilter([]);
@@ -195,10 +251,13 @@ const KnowledgeView: React.FC = () => {
   }, [base]);
   useEffect(() => {
     if (
-      (tab === 'graph' || tab === 'notes' || tab === 'tags')
+      ((tab === 'graph' && graphEnabled) || tab === 'notes' || tab === 'tags')
       && (!data || data.base !== base)
     ) void load();
-  }, [tab, load, data, base]);
+  }, [tab, graphEnabled, load, data, base]);
+  useEffect(() => {
+    store(GRAPH_ENABLED_KEY, graphEnabled ? 'true' : 'false');
+  }, [graphEnabled]);
   useEffect(() => () => {
     basesController.current?.abort();
     graphController.current?.abort();
@@ -304,7 +363,7 @@ const KnowledgeView: React.FC = () => {
       const ids = new Set(nodes.map(n => n.id));
       edges = edges.filter(e => ids.has(e.source) && ids.has(e.target));
     }
-    return { nodes, edges, limited, total: data.nodes.length };
+    return { nodes, edges, limited, total: data.page?.total_nodes || data.nodes.length };
   }, [data, tagFilter, catFilter, relFilter, hits, depth, selected, hideMissing, hideOrphans, renderFullGraph]);
 
   useEffect(() => {
@@ -384,6 +443,18 @@ const KnowledgeView: React.FC = () => {
     if (id && tab === 'graph') graphRef.current?.focus(id);
   };
 
+  const toggleGraph = () => {
+    setGraphEnabled(enabled => {
+      const next = !enabled;
+      if (!next) {
+        graphController.current?.abort();
+        setLoading(false);
+        setBigGraph(false);
+      }
+      return next;
+    });
+  };
+
   // ── Note actions ──
   const saveEdit = async () => {
     if (!detail || editing == null) return;
@@ -395,7 +466,7 @@ const KnowledgeView: React.FC = () => {
       setDetail(d);
       setEditing(null);
       setNotice({ ok: true, text: `Saved “${d.title}”.` });
-      load();
+      void refreshVisibleGraphData();
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
     } finally {
@@ -409,7 +480,7 @@ const KnowledgeView: React.FC = () => {
       const r = await api<{ moved_to: string }>(`/api/knowledge/note/${encodeURIComponent(detail.permalink)}?base=${encodeURIComponent(base)}`, { method: 'DELETE' });
       setNotice({ ok: true, text: `Moved to ${r.moved_to}` });
       setSelected(null);
-      load();
+      void refreshVisibleGraphData();
       loadBases();
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
@@ -426,7 +497,7 @@ const KnowledgeView: React.FC = () => {
       });
       setCreating(null);
       setNotice({ ok: true, text: `Created “${d.title}”.` });
-      await load();
+      await refreshVisibleGraphData();
       loadBases();
       setSelected(d.permalink);
     } catch (e) {
@@ -448,7 +519,7 @@ const KnowledgeView: React.FC = () => {
       if (r.remaining > 0) parts.push(`${r.remaining} plain note(s) left — click again for the next batch.`);
       if (r.stopped) parts.push(`Stopped: ${r.stopped}`);
       setNotice({ ok: !r.stopped, text: parts.join(' ') });
-      await load();
+      await refreshVisibleGraphData();
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
     } finally {
@@ -465,14 +536,14 @@ const KnowledgeView: React.FC = () => {
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
     }
-    await load();
+    await refreshVisibleGraphData();
   };
 
   // after a conflict / merge action: message, reload the graph, the open note and the categories
   const qualityDone = (text: string, ok: boolean) => {
     setNotice({ ok, text });
     if (!ok) return;
-    load(); // new graph data also reloads the category card
+    void refreshVisibleGraphData(); // new graph data also reloads the category card
     if (selected && !selected.startsWith('missing:')) loadDetail(selected);
   };
 
@@ -517,6 +588,13 @@ const KnowledgeView: React.FC = () => {
           ))}
         </div>
         <div className="kb-actions">
+          <button type="button" className={`ghost-btn ${graphEnabled ? '' : 'muted'}`}
+            aria-pressed={graphEnabled} onClick={toggleGraph}
+            title={graphEnabled
+              ? 'Turn graph visualization off to avoid loading and animating the canvas'
+              : 'Turn graph visualization on'}>
+            {graphEnabled ? '◉ Graph on' : '○ Graph off'}
+          </button>
           <button type="button" className="ghost-btn" onClick={() => setCreating({ name: '', tags: '', content: '' })}>+ New note</button>
           <button type="button" className="ghost-btn" disabled={loading} onClick={sync} title="Re-read every markdown file into the search index">↻ Re-index</button>
           <button type="button" className="ghost-btn" onClick={() => { setImportTab('link'); setImportOpen(true); }}
@@ -566,13 +644,21 @@ const KnowledgeView: React.FC = () => {
           )}
         </div>
       )}
-      <KnowledgeHealth base={base} reloadKey={data} onReindexed={load} />
+      <KnowledgeHealth base={base} reloadKey={data} onReindexed={() => { void refreshVisibleGraphData(); }} />
       {notice && <div className={`notice ${notice.ok ? '' : 'error'}`} onClick={() => setNotice(null)}>{notice.text}</div>}
       {error && <div className="notice error">Could not load the knowledge base: {error} <button className="ghost-btn" onClick={load}>Retry</button></div>}
 
+      <React.Suspense fallback={<div className="kb-empty muted">Loading this Knowledge view…</div>}>
       <div className={`kb-main ${selected || creating || side ? 'with-panel' : ''}`}>
         <div className="kb-content">
-          {tab === 'graph' && (
+          {tab === 'graph' && !graphEnabled && (
+            <div className="kb-empty">
+              Graph visualization is off, so no canvas or layout work is running.
+              {' '}<button type="button" className="ghost-btn" onClick={toggleGraph}>Enable graph</button>
+            </div>
+          )}
+
+          {tab === 'graph' && graphEnabled && (
             <div className={`kb-graph-card ${bigGraph ? 'kb-graph-full' : ''}`}>
               <div className="kb-graph-controls">
                 <label title="Neurons: each group of linked notes fans out from its main note, groups apart. Clusters: a tidy grid of tight groups. Radial: every group on one big circle. Classic: all notes pull and push each other.">Style
@@ -634,6 +720,14 @@ const KnowledgeView: React.FC = () => {
                   {' '}<button type="button" className="ghost-btn" onClick={() => setRenderFullGraph(true)}>Render all</button>
                 </div>
               )}
+              {data?.page?.truncated && (
+                <div className="notice kb-graph-limit">
+                  Loaded {data.nodes.length.toLocaleString()} of {data.page.total_nodes.toLocaleString()} graph nodes.
+                  {' '}<button type="button" className="ghost-btn" disabled={loadingMore} onClick={() => void loadMore()}>
+                    {loadingMore ? 'Loading…' : `Load next ${Math.min(GRAPH_PAGE_SIZE, data.page.total_nodes - data.nodes.length).toLocaleString()}`}
+                  </button>
+                </div>
+              )}
               {loading && !data ? (
                 <div className="kb-empty" role="status">Building the knowledge graph… The rest of the page remains available.</div>
               ) : !loading && data && view.nodes.length === 0 ? (
@@ -646,7 +740,8 @@ const KnowledgeView: React.FC = () => {
                 <KnowledgeGraph ref={graphRef} nodes={view.nodes} edges={view.edges} selected={selected} onSelect={select}
                   colorOf={colorOf} showEdgeLabels={edgeLabels} paused={paused}
                   edgeColorOf={relColor} linkWeight={linkWeight} labelMode={labelMode} graphStyle={graphStyle}
-                  spacing={spacing} />
+                  spacing={spacing}
+                  layoutKey={`${base}:${data?.revision || 'legacy'}:${graphStyle}:${spacing}:${layoutHash(view.nodes, view.edges.length)}`} />
               )}
               <div className="kb-legend">
                 {hideOrphans && data && data.stats.orphans > 0 && (
@@ -733,7 +828,7 @@ const KnowledgeView: React.FC = () => {
 
           {tab === 'tune' && (
             // 2026-11-11: thresholds, decay, embedding model, relevance test, relations
-            <KnowledgeTune key={base} base={base} onChanged={() => { void load(); semantic.refresh(); }}
+            <KnowledgeTune key={base} base={base} onChanged={() => { void refreshVisibleGraphData(); semantic.refresh(); }}
               onOpenNote={p => { setCreating(null); setSide(null); select(p); }} />
           )}
 
@@ -838,7 +933,11 @@ const KnowledgeView: React.FC = () => {
                   <>
                     <div className="kb-buttons">
                       <button type="button" className="ghost-btn" onClick={() => setEditing(detail.content)}>✎ Edit</button>
-                      {tab !== 'graph' && <button type="button" className="ghost-btn" onClick={() => { setTab('graph'); window.setTimeout(() => graphRef.current?.focus(detail.permalink), 50); }}>◎ Show in graph</button>}
+                      {tab !== 'graph' && <button type="button" className="ghost-btn" onClick={() => {
+                        setGraphEnabled(true);
+                        setTab('graph');
+                        window.setTimeout(() => graphRef.current?.focus(detail.permalink), 50);
+                      }}>◎ Show in graph</button>}
                       <button type="button" className="ghost-btn danger" onClick={trash}>Move to trash</button>
                     </div>
                     <ConflictsSection base={base} conflicts={detail.conflicts || []} onDone={qualityDone} />
@@ -884,10 +983,15 @@ const KnowledgeView: React.FC = () => {
           </aside>
         )}
       </div>
-      <KnowledgeImport base={base} open={importOpen} onClose={() => setImportOpen(false)} initialTab={importTab}
-        onStarted={(id, items) => setJobs(prev => [{ id, kind: 'assimilation', source: items > 1 ? `${items} requests` : 'assimilation', base, status: 'running', progress: 'starting', error: '', elapsed: 0, result: null }, ...prev])}
-        onDone={load} onOpenNote={(p) => { setImportOpen(false); setSide(null); setCreating(null); setSelected(p); }} />
-      <KnowledgeJobs base={base} jobs={jobs} setJobs={setJobs} onDone={load} />
+      </React.Suspense>
+      {importOpen && (
+        <React.Suspense fallback={<div className="muted small">Loading import tools…</div>}>
+          <KnowledgeImport base={base} open={importOpen} onClose={() => setImportOpen(false)} initialTab={importTab}
+            onStarted={(id, items) => setJobs(prev => [{ id, kind: 'assimilation', source: items > 1 ? `${items} requests` : 'assimilation', base, status: 'running', progress: 'starting', error: '', elapsed: 0, result: null }, ...prev])}
+            onDone={refreshVisibleGraphData} onOpenNote={(p) => { setImportOpen(false); setSide(null); setCreating(null); setSelected(p); }} />
+        </React.Suspense>
+      )}
+      <KnowledgeJobs base={base} jobs={jobs} setJobs={setJobs} onDone={refreshVisibleGraphData} />
     </div>
   );
 };

@@ -47,7 +47,17 @@ def provider_settings(config: Any, provider: str):
     builtin = getattr(type(providers), "model_fields", {})
     if name in builtin and name != "custom":
         pcfg = getattr(providers, name, None)
-        return pcfg if pcfg is not None and hasattr(pcfg, "api_key") else None
+        if pcfg is not None and hasattr(pcfg, "api_key"):
+            if name in {"deepseek", "byteplus"} and not pcfg.api_key.get_secret_value():
+                try:
+                    from .provider import find_custom_provider
+
+                    legacy = find_custom_provider(config, name)
+                    if legacy is not None and legacy.api_key.get_secret_value():
+                        return legacy
+                except Exception:
+                    pass
+            return pcfg
     try:
         from .provider import find_custom_provider
 

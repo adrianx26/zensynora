@@ -121,6 +121,10 @@ ENV_OVERRIDES = {
     "providers.anthropic.api_key": "MYCLAW_ANTHROPIC_API_KEY",
     "providers.gemini.api_key": "MYCLAW_GEMINI_API_KEY",
     "providers.groq.api_key": "MYCLAW_GROQ_API_KEY",
+    "providers.deepseek.api_key": "MYCLAW_DEEPSEEK_API_KEY",
+    "providers.deepseek.base_url": "MYCLAW_DEEPSEEK_BASE_URL",
+    "providers.byteplus.api_key": "MYCLAW_BYTEPLUS_API_KEY",
+    "providers.byteplus.base_url": "MYCLAW_BYTEPLUS_BASE_URL",
     # Added 0.7.0: local OpenAI-compatible servers and OpenRouter were not overridable.
     "providers.llamacpp.base_url": "MYCLAW_LLAMACPP_BASE_URL",
     "providers.lmstudio.base_url": "MYCLAW_LMSTUDIO_BASE_URL",
@@ -433,6 +437,30 @@ class OpenRouterConfig(MultiKeyMixin):
     site_name: str = ""  # optional X-OpenRouter-Title header
 
 
+class DeepSeekConfig(MultiKeyMixin):
+    """DeepSeek's official OpenAI-compatible API."""
+
+    api_key: SecretStr = SecretStr("")
+    base_url: str = "https://api.deepseek.com/v1"
+    models: list[str] = ["deepseek-chat", "deepseek-reasoner"]
+
+
+class BytePlusConfig(MultiKeyMixin):
+    """BytePlus ModelArk DeepSeek inference endpoint."""
+
+    api_key: SecretStr = SecretStr("")
+    base_url: str = "https://ark.ap-southeast.bytepluses.com/api/v3"
+    models: list[str] = [
+        "deepseek-v4-1-flash-261017",
+        "deepseek-v4-1-flash-economy-261017",
+        "deepseek-v4-1-flash-260910",
+        "deepseek-v4-pro-ga-260813",
+        "deepseek-v4-flash-ga-260731",
+        "deepseek-v4-pro-260425",
+        "deepseek-v4-flash-260425",
+    ]
+
+
 class CopilotConfig(MultiKeyMixin):
     api_key: SecretStr = SecretStr("")
     base_url: str = "https://api.githubcopilot.com"
@@ -488,6 +516,8 @@ class ProvidersConfig(BaseModel):
     gemini: GeminiConfig = GeminiConfig()
     groq: GroqConfig = GroqConfig()
     openrouter: OpenRouterConfig = OpenRouterConfig()
+    deepseek: DeepSeekConfig = DeepSeekConfig()
+    byteplus: BytePlusConfig = BytePlusConfig()
     copilot: CopilotConfig = CopilotConfig()
     github: GitHubModelsConfig = GitHubModelsConfig()
     kilo: KiloConfig = KiloConfig()
@@ -1072,7 +1102,7 @@ def _validate_config(config: AppConfig) -> None:
 
     # Check cloud provider API keys
     for prov_name in ("ollama_cloud", "openai", "anthropic", "gemini", "groq", "openrouter",
-                      "copilot", "github", "kilo", "opencode"):
+                      "deepseek", "byteplus", "copilot", "github", "kilo", "opencode"):
         prov = getattr(config.providers, prov_name, None)
         if prov and prov.api_key and prov.api_key.get_secret_value():
             has_api_key = True
@@ -1082,7 +1112,8 @@ def _validate_config(config: AppConfig) -> None:
         warnings.append(
             "No LLM provider configured. Set at least one of:\n"
             "  - Ollama/LM Studio base_url (local)\n"
-            "  - OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY\n"
+            "  - OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, GROQ_API_KEY, "
+            "OPENROUTER_API_KEY, DEEPSEEK_API_KEY, or BYTEPLUS_API_KEY\n"
             "  Run `python cli.py onboard` for interactive setup."
         )
 

@@ -120,6 +120,8 @@ class IntelligentRouter:
         if p_cfg.gemini.api_key.get_secret_value(): active.append("gemini")
         if p_cfg.groq.api_key.get_secret_value(): active.append("groq")
         if p_cfg.openrouter.api_key.get_secret_value(): active.append("openrouter")
+        if p_cfg.deepseek.api_key.get_secret_value(): active.append("deepseek")
+        if p_cfg.byteplus.api_key.get_secret_value(): active.append("byteplus")
         
         return active
 
@@ -129,6 +131,7 @@ class IntelligentRouter:
         if "gpt" in model_id and "openai" in active_providers: return True
         if "claude" in model_id and "anthropic" in active_providers: return True
         if "gemini" in model_id and "gemini" in active_providers: return True
+        if "deepseek" in model_id and ("deepseek" in active_providers or "byteplus" in active_providers): return True
         if "llama" in model_id: return True # Usually local or Groq
         return False
 

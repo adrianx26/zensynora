@@ -1,6 +1,6 @@
 # Knowledge base guide
 
-> **Applies to v0.8.6 · Updated 2026-11-29.** Assimilation runs as a background
+> **Applies to v0.8.7 · Updated 2026-12-13.** Assimilation runs as a background
 > job that never blocks the Web UI, judges its own research and takes a batch;
 > pages are read a few at a time and the embedding model uses several threads.
 
@@ -1171,7 +1171,9 @@ off: nothing is recorded, no thread starts and no file is created.
 * **benchmarks** of the structure — tags, unlinked notes, waiting links, links
   per note, graph density, connected groups and the largest one, most linked
   notes, open conflicts, embeddings for semantic retrieval, distilled facts
-  (distillation on); computed in well under a second, cached for a minute;
+  (distillation on). The general benchmarks retain a one-minute fallback
+  cache; the Overview page uses the persistent revisioned snapshot described
+  below;
 * the **log** — filter by agent (also *(no agent)*), kind or text (query,
   note or reason), 25 per page.
 
@@ -1184,6 +1186,49 @@ API: `GET /api/knowledge/usage?base=&agent=&kind=&q=&since=&limit=&offset=`,
 (the **Overview** tab: totals and change, growth per day by note date, search
 and response-cache hit / miss, groups of linked notes, what needs attention —
 see the [Web UI guide](webui_guide.md#knowledge-page-graph-notes-tags)).
+
+### Materialized Knowledge overview
+
+The page-opening statistics are derived data, so their cache is safe to
+rebuild from the Markdown/index. Each knowledge index keeps:
+
+* `knowledge_overview_state` — the current base revision;
+* `knowledge_overview_cache` — one JSON snapshot with its revision, schema
+  version, generation time and generation duration;
+* `knowledge_overview_counters` — incrementally maintained note, fact, link,
+  unresolved-link and conflict counts used before a full snapshot exists.
+
+SQLite triggers advance the revision in the same transaction as entity,
+observation, relation, pending-link, conflict and embedding changes. A page
+read therefore compares an exact revision instead of relying on a periodic
+timeout. The snapshot refresh is debounced for three seconds, one worker is
+coalesced per base, and a write that happens during generation leaves the old
+snapshot readable and schedules one more pass. The refresh uses the normal
+knowledge write budget for its final short cache write.
+
+`GET /api/knowledge/overview?section=summary` returns totals and small
+operational metrics immediately. Growth, topology, groups and attention
+examples use `section=analytics` after the page has painted. `POST
+/api/knowledge/overview/refresh` requests a forced background rebuild while
+continuing to serve the previous snapshot. Every response reports:
+
+* `revision`, `cached_revision` and `schema_version`;
+* `cache_status` (`fresh`, `stale`, `refreshing` or `cold`);
+* `stale`, `computed_at`, `generation_ms` and `next_refresh_at`.
+
+The browser keeps the summary in session storage. It sends
+`known_revision`; a still-current revision returns `204` instead of
+re-transferring the payload. A stale response is displayed at once with an
+“Updating in background” marker rather than blocking the page.
+
+The full graph follows the same progressive principle: clients may request
+`GET /api/knowledge/graph?base=&cursor=0&limit=1200`, then fetch later node
+pages as needed. The response keeps full aggregate statistics and a file
+signature `revision`; incident edges cross page boundaries and the browser
+de-duplicates them. Older clients that omit `limit` retain the complete
+response for compatibility. Deterministic neuron/cluster/radial positions are
+calculated in a Web Worker and cached by graph revision, style and spacing.
+Classic force-layout animation redraws on demand and pauses in a hidden tab.
 
 Before 2026-11-01 these endpoints were not registered, so the Usage tab and
 the daily growth snapshots did not work in the Web UI.

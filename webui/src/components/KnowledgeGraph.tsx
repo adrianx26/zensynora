@@ -7,8 +7,9 @@
 // 2026-11-04: "Neurons" style (the default): every group of linked notes is a
 // radial burst around its hub, groups spaced apart (../neuronLayout.ts); thin
 // curved branches, glowing dots. "Classic" is the force layout above.
-import React, { useCallback, useEffect, useImperativeHandle, useRef } from 'react';
-import { neuronLayout, type NeuronGroup, type NeuronPos } from '../neuronLayout';
+import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import type { NeuronGroup, NeuronPos } from '../neuronLayout';
+import { recordPerformance } from '../performance';
 
 export interface GNode {
   id: string;
@@ -45,6 +46,7 @@ interface Props {
   labelMode?: LabelMode;
   graphStyle?: GraphStyle;
   spacing?: GraphSpacing;
+  layoutKey?: string;
 }
 
 /** Room per note: link length, repulsion and collision padding (2026-11-29). */
@@ -75,7 +77,7 @@ function cssVar(name: string, fallback: string): string {
 }
 
 const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGraph(
-  { nodes, edges, selected, onSelect, colorOf, showEdgeLabels, paused, edgeColorOf, linkWeight = 1, labelMode = 'auto', graphStyle = 'neurons', spacing = 'normal' }, ref,
+  { nodes, edges, selected, onSelect, colorOf, showEdgeLabels, paused, edgeColorOf, linkWeight = 1, labelMode = 'auto', graphStyle = 'neurons', spacing = 'normal', layoutKey = '' }, ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -89,11 +91,38 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
   const theme = useRef({ text: '#c9d1d9', muted: '#8b949e', edge: 'rgba(139,148,158,0.35)', accent: '#58a6ff', bg: '#0d1117' });
   const props = useRef({ nodes, edges, selected, colorOf, showEdgeLabels, paused, edgeColorOf, linkWeight, labelMode, graphStyle, spacing });
   props.current = { nodes, edges, selected, colorOf, showEdgeLabels, paused, edgeColorOf, linkWeight, labelMode, graphStyle, spacing };
+  const normalized = useRef<{
+    nodes: Map<string, GNode>;
+    adjacency: Map<string, Set<string>>;
+    pairs: Set<string>;
+    strength: Map<string, number>;
+  }>({ nodes: new Map(), adjacency: new Map(), pairs: new Set(), strength: new Map() });
+  normalized.current = useMemo(() => {
+    const nodesById = new Map(nodes.map(node => [node.id, node]));
+    const adjacency = new Map(nodes.map(node => [node.id, new Set<string>()]));
+    const pairs = new Set<string>();
+    const strength = new Map<string, number>();
+    for (const edge of edges) {
+      adjacency.get(edge.source)?.add(edge.target);
+      adjacency.get(edge.target)?.add(edge.source);
+      const forward = `${edge.source}\0${edge.target}`;
+      const reverse = `${edge.target}\0${edge.source}`;
+      pairs.add(forward);
+      strength.set(forward, Math.max(strength.get(forward) || 1, edge.strength || 1));
+      strength.set(reverse, Math.max(strength.get(reverse) || 1, edge.strength || 1));
+    }
+    return { nodes: nodesById, adjacency, pairs, strength };
+  }, [nodes, edges]);
   const neuron = useRef<{ pos: Map<string, NeuronPos>; groups: NeuronGroup[] } | null>(null);
   const didFit = useRef(false);
   const settledFit = useRef(false);  // fit again when the layout has settled, unless the user moved the view
   const userMoved = useRef(false);
   const wheelRef = useRef<(e: WheelEvent) => void>(() => {});
+  const layoutWorker = useRef<Worker | null>(null);
+  const layoutRequest = useRef(0);
+  const lastFrame = useRef(0);
+  const [layouting, setLayouting] = useState(false);
+  const [layoutError, setLayoutError] = useState<string | null>(null);
 
   const readTheme = () => {
     theme.current = {
@@ -110,25 +139,83 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
     const m = sim.current;
     const sp = spacingOf(spacing);
     if (graphStyle === 'neurons' || graphStyle === 'clusters' || graphStyle === 'radial') {
-      // 2026-11-29: three deterministic layouts share the same tree/ring code;
-      // "clusters" packs each group as a tight blob, "radial" spreads the
-      // groups on one big circle so nothing sits in the middle.
-      const L = neuronLayout(nodes.map(n => n.id), edges, {
-        step: 72 * sp.ring, gap: 16 * sp.ring, margin: 50 * sp.margin,
-        mode: graphStyle === 'clusters' ? 'clusters' : graphStyle === 'radial' ? 'radial' : 'burst',
+      layoutWorker.current?.terminate();
+      const requestId = ++layoutRequest.current;
+      const key = `zensynora:knowledge-layout:${layoutKey}`;
+      const applyLayout = (positions: [string, NeuronPos][], groups: NeuronGroup[], cached: boolean) => {
+        if (requestId !== layoutRequest.current) return;
+        const L = { pos: new Map(positions), groups };
+        neuron.current = L;
+        const groupSize = new Map(L.groups.map((group, index) => [index, group.size]));
+        m.clear();
+        for (const n of nodes) {
+          const q = L.pos.get(n.id);
+          if (!q) continue;
+          const r = q.hub
+            ? 5 + Math.min(7, Math.sqrt(groupSize.get(q.group) || 1) * 0.6)
+            : 2.4 + Math.min(3.2, Math.sqrt(n.degree) * 0.8);
+          m.set(n.id, { id: n.id, x: q.x, y: q.y, vx: 0, vy: 0, pinned: true, r, linked: q.group >= 0 });
+        }
+        alpha.current = 0;
+        setLayouting(false);
+        setLayoutError(null);
+        recordPerformance(cached ? 'graph.layout_cache' : 'graph.layout_apply', cached ? 0 : 0, {
+          nodes: nodes.length,
+          edges: edges.length,
+        });
+        if (!userMoved.current) window.setTimeout(() => fit(), 0);
+        start();
+      };
+      try {
+        const saved = sessionStorage.getItem(key);
+        if (saved) {
+          const cached = JSON.parse(saved) as { positions: [string, NeuronPos][]; groups: NeuronGroup[] };
+          applyLayout(cached.positions, cached.groups, true);
+          return;
+        }
+      } catch { /* private-mode storage may be unavailable */ }
+
+      // Deterministic neuron placement can be expensive for thousands of
+      // nodes. It runs in a Worker, leaving tabs, search and note panels live.
+      setLayouting(true);
+      const layoutStarted = performance.now();
+      const worker = new Worker(new URL('../knowledgeLayout.worker.ts', import.meta.url), { type: 'module' });
+      layoutWorker.current = worker;
+      worker.onmessage = (event: MessageEvent<{
+        requestId: number; duration_ms: number;
+        positions: [string, NeuronPos][]; groups: NeuronGroup[];
+      }>) => {
+        if (event.data.requestId !== requestId) return;
+        recordPerformance('graph.layout', event.data.duration_ms, { nodes: nodes.length, edges: edges.length });
+        try {
+          sessionStorage.setItem(key, JSON.stringify({
+            positions: event.data.positions,
+            groups: event.data.groups,
+          }));
+        } catch { /* large layouts can exceed the browser quota */ }
+        applyLayout(event.data.positions, event.data.groups, false);
+        worker.terminate();
+      };
+      worker.onerror = () => {
+        setLayouting(false);
+        setLayoutError('The graph layout worker could not finish. Try another style or reload the page.');
+        recordPerformance('graph.layout_error', performance.now() - layoutStarted, { nodes: nodes.length, edges: edges.length });
+        worker.terminate();
+      };
+      worker.postMessage({
+        requestId,
+        ids: nodes.map(n => n.id),
+        edges: edges.map(e => ({ source: e.source, target: e.target })),
+        options: {
+          step: 72 * sp.ring,
+          gap: 16 * sp.ring,
+          margin: 50 * sp.margin,
+          mode: graphStyle === 'clusters' ? 'clusters' : graphStyle === 'radial' ? 'radial' : 'burst',
+        },
       });
-      neuron.current = L;
-      const size = new Map(L.groups.map((g, i) => [i, g.size]));
-      m.clear();
-      for (const n of nodes) {
-        const q = L.pos.get(n.id)!;
-        const r = q.hub ? 5 + Math.min(7, Math.sqrt(size.get(q.group) || 1) * 0.6) : 2.4 + Math.min(3.2, Math.sqrt(n.degree) * 0.8);
-        m.set(n.id, { id: n.id, x: q.x, y: q.y, vx: 0, vy: 0, pinned: true, r, linked: q.group >= 0 });
-      }
-      alpha.current = 0;
-      if (!userMoved.current) window.setTimeout(() => fit(), 0);
-      start();
-      return;
+      return () => {
+        worker.terminate();
+      };
     }
     neuron.current = null;
     if (m.size && [...m.values()].every(p => p.pinned)) for (const p of m.values()) p.pinned = false;   // coming from Neurons
@@ -161,16 +248,13 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
     if (i > 0 && placed.length === 0) { didFit.current = false; settledFit.current = false; userMoved.current = false; }
     start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nodes, edges, graphStyle, spacing]);
+  }, [nodes, edges, graphStyle, spacing, layoutKey]);
 
   const neighbours = useCallback((id: string | null) => {
     const s = new Set<string>();
     if (!id) return s;
     s.add(id);
-    for (const e of props.current.edges) {
-      if (e.source === id) s.add(e.target);
-      if (e.target === id) s.add(e.source);
-    }
+    for (const other of normalized.current.adjacency.get(id) || []) s.add(other);
     return s;
   }, []);
 
@@ -247,7 +331,7 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
     const m = sim.current;
     const { edgeColorOf: ecol, linkWeight: lw = 1, labelMode: lmode = 'auto' } = props.current;
     const rr = (p: SimNode) => radius(p, k);
-    const pairs = new Set(es.map(e => `${e.source}\u0000${e.target}`));
+    const pairs = normalized.current.pairs;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
@@ -308,7 +392,7 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
     ctx.globalAlpha = 1;
 
     // nodes
-    const byId = new Map(ns.map(n => [n.id, n]));
+    const byId = normalized.current.nodes;
     const order = [...m.values()].sort((a, b) => (near.has(a.id) ? 1 : 0) - (near.has(b.id) ? 1 : 0));
     for (const p of order) {
       const n = byId.get(p.id);
@@ -405,11 +489,11 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
     const { x: tx, y: ty, k } = view.current;
     const th = theme.current;
     const dark = document.documentElement.getAttribute('data-theme') !== 'light';
-    const { nodes: ns, edges: es, selected: sel, colorOf: col, labelMode: lmode = 'auto', showEdgeLabels: elabels, linkWeight: lw = 1 } = props.current;
+    const { edges: es, selected: sel, colorOf: col, labelMode: lmode = 'auto', showEdgeLabels: elabels, linkWeight: lw = 1 } = props.current;
     const focus = sel || hover.current;
     const near = neighbours(focus);
     const m = sim.current;
-    const byId = new Map(ns.map(n => [n.id, n]));
+    const byId = normalized.current.nodes;
     const colour = (id: string) => { const n = byId.get(id); return n ? (n.missing ? th.muted : col(n)) : th.muted; };
     const rr = (p: SimNode) => nradius(p, k);
 
@@ -423,10 +507,7 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
     const glow = dark ? 'lighter' : 'source-over';
 
     // 2026-11-11: stronger links ("(x3)" in the note) are drawn thicker
-    const strong = new Map<string, number>();
-    for (const e of es) {
-      if ((e.strength || 1) > 1) for (const key of [`${e.source}\u0000${e.target}`, `${e.target}\u0000${e.source}`]) strong.set(key, Math.max(strong.get(key) || 1, e.strength || 1));
-    }
+    const strong = normalized.current.strength;
     const thick = (a: string, b: string) => 1 + 0.45 * ((strong.get(`${a}\u0000${b}`) || 1) - 1);
 
     // branches: parent → child, a smooth curve that leaves the parent along its own direction
@@ -574,8 +655,14 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const loop = () => {
+  const loop = (frameTime = performance.now()) => {
     raf.current = null;
+    if (document.hidden) return;
+    if (frameTime - lastFrame.current < 24) {
+      raf.current = requestAnimationFrame(loop);
+      return;
+    }
+    lastFrame.current = frameTime;
     if (!neuron.current && !props.current.paused && alpha.current > 0.004) {
       tick();
       // fit once while the first layout settles
@@ -589,7 +676,7 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
     if (!neuron.current && !props.current.paused && alpha.current > 0.004) raf.current = requestAnimationFrame(loop);
   };
   function start() {
-    if (raf.current == null) raf.current = requestAnimationFrame(loop);
+    if (!document.hidden && raf.current == null) raf.current = requestAnimationFrame(loop);
   }
 
   useImperativeHandle(ref, () => ({
@@ -634,7 +721,22 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
     c.addEventListener('wheel', wheel, { passive: false });
     const mo = new MutationObserver(() => { readTheme(); draw(); });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => { ro.disconnect(); mo.disconnect(); c.removeEventListener('wheel', wheel); if (raf.current) cancelAnimationFrame(raf.current); raf.current = null; };
+    const visibility = () => {
+      if (document.hidden && raf.current !== null) {
+        cancelAnimationFrame(raf.current);
+        raf.current = null;
+      } else if (!document.hidden) start();
+    };
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      document.removeEventListener('visibilitychange', visibility);
+      c.removeEventListener('wheel', wheel);
+      if (raf.current) cancelAnimationFrame(raf.current);
+      raf.current = null;
+      layoutWorker.current?.terminate();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -746,6 +848,8 @@ const KnowledgeGraph = React.forwardRef<GraphHandle, Props>(function KnowledgeGr
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
         onPointerLeave={() => { hover.current = null; if (tipRef.current) tipRef.current.style.display = 'none'; draw(); }}
         onDoubleClick={onDoubleClick} />
+      {layouting && <div className="kg-layout-status muted small">Laying out the graph in a background worker…</div>}
+      {layoutError && <div className="kg-layout-status notice error">{layoutError}</div>}
       <div className="kg-tip" ref={tipRef} />
     </div>
   );

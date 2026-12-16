@@ -13,6 +13,8 @@ _PROVIDER_HINTS = {
     "gemini":     "Online — Google Gemini (requires api_key)",
     "groq":       "Online — Groq (requires api_key, very fast)",
     "openrouter": "Online — OpenRouter (requires api_key, 100+ models)",
+    "deepseek":   "Online — DeepSeek (requires api_key, reasoning and chat)",
+    "byteplus":   "Online — BytePlus ModelArk (hosted DeepSeek, requires api_key)",
     "copilot":    "Online — GitHub Copilot (requires api_key)",
     "github":     "Online — GitHub Models (requires api_key)",
     "kilo":       "Online — Kilo Gateway (requires api_key)",
@@ -50,6 +52,8 @@ def onboard():
         "gemini":     "gemini-1.5-flash",
         "groq":       "llama3-70b-8192",
         "openrouter": "openai/gpt-4o-mini",
+        "deepseek":   "deepseek-chat",
+        "byteplus":   "deepseek-v4-1-flash-261017",
         "copilot":    "gpt-4o",
         "github":     "openai/gpt-4o-mini",
         "kilo":       "anthropic/claude-sonnet-4",
@@ -60,7 +64,7 @@ def onboard():
 
     # ── API key (online only) ──────────────────────────────────────────────────
     api_key = ""
-    online = {"openai", "anthropic", "gemini", "groq", "openrouter",
+    online = {"openai", "anthropic", "gemini", "groq", "openrouter", "deepseek", "byteplus",
               "copilot", "github", "kilo", "opencode"}
     if provider in online:
         api_key = input(f"API key for {provider}: ").strip()
@@ -102,6 +106,8 @@ def onboard():
             "gemini":     {"api_key": api_key if provider == "gemini"     else ""},
             "groq":       {"api_key": api_key if provider == "groq"       else ""},
             "openrouter": {"api_key": api_key if provider == "openrouter" else ""},
+            "deepseek":   {"api_key": api_key if provider == "deepseek"   else ""},
+            "byteplus":   {"api_key": api_key if provider == "byteplus"   else ""},
             "copilot":    {"api_key": api_key if provider == "copilot"    else ""},
             "github":     {"api_key": api_key if provider == "github"     else ""},
             "kilo":       {"api_key": api_key if provider == "kilo"       else ""},

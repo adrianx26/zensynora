@@ -1,6 +1,6 @@
 # ZenSynora Documentation
 
-> Current release: **v0.8.6** (2026-11-29). Start with the project
+> Current release: **v0.8.7** (2026-12-13). Start with the project
 > [README](../README.md) for installation and a tour.
 
 ## Using ZenSynora
@@ -31,6 +31,7 @@
 |---|---|
 | [Architecture — visual guide](architecture_diagram.md) | Diagrams of every major flow: chat, channels, providers and rotation, tools, settings, data, updates, doctor, jobs, self-update |
 | [Architecture — reference](ARCHITECTURE.md) | Module map, request lifecycle, optional dependencies, test inventory |
+| [Runtime loops](runtime_loops.md) | Backend workers, browser polling, WebSocket cycles and the Knowledge-page loop cascade |
 | [Medic change management](MEDIC_CHANGE_MGMT.md) | Change plans, approvals, log analysis (Python API) |
 | [Incidents and lessons](incidents_and_lessons.md) | Real problems on a running install: cause, fix, how it is caught now, and the rules that follow |
 

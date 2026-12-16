@@ -41,19 +41,37 @@ def _day(ts: float) -> str:
     return time.strftime("%Y-%m-%d", time.localtime(ts))
 
 
-def overview(base: str = "default") -> Dict[str, Any]:
+def empty_overview(base: str = "default") -> Dict[str, Any]:
+    """A complete, cheap response shape for a cold materialized snapshot."""
     now = time.time()
-    b = benchmarks(base)
-    out: Dict[str, Any] = {
-        "base": base, "totals": {k: b.get(k, 0) for k in ("notes", "facts", "links", "tags", "categories")},
+    return {
+        "base": base, "totals": {k: 0 for k in ("notes", "facts", "links", "tags", "categories")},
         "change": {"7d": {"notes": 0, "facts": 0, "links": 0}, "30d": {"notes": 0, "facts": 0, "links": 0}},
-        "growth": [], "groups": {"count": b.get("components", 0), "largest": b.get("largest_component", 0),
-                                 "new": [], "growing": [], "sizes": []},
+        "growth": [], "groups": {"count": 0, "largest": 0, "new": [], "growing": [], "sizes": []},
         "attention": [], "tags_stats": {"distinct": 0, "notes_with_tags": 0, "single_use": 0,
                                         "per_note": 0.0, "top": []},
-        "usage": _usage(base), "cache": _cache(), "embeddings": b.get("embeddings"),
-        "computed_at": now, "error": b.get("error"),
+        "usage": {"enabled": False, "searches": 0, "hits": 0, "misses": 0, "hit_rate": None,
+                  "accesses_7d": 0, "accesses_30d": 0, "notes_used": 0, "never_used": 0,
+                  "never_used_sample": []},
+        "cache": {"active": False, "hits": 0, "misses": 0, "entries": 0},
+        "embeddings": None, "computed_at": now, "error": None,
     }
+
+
+def overview(base: str = "default", benchmark_max_age: float = 60.0) -> Dict[str, Any]:
+    now = time.time()
+    b = benchmarks(base, max_age=benchmark_max_age)
+    out = empty_overview(base)
+    out.update(
+        totals={k: b.get(k, 0) for k in ("notes", "facts", "links", "tags", "categories")},
+        groups={"count": b.get("components", 0), "largest": b.get("largest_component", 0),
+                "new": [], "growing": [], "sizes": []},
+        usage=_usage(base),
+        cache=_cache(),
+        embeddings=b.get("embeddings"),
+        computed_at=now,
+        error=b.get("error"),
+    )
     path = db_path(base)
     if not path.is_file():
         return out

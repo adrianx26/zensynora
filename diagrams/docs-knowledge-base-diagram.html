@@ -16,7 +16,7 @@
   <span class="dot"></span>
   <h1 class="title">Knowledge base — module and function map</h1>
 </div>
-<p class="subtitle">3 diagram(s) extracted from <code>docs/knowledge_base_diagram.md</code></p>
+<p class="subtitle">4 diagram(s) extracted from <code>docs/knowledge_base_diagram.md</code></p>
 <div class="legend">
   <div class="legend-item"><span class="legend-swatch external"></span>External / User</div>
   <div class="legend-item"><span class="legend-swatch frontend"></span>Frontend / Gateway</div>
@@ -67,7 +67,8 @@
 
     subgraph X[&quot;④ INDEX — derived, rebuildable SQLite&quot;]
         direction LR
-        X_DB[&quot;db.py · KnowledgeDB&lt;br/&gt;entities · observations · relations&lt;br/&gt;FTS5 BM25 · entity_metadata&quot;]
+        X_DB[&quot;db.py · KnowledgeDB&lt;br/&gt;entities · observations · relations&lt;br/&gt;FTS5 BM25 · entity_metadata&lt;br/&gt;overview revision triggers + counters&quot;]
+        X_OVC[(&quot;overview snapshot&lt;br/&gt;knowledge_overview_cache&lt;br/&gt;revision · JSON · generation time&quot;)]
         X_VEC[(&quot;note_vectors&lt;br/&gt;chunked embeddings&quot;)]
         X_QLT[(&quot;quality tables&lt;br/&gt;categories · conflicts&lt;br/&gt;relation_strength&quot;)]
         X_DST[(&quot;distilled tables&lt;br/&gt;facts L1 · scenarios L2&lt;br/&gt;persona L3 · pages&quot;)]
@@ -123,6 +124,7 @@
         O_USE[&quot;usage.py&lt;br/&gt;record · query_log · stats&lt;br/&gt;note_usage · snapshot&quot;]
         O_BEN[&quot;benchmarks.py&lt;br/&gt;compute · counts&lt;br/&gt;density · hubs · growth&quot;]
         O_OVR[&quot;overview.py&lt;br/&gt;overview · 7/30-day change&quot;]
+        O_OC[&quot;overview_cache.py&lt;br/&gt;sectioned payload · stale-while-revalidate&lt;br/&gt;3 s debounce · one worker/base&quot;]
         O_SCP[&quot;scope.py&lt;br/&gt;kb_user · for_turn · for_tool&lt;br/&gt;internal ids map to default&quot;]
     end
 
@@ -159,6 +161,7 @@
     R_MD --&gt; X_VEC
     X_DB --&gt; X_QLT
     X_DB --&gt; X_DST
+    X_DB --&gt; X_OVC
 
     X_DB --&gt; C_FTS
     X_VEC --&gt; C_SEM
@@ -197,7 +200,8 @@
     X_DB --&gt; O_HLT
     O_HLT --&gt; O_DOC
     X_USG --&gt; O_USE
-    O_USE --&gt; O_BEN --&gt; O_OVR
+    O_USE --&gt; O_BEN --&gt; O_OVR --&gt; O_OC
+    X_OVC --&gt; O_OC
     O_SCP --&gt; C_PR</div>
 </div>
 <div class="diagram-card">
@@ -278,6 +282,42 @@
     end
 
     L1 --&gt; L2 --&gt; L3 --&gt; L4 --&gt; L5 --&gt; L6</div>
+</div>
+<div class="diagram-card">
+  <h2 class="diagram-title">6. Materialized overview lifecycle</h2>
+  <p class="diagram-desc">The page never waits for topology generation. A persisted snapshot is returned immediately, while exact database revisions tell the background worker when a new generation is needed.</p>
+  <div class="mermaid">sequenceDiagram
+    participant W as Web UI
+    participant API as /api/knowledge/overview
+    participant C as knowledge_overview_cache
+    participant DB as Knowledge index
+    participant J as One refresh worker/base
+
+    W-&gt;&gt;API: summary + known_revision
+    API-&gt;&gt;C: read state/cache counters
+    alt known revision is still fresh
+        C--&gt;&gt;API: exact match
+        API--&gt;&gt;W: 204 No Content (reuse session copy)
+    else cached snapshot exists but changed
+        C--&gt;&gt;API: old revision payload
+        API--&gt;&gt;W: snapshot + cache_status=stale
+        API-&gt;&gt;J: enqueue with 3 s debounce
+    else no snapshot exists
+        C--&gt;&gt;API: cheap counters only
+        API--&gt;&gt;W: cold summary
+        API-&gt;&gt;J: enqueue
+    end
+    J-&gt;&gt;DB: compute overview at revision R
+    Note over DB,J: scans, groups and usage stay off the request path
+    J-&gt;&gt;C: persist JSON(snapshot revision R)
+    opt index changed during generation
+        DB--&gt;&gt;J: current revision &gt; R
+        J-&gt;&gt;J: coalesce one more pass
+    end
+    W-&gt;&gt;API: poll while stale/refreshing
+    API--&gt;&gt;W: fresh summary
+    W-&gt;&gt;API: request analytics section
+    API--&gt;&gt;W: cached growth/groups/attention only</div>
 </div>
 
 <div class="footer">

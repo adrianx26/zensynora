@@ -6,6 +6,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api';
 import { Columns, HBars, SegBar, StatTile, TableToggle, type Row } from './viz';
 import { downloadPanel, fmt, pct } from '../vizUtils';
+import PerformancePanel from './PerformancePanel';
+import { recordPerformance } from '../performance';
 
 interface Growth { day: string; notes: number; facts: number; links: number; total_notes: number; total_facts: number; total_links: number }
 interface Group { size: number; hub: string; hub_permalink: string; first: string; new_notes: number }
@@ -21,6 +23,14 @@ interface Overview {
   embeddings: { notes: number; embedded: number; waiting: number; model?: string } | null;   // null: semantic search off
   tags_stats: { distinct: number; notes_with_tags: number; single_use: number; per_note: number; top: { name: string; count: number }[] };
   error?: string | null;
+  revision?: number;
+  cached_revision?: number;
+  schema_version?: number;
+  cache_status?: 'fresh' | 'stale' | 'refreshing' | 'cold';
+  stale?: boolean;
+  generation_ms?: number;
+  next_refresh_at?: number;
+  snapshot_generated_at?: number;
 }
 interface DupNote { permalink: string; title: string }
 interface Dups { pairs: { keep: DupNote; drop: DupNote; reasons: string[] }[]; partial: boolean }
@@ -65,10 +75,46 @@ const SERIES = {
   links: { key: 'links', label: 'Links added', color: 'var(--viz-s3)' },
 };
 
+const OVERVIEW_CACHE_KEY = 'zensynora_kb_overview';
+
+function readOverviewCache(base: string): Overview | null {
+  try {
+    const cached = sessionStorage.getItem(`${OVERVIEW_CACHE_KEY}:${base}`);
+    return cached ? JSON.parse(cached) as Overview : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeOverviewCache(base: string, value: Overview): void {
+  try {
+    sessionStorage.setItem(`${OVERVIEW_CACHE_KEY}:${base}`, JSON.stringify(value));
+  } catch {
+    // Session storage is a convenience cache; the database snapshot is authoritative.
+  }
+}
+
+function mergeOverview(current: Overview | null, incoming: Partial<Overview>): Overview {
+  return {
+    ...(current || ({} as Overview)),
+    ...incoming,
+    groups: {
+      count: 0,
+      largest: 0,
+      sizes: [],
+      top: [],
+      new: [],
+      growing: [],
+      ...(current?.groups || {}),
+      ...(incoming.groups || {}),
+    },
+  } as Overview;
+}
+
 const KnowledgeOverview: React.FC<{
   base: string; onOpenNote: (permalink: string) => void; onReviewDuplicates: () => void;
 }> = ({ base, onOpenNote, onReviewDuplicates }) => {
-  const [data, setData] = useState<Overview | null>(null);
+  const [data, setData] = useState<Overview | null>(() => readOverviewCache(base));
   const [dups, setDups] = useState<Dups | null>(null);   // slower (up to ~20 s): loaded on its own
   const [dupsLoading, setDupsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +122,10 @@ const KnowledgeOverview: React.FC<{
   const panel = useRef<HTMLDivElement>(null);
   const dupsController = useRef<AbortController | null>(null);
   const overviewController = useRef<AbortController | null>(null);
+  const analyticsController = useRef<AbortController | null>(null);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const renderStarted = useRef(0);
 
   const loadDups = useCallback(async () => {
     dupsController.current?.abort();
@@ -96,7 +146,7 @@ const KnowledgeOverview: React.FC<{
     }
   }, [base]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     overviewController.current?.abort();
     const controller = new AbortController();
     overviewController.current = controller;
@@ -104,12 +154,26 @@ const KnowledgeOverview: React.FC<{
     setDupsLoading(false);
     setDups(null);
     try {
-      const result = await api<Overview>(
-        `/api/knowledge/overview?base=${encodeURIComponent(base)}`,
-        { signal: controller.signal, timeoutMs: 30000 },
-      );
+      const known = dataRef.current?.stale ? undefined : dataRef.current?.revision;
+      const result = force
+        ? await api<Overview>(
+            `/api/knowledge/overview/refresh?base=${encodeURIComponent(base)}`,
+            { method: 'POST', signal: controller.signal, timeoutMs: 10000 },
+          )
+        : await api<Overview | undefined>(
+            `/api/knowledge/overview?base=${encodeURIComponent(base)}&section=summary${
+              known === undefined ? '' : `&known_revision=${known}`
+            }`,
+            { signal: controller.signal, timeoutMs: 10000 },
+          );
       if (controller !== overviewController.current) return;
-      setData(result);
+      if (result) {
+        const next = mergeOverview(dataRef.current, result);
+        dataRef.current = next;
+        renderStarted.current = performance.now();
+        setData(next);
+        writeOverviewCache(base, next);
+      }
       setError(null);
     } catch (e) {
       if ((e as Error).name !== 'AbortError' && controller === overviewController.current) {
@@ -118,20 +182,64 @@ const KnowledgeOverview: React.FC<{
     }
   }, [base]);
 
+  const loadAnalytics = useCallback(async () => {
+    analyticsController.current?.abort();
+    const controller = new AbortController();
+    analyticsController.current = controller;
+    try {
+      const analytics = await api<Partial<Overview>>(
+        `/api/knowledge/overview?base=${encodeURIComponent(base)}&section=analytics`,
+        { signal: controller.signal, timeoutMs: 10000 },
+      );
+      if (!analytics) return;
+      const next = mergeOverview(dataRef.current, analytics);
+      dataRef.current = next;
+      renderStarted.current = performance.now();
+      setData(next);
+      writeOverviewCache(base, next);
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') setError((e as Error).message);
+    }
+  }, [base]);
+
   useEffect(() => {
     void load();
     return () => {
       overviewController.current?.abort();
+      analyticsController.current?.abort();
       dupsController.current?.abort();
     };
   }, [load]);
 
-  const rows = useMemo(() => (data ? group(data.growth, span) : []), [data, span]);
-  if (error) return <div className="notice error">{error}</div>;
+  const revision = data?.revision;
+  const cachedRevision = data?.cached_revision;
+  const cacheStatus = data?.cache_status;
+  const snapshotGeneratedAt = data?.snapshot_generated_at;
+  useEffect(() => {
+    if (renderStarted.current <= 0) return;
+    recordPerformance('knowledge.overview_render', performance.now() - renderStarted.current, {
+      nodes: data?.totals?.notes || 0,
+    });
+    renderStarted.current = 0;
+  }, [data]);
+  useEffect(() => {
+    if (revision === undefined || cacheStatus !== 'fresh') return;
+    const timer = window.setTimeout(() => { void loadAnalytics(); }, 50);
+    return () => window.clearTimeout(timer);
+  }, [revision, cachedRevision, cacheStatus, snapshotGeneratedAt, loadAnalytics]);
+
+  useEffect(() => {
+    if (cacheStatus !== 'refreshing' && cacheStatus !== 'stale' && cacheStatus !== 'cold') return;
+    const timer = window.setTimeout(() => { void load(); }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [cacheStatus, revision, load]);
+
+  const rows = useMemo(() => (data ? group(data.growth || [], span) : []), [data, span]);
+  if (error && !data) return <div className="notice error">{error}</div>;
   if (!data) return <div className="muted">Loading…</div>;
   const t = data.totals;
-  const spark = (k: 'total_notes' | 'total_facts' | 'total_links') => data.growth.slice(-30).map(g => g[k]);
-  const att = [...data.attention].sort((a, b) => b.count - a.count);
+  const spark = (k: 'total_notes' | 'total_facts' | 'total_links') => (data.growth || []).slice(-30).map(g => g[k]);
+  const att = [...(data.attention || [])].sort((a, b) => b.count - a.count);
   const g = data.groups;
   const u = data.usage;
   const emb = data.embeddings;
@@ -142,10 +250,22 @@ const KnowledgeOverview: React.FC<{
       <div className="viz-head">
         <h3>Knowledge base at a glance</h3>
         <span className="row-actions" data-no-export="1">
-          <button className="ghost-btn small-btn" onClick={load}>↻ Refresh</button>
+          <span className="muted small" title={
+            `revision ${data.cached_revision ?? 0}/${data.revision ?? 0}` +
+            ` · generated in ${Math.round(data.generation_ms || 0)} ms` +
+            ` · next refresh ${data.next_refresh_at ? new Date(data.next_refresh_at * 1000).toLocaleTimeString() : 'as needed'}`
+          }>
+            {data.cache_status === 'refreshing' || data.cache_status === 'cold'
+              ? 'Updating in background…'
+              : data.snapshot_generated_at
+                ? `Updated ${Math.max(0, Math.round((Date.now() / 1000) - data.snapshot_generated_at))} s ago${data.stale ? ' · stale snapshot' : ''}`
+                : ''}
+          </span>
+          <button className="ghost-btn small-btn" onClick={() => void load(true)} disabled={data.cache_status === 'refreshing'}>↻ Refresh</button>
           <button className="ghost-btn small-btn" onClick={() => downloadPanel(panel.current, `knowledge-${base}`)}>⬇ Download as image</button>
         </span>
       </div>
+      {error && <div className="notice error">{error} <button className="ghost-btn small-btn" onClick={() => void load()}>Retry</button></div>}
 
       <div className="viz-tiles">
         <StatTile label="Notes" value={fmt(t.notes)} delta={data.change['7d'].notes} deltaLabel="this week" spark={spark('total_notes')} />
@@ -286,6 +406,7 @@ const KnowledgeOverview: React.FC<{
           }))}
           valueText={v => `${fmt(v)}${t.notes ? ` · ${pct(v / t.notes)}` : ''}`} />
       </div>
+      <PerformancePanel />
     </div>
   );
 };

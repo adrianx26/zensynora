@@ -1,4 +1,5 @@
 // Shared helpers for talking to the ZenSynora backend.
+import { recordPerformance } from './performance';
 
 export function getApiBase(): string {
   const { protocol, hostname, port } = window.location;
@@ -62,6 +63,9 @@ export async function api<T = unknown>(path: string, init: ApiRequestInit = {}):
   const headers = authHeaders(true);
   const { timeoutMs, signal, ...requestInit } = init;
   const controller = new AbortController();
+  const started = performance.now();
+  const tracked = path.startsWith('/api/knowledge');
+  let status = 0;
   let timedOut = false;
   const forwardAbort = () => controller.abort(signal?.reason);
   if (signal) {
@@ -77,7 +81,9 @@ export async function api<T = unknown>(path: string, init: ApiRequestInit = {}):
       signal: controller.signal,
       headers: { ...headers, ...(requestInit.headers as Record<string, string> | undefined) },
     });
+    status = res.status;
     if (!res.ok) {
+      if (res.status === 304) return undefined as T;
       let detail = `HTTP ${res.status}`;
       try {
         const body = await res.json();
@@ -85,11 +91,16 @@ export async function api<T = unknown>(path: string, init: ApiRequestInit = {}):
       } catch { /* ignore */ }
       throw new ApiError(res.status, detail);
     }
-    return res.json() as Promise<T>;
+    if (res.status === 204) return undefined as T;
+    const parseStarted = performance.now();
+    const body = await res.json() as T;
+    if (tracked) recordPerformance('api.json_parse', performance.now() - parseStarted, { path, bytes: res.headers.get('content-length') || 0 });
+    return body;
   } catch (error) {
     if (timedOut) throw new ApiError(408, `The request took too long. Try again; the page is still responsive.`);
     throw error;
   } finally {
+    if (tracked) recordPerformance('api.request', performance.now() - started, { path, status });
     if (timer !== null) window.clearTimeout(timer);
     signal?.removeEventListener('abort', forwardAbort);
   }

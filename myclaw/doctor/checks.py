@@ -26,6 +26,8 @@ PROVIDER_SDK = {
     "openai": ("openai", "openai"),
     "groq": ("openai", "openai"),
     "openrouter": ("openai", "openai"),
+    "deepseek": ("openai", "openai"),
+    "byteplus": ("openai", "openai"),
     "copilot": ("openai", "openai"),
     "github": ("openai", "openai"),
     "kilo": ("openai", "openai"),

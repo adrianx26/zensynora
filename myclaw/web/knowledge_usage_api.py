@@ -12,6 +12,10 @@ GET /api/knowledge/usage/note/{permalink}?base=
         how often agents used one note, and the last time and agent
 GET /api/knowledge/benchmarks?base=
         size and structure of the knowledge base (cached ~60 s)
+GET /api/knowledge/overview?base=&section=full|summary|analytics
+        persisted revisioned overview; stale snapshots refresh in the background
+POST /api/knowledge/overview/refresh?base=
+        request one coalesced background snapshot rebuild
 
 The stats and benchmark routes — and the Web UI itself, at start and then
 hourly — update today's snapshot of the main counts for the growth chart. The log is private like the notes, so every
@@ -26,7 +30,7 @@ import sqlite3
 import time
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 
 from myclaw.web.knowledge_api import _base
 from myclaw.web.settings_api import guard
@@ -122,11 +126,37 @@ async def usage_of_note(permalink: str, base: str | None = None):
 
 
 @router.get("/api/knowledge/overview", dependencies=guard)
-async def knowledge_overview(base: str | None = None):
+async def knowledge_overview(
+    response: Response,
+    base: str | None = None,
+    section: str = Query("full", pattern="^(full|summary|analytics)$"),
+    known_revision: int | None = Query(None, ge=0),
+):
     """2026-11-01: size, growth, groups, attention and hit/miss for the infographic."""
-    from myclaw.knowledge.overview import overview
+    from myclaw.knowledge.overview_cache import get_overview
 
-    return await asyncio.to_thread(overview, _base(base))
+    data, unchanged = await asyncio.to_thread(
+        get_overview,
+        _base(base),
+        section=section,
+        known_revision=known_revision,
+    )
+    response.headers["Cache-Control"] = "private, max-age=5, stale-while-revalidate=60"
+    if unchanged:
+        return Response(status_code=204, headers=dict(response.headers))
+    return data
+
+
+@router.post("/api/knowledge/overview/refresh", dependencies=guard, status_code=202)
+async def refresh_knowledge_overview(base: str | None = None):
+    """Force a debounced materialized-overview refresh without waiting for it."""
+    from myclaw.knowledge.overview_cache import get_overview, schedule_refresh
+
+    b = _base(base)
+    schedule_refresh(b, force=True)
+    data, _ = await asyncio.to_thread(get_overview, b, section="summary")
+    data["refresh_requested"] = True
+    return data
 
 
 @router.get("/api/knowledge/benchmarks", dependencies=guard)

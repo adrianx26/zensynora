@@ -1,6 +1,6 @@
 # Knowledge base — module and function map
 
-> **Applies to v0.8.6 · Updated 2026-12-06.**
+> **Applies to v0.8.7 · Updated 2026-12-13.**
 > Companion to the [knowledge base guide](knowledge_base_guide.md). Every box
 > names the source module and the functions it exposes, so you can jump from
 > the picture to the code. Package root: `myclaw/knowledge/`.
@@ -12,6 +12,7 @@
 3. [Module dependency layers](#3-module-dependency-layers)
 4. [Module → function reference](#4-module--function-reference)
 5. [Where data lives](#5-where-data-lives)
+6. [Materialized overview lifecycle](#6-materialized-overview-lifecycle)
 
 ---
 
@@ -63,7 +64,8 @@ flowchart TB
 
     subgraph X["④ INDEX — derived, rebuildable SQLite"]
         direction LR
-        X_DB["db.py · KnowledgeDB<br/>entities · observations · relations<br/>FTS5 BM25 · entity_metadata"]
+        X_DB["db.py · KnowledgeDB<br/>entities · observations · relations<br/>FTS5 BM25 · entity_metadata<br/>overview revision triggers + counters"]
+        X_OVC[("overview snapshot<br/>knowledge_overview_cache<br/>revision · JSON · generation time")]
         X_VEC[("note_vectors<br/>chunked embeddings")]
         X_QLT[("quality tables<br/>categories · conflicts<br/>relation_strength")]
         X_DST[("distilled tables<br/>facts L1 · scenarios L2<br/>persona L3 · pages")]
@@ -119,6 +121,7 @@ flowchart TB
         O_USE["usage.py<br/>record · query_log · stats<br/>note_usage · snapshot"]
         O_BEN["benchmarks.py<br/>compute · counts<br/>density · hubs · growth"]
         O_OVR["overview.py<br/>overview · 7/30-day change"]
+        O_OC["overview_cache.py<br/>sectioned payload · stale-while-revalidate<br/>3 s debounce · one worker/base"]
         O_SCP["scope.py<br/>kb_user · for_turn · for_tool<br/>internal ids map to default"]
     end
 
@@ -155,6 +158,7 @@ flowchart TB
     R_MD --> X_VEC
     X_DB --> X_QLT
     X_DB --> X_DST
+    X_DB --> X_OVC
 
     X_DB --> C_FTS
     X_VEC --> C_SEM
@@ -193,7 +197,8 @@ flowchart TB
     X_DB --> O_HLT
     O_HLT --> O_DOC
     X_USG --> O_USE
-    O_USE --> O_BEN --> O_OVR
+    O_USE --> O_BEN --> O_OVR --> O_OC
+    X_OVC --> O_OC
     O_SCP --> C_PR
 ```
 
@@ -328,6 +333,7 @@ flowchart LR
 | `usage.py` | `record`, `query_log`, `stats`, `note_usage`, `snapshot`, `begin_turn`, `end_turn` |
 | `benchmarks.py` | `compute`, `counts`, `clear_cache` |
 | `overview.py` | `overview` |
+| `overview_cache.py` | `ensure_schema`, `get_overview`, `schedule_refresh`, `refresh_now` |
 | `scope.py` | `kb_user`, `for_turn`, `for_tool`, `migrate_internal_scopes` |
 | `extract.py` | `save_items`, `existing_titles`, `parse_json_array` |
 
@@ -342,6 +348,7 @@ flowchart LR
 | Deleted and overwritten notes | `~/.myclaw/knowledge/<base>/.trash/` | no (kept forever) |
 | Merge snapshots and journal | `~/.myclaw/knowledge/<base>/.merge-journal/` | no (kept until purged) |
 | Search index (FTS, facts, links, dates) | `~/.myclaw/knowledge_<base>.db` | yes |
+| Overview revision, counters and JSON snapshot | same index DB: `knowledge_overview_*` tables | yes |
 | Embeddings | `note_vectors` in the same index DB | yes |
 | Distilled facts, scenarios, persona, pages | distilled tables in the same index DB | yes |
 | Usage log | `~/.myclaw/knowledge-usage.db` | no (your data) |
@@ -350,3 +357,46 @@ flowchart LR
 | Ingest run log | `~/.myclaw/logs/knowledge_ingest.jsonl` | no |
 | Assimilation crawl manifests | `~/.myclaw/knowledge/<base>/.assimilation/` | no (attempt history; not a resumable frontier) |
 | Embedding model cache | `~/.myclaw/models` | yes (re-downloadable) |
+
+---
+
+## 6. Materialized overview lifecycle
+
+The page never waits for topology generation. A persisted snapshot is returned
+immediately, while exact database revisions tell the background worker when a
+new generation is needed.
+
+```mermaid
+sequenceDiagram
+    participant W as Web UI
+    participant API as /api/knowledge/overview
+    participant C as knowledge_overview_cache
+    participant DB as Knowledge index
+    participant J as One refresh worker/base
+
+    W->>API: summary + known_revision
+    API->>C: read state/cache counters
+    alt known revision is still fresh
+        C-->>API: exact match
+        API-->>W: 204 No Content (reuse session copy)
+    else cached snapshot exists but changed
+        C-->>API: old revision payload
+        API-->>W: snapshot + cache_status=stale
+        API->>J: enqueue with 3 s debounce
+    else no snapshot exists
+        C-->>API: cheap counters only
+        API-->>W: cold summary
+        API->>J: enqueue
+    end
+    J->>DB: compute overview at revision R
+    Note over DB,J: scans, groups and usage stay off the request path
+    J->>C: persist JSON(snapshot revision R)
+    opt index changed during generation
+        DB-->>J: current revision > R
+        J->>J: coalesce one more pass
+    end
+    W->>API: poll while stale/refreshing
+    API-->>W: fresh summary
+    W->>API: request analytics section
+    API-->>W: cached growth/groups/attention only
+```
