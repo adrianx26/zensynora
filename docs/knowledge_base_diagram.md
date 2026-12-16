@@ -1,6 +1,6 @@
 # Knowledge base — module and function map
 
-> **Applies to v0.8.7 · Updated 2026-12-13.**
+> **Applies to v0.8.8 · Updated 2026-12-17.**
 > Companion to the [knowledge base guide](knowledge_base_guide.md). Every box
 > names the source module and the functions it exposes, so you can jump from
 > the picture to the code. Package root: `myclaw/knowledge/`.

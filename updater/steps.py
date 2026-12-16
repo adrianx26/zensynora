@@ -84,8 +84,8 @@ class Preflight(Step):
 
         py = build_python()
         ver = sh([py, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"]).stdout.strip()
-        if version_tuple(ver) < version_tuple("3.11"):
-            raise UpdateError(f"Python {ver} found; ZenSynora needs 3.11 or newer.")
+        if version_tuple(ver) < version_tuple("3.11.5"):
+            raise UpdateError(f"Python {ver} found; ZenSynora needs 3.11.5 or newer.")
         check_venv_support(py, ver)
         ctx.extra["build_python"] = py
 

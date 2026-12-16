@@ -1,6 +1,6 @@
 # Knowledge base guide
 
-> **Applies to v0.8.7 · Updated 2026-12-13.** Assimilation runs as a background
+> **Applies to v0.8.8 · Updated 2026-12-17.** Assimilation runs as a background
 > job that never blocks the Web UI, judges its own research and takes a batch;
 > pages are read a few at a time and the embedding model uses several threads.
 

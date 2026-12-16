@@ -7,11 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.8] - 2026-12-17
+
 ### Added
 
 - Providers: **DeepSeek** and **BytePlus ModelArk (DeepSeek)** are built-in
   OpenAI-compatible providers with editable endpoints, saved model IDs,
   multiple API keys, key rotation, model probing, onboarding and health checks.
+
 - Web UI: responsive Knowledge performance architecture with revisioned
   overview snapshots, paged graph payloads, worker-based graph layout,
   lazy-loaded Knowledge views, virtualized large lists, cached positions and
@@ -63,6 +66,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the offset for the next one, instead of cutting the rest away.
 - Settings: `knowledge.assimilation_chunk_chars`,
   `knowledge.assimilation_max_chunks`, `knowledge.assimilation_verify`.
+
+### Security
+
+- Raised parser/network floors for `pypdf`, `aiohttp`, `mcp`, `cryptography`,
+  `python-multipart`, `starlette`, `urllib3`, `pyasn1`, `soupsieve`,
+  `sentence-transformers`, `certifi`, `anyio`, and `PyJWT`. Updated Vite to
+  8.1.7+ and forced the Web UI/Kilo tooling trees to safe `cross-spawn`,
+  `js-yaml`, `brace-expansion`, PostCSS, Effect, TOML, Zod and UUID versions.
+  Python 3.11.5+ is now required by the supported package set.
 
 ### Fixed
 
@@ -3218,7 +3230,8 @@ A comprehensive code optimization initiative implementing 21 performance, reliab
 
 ---
 
-[Unreleased]: https://github.com/adrianx26/zensynora/compare/v0.8.7...HEAD
+[Unreleased]: https://github.com/adrianx26/zensynora/compare/v0.8.8...HEAD
+[0.8.8]: https://github.com/adrianx26/zensynora/compare/v0.8.7...v0.8.8
 [0.8.7]: https://github.com/adrianx26/zensynora/compare/v0.8.6...v0.8.7
 [0.8.6]: https://github.com/adrianx26/zensynora/compare/v0.8.5...v0.8.6
 [0.1.0]: https://github.com/adrianx26/zensynora/compare/v0.0.1...v0.1.0

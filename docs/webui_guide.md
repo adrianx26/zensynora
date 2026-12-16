@@ -1,6 +1,6 @@
 # Web UI Guide — chat, models, jobs, backups
 
-> **Applies to:** v0.8.7 · **Updated:** 2026-12-13. Detailed colored
+> **Applies to:** v0.8.8 · **Updated:** 2026-12-17. Detailed colored
 > maintenance steps, safe optional decisions, approved Doctor GitHub reinstall,
 > reviewed Medic investigation exports, and opt-in job insights.
 

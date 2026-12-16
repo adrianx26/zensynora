@@ -1,6 +1,6 @@
 # ZenSynora Web UI
 
-> **Current release: v0.8.7 · Updated 2026-12-13.** Colored maintenance
+> **Current release: v0.8.8 · Updated 2026-12-17.** Colored maintenance
 > progress, optional update decisions and confirmed Doctor GitHub reinstall.
 > User guide: [docs/webui_guide.md](../docs/webui_guide.md).
 

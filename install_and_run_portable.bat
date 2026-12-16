@@ -29,8 +29,14 @@ if exist "%VENV_PATH%" (
 
 if not exist "%PYTHON_EXEC%" (
     echo Python virtual environment not found. Creating one...
-    echo This requires Python 3.11+ to be installed and in your system's PATH.
+    echo This requires Python 3.11.5+ to be installed and in your system's PATH.
 
+    python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11, 5) else 1)" >nul 2>&1
+    if errorlevel 1 (
+        echo ERROR: Python 3.11.5 or newer is required.
+        pause
+        exit /b 1
+    )
     python -m venv "%VENV_PATH%"
     if %errorlevel% neq 0 (
         echo ERROR: Failed to create virtual environment. Please ensure Python is installed and in your PATH.

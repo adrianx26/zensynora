@@ -44,7 +44,7 @@ fi
 
 if [ ! -x "$PYTHON_EXEC" ]; then
     echo "Python virtual environment not found. Creating one..."
-    echo "This requires Python 3.11+ to be installed on your system."
+    echo "This requires Python 3.11.5+ to be installed on your system."
 
     # Find a suitable python executable
     PYTHON_CMD="python3"
@@ -54,6 +54,10 @@ if [ ! -x "$PYTHON_EXEC" ]; then
             echo "ERROR: Could not find 'python3' or 'python' in your PATH."
             exit 1
         fi
+    fi
+    if ! "$PYTHON_CMD" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11, 5) else 1)' 2>/dev/null; then
+        echo "ERROR: Python 3.11.5 or newer is required."
+        exit 1
     fi
 
     if ! "$PYTHON_CMD" -m venv "$VENV_PATH"; then
@@ -82,7 +86,7 @@ if [ ! -x "$PYTHON_EXEC" ]; then
                     ;;
             esac
         else
-            echo "ERROR: Could not create the virtual environment. Ensure Python 3.11+ includes venv/ensurepip support."
+            echo "ERROR: Could not create the virtual environment. Ensure Python 3.11.5+ includes venv/ensurepip support."
             exit 1
         fi
     fi

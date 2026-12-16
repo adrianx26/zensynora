@@ -21,7 +21,7 @@ Configuration:
 - Thresholds are configurable via TaskThresholdConfig
 - Status updates are printed to console with color coding
 """
-__version__ = "0.8.6"
+__version__ = "0.8.8"
 
 import logging
 import os
@@ -110,7 +110,7 @@ def init_app(
         log_file: Optional path for a log file output.
 
     Raises:
-        SystemExit: If the Python version is below 3.11.
+        SystemExit: If the Python version is below 3.11.5.
     """
     if log_level is None:
         env_level = __import__("os").environ.get("MYCLAW_LOG_LEVEL", "INFO")

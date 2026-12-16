@@ -76,7 +76,7 @@ ZENSYNORA_DATA_DIR=/path/to/user-data bash force-update-no-backup.sh /path/to/in
 ```
 
 The script refuses to proceed if the downloaded updater lacks `--no-backup`.
-It needs Linux, curl, tar and Python 3.11+; the normal updater checks venv/pip
+It needs Linux, curl, tar and Python 3.11.5+; the normal updater checks venv/pip
 and installs a suitable Node.js when needed. Run as the installation owner,
 not root. Stop manually launched Web UI, agent and Telegram processes first;
 the normal systemd handling remains in place.
@@ -219,7 +219,7 @@ times faster on large knowledge bases.
 
 | Needed | If it is missing |
 |---|---|
-| Python 3.11+ | the update stops before downloading anything and says so |
+| Python 3.11.5+ | the update stops before downloading anything and says so |
 | Python `venv` with `pip` | stops at once with the command to run, e.g. `sudo apt install python3.12-venv` (Debian/Ubuntu ship it separately) |
 | ~1.5 GB free disk | stops before downloading |
 | **Node.js 20.19+ with npm** (builds the web UI) | **downloaded automatically**: the latest Node.js 22 LTS for your OS/CPU from nodejs.org, checked against its SHA-256 sums, into `~/.local/share/zensynora/node` — no sudo, nothing else on the computer changes. A new-enough system Node.js is used if there is one. |

@@ -36,7 +36,7 @@ Thank you for your interest in contributing to ZenSynora (MyClaw)! This document
 ## Development Setup
 
 ### Prerequisites
-- Python 3.11 or higher
+- Python 3.11.5 or higher
 - Git
 - (Optional) Ollama or another LLM provider for local testing
 

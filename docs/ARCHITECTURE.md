@@ -1,6 +1,7 @@
 # ZenSynora Architecture
 
-> **Current release: v0.8.7** (2026-12-13: revisioned knowledge statistics,
+> **Current release: v0.8.8** (2026-12-17: secure parser/network lock floors;
+> 2026-12-13: revisioned knowledge statistics,
 > worker graph layout and lazy Knowledge views; 2026-11-29: assimilation runs as a background
 > job that never blocks the Web UI, judges its own research and takes a batch;
 > pages are read a few at a time and the embedding model uses several threads.

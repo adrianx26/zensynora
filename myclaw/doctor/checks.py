@@ -61,8 +61,8 @@ def _providers_in_use(cfg) -> set:
 def _python(ctx):
     v = sys.version_info
     text = f"{v.major}.{v.minor}.{v.micro}"
-    if v < (3, 11):
-        return FAIL, text, "ZenSynora needs Python 3.11 or newer."
+    if v < (3, 11, 5):
+        return FAIL, text, "ZenSynora needs Python 3.11.5 or newer."
     return OK, text
 
 

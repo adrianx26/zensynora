@@ -519,7 +519,7 @@ elif [[ "$PLATFORM" == "macos" ]]; then
 fi
 
 # ── 2. PYTHON VERSION ────────────────────────────────────────────────────────
-# Pick the newest Python >= 3.11 available (ZENSYNORA_PYTHON overrides), not
+# Pick the newest Python >= 3.11.5 available (ZENSYNORA_PYTHON overrides), not
 # just whatever `python3` is — e.g. Ubuntu 22.04 has python3 = 3.10 but may
 # also have python3.11/3.12 installed.
 header "2. Python version"
@@ -528,13 +528,13 @@ PYTHON_BIN=""
 for cand in "${ZENSYNORA_PYTHON:-}" python3.14 python3.13 python3.12 python3.11 python3; do
     [[ -n "$cand" ]] || continue
     if command -v "$cand" >/dev/null 2>&1 \
-        && "$cand" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
+        && "$cand" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11, 5) else 1)' 2>/dev/null; then
         PYTHON_BIN="$(command -v "$cand")"
         break
     fi
 done
 if [[ -z "$PYTHON_BIN" ]]; then
-    error "Python 3.11 or newer was not found. Install it (e.g. sudo apt install python3.12) and rerun."
+    error "Python 3.11.5 or newer was not found. Install it (e.g. sudo apt install python3.12) and rerun."
 fi
 PY_VERSION="$("$PYTHON_BIN" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
 success "Python $PY_VERSION — OK ($PYTHON_BIN)"
