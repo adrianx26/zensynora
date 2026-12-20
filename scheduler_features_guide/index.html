@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -48,7 +48,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -334,6 +334,34 @@
     
   
     Rules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../customize_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize
   
 
     
@@ -1013,6 +1041,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../runtime_loops/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime loops
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../MEDIC_CHANGE_MGMT/" class="md-nav__link">
         
   
@@ -1337,7 +1393,7 @@
 
 <h1 id="scheduler-reliability-layer-phase-63">Scheduler Reliability Layer (Phase 6.3)<a class="headerlink" href="#scheduler-reliability-layer-phase-63" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p><strong>Current release:</strong> v0.8.6 · <strong>Original review:</strong> 2026-10-13. Commands use the installed <code>zensynora</code> CLI (<code>python cli.py …</code> from the source folder is equivalent).</p>
+<p><strong>Release information:</strong> <a href="../">documentation index</a>. <strong>Original review:</strong> 2026-10-13. Commands use the installed <code>zensynora</code> CLI (<code>python cli.py …</code> from the source folder is equivalent).</p>
 </blockquote>
 <p>Adds six capabilities to <code>AsyncScheduler</code> and the <code>schedule</code> tool family:</p>
 <table>
@@ -1397,10 +1453,10 @@ the scheduler building blocks below do not enable that background process.</p>
 <hr />
 <h2 id="files">Files<a class="headerlink" href="#files" title="Permanent link">&para;</a></h2>
 <ul>
-<li><a href="../myclaw/scheduler_features.py"><code>myclaw/scheduler_features.py</code></a> — building blocks (<code>RetryPolicy</code>, <code>ComplexityAnalyzer</code>, <code>decompose_task</code>, <code>Checkpoint</code>, <code>TaskBudget</code>, <code>JobContext</code>, validators)</li>
-<li><a href="../myclaw/async_scheduler.py"><code>myclaw/async_scheduler.py</code></a> — <code>Job</code> carries the new fields; <code>_execute_job</code> runs through <code>_run_with_reliability</code></li>
-<li><a href="../myclaw/tools/scheduler.py"><code>myclaw/tools/scheduler.py</code></a> — agent-callable tools: <code>auto_schedule</code>, <code>estimate_complexity</code>, <code>get_checkpoint</code>, <code>list_checkpoints</code>, <code>clear_checkpoint</code></li>
-<li><a href="../tests/test_scheduler_features.py"><code>tests/test_scheduler_features.py</code></a> — 37 unit + integration tests</li>
+<li><a href="https://github.com/adrianx26/zensynora/blob/main/myclaw/scheduler_features.py"><code>myclaw/scheduler_features.py</code></a> — building blocks (<code>RetryPolicy</code>, <code>ComplexityAnalyzer</code>, <code>decompose_task</code>, <code>Checkpoint</code>, <code>TaskBudget</code>, <code>JobContext</code>, validators)</li>
+<li><a href="https://github.com/adrianx26/zensynora/blob/main/myclaw/async_scheduler.py"><code>myclaw/async_scheduler.py</code></a> — <code>Job</code> carries the new fields; <code>_execute_job</code> runs through <code>_run_with_reliability</code></li>
+<li><a href="https://github.com/adrianx26/zensynora/blob/main/myclaw/tools/scheduler.py"><code>myclaw/tools/scheduler.py</code></a> — agent-callable tools: <code>auto_schedule</code>, <code>estimate_complexity</code>, <code>get_checkpoint</code>, <code>list_checkpoints</code>, <code>clear_checkpoint</code></li>
+<li><a href="https://github.com/adrianx26/zensynora/blob/main/tests/test_scheduler_features.py"><code>tests/test_scheduler_features.py</code></a> — unit and integration regression tests</li>
 </ul>
 <hr />
 <h2 id="1-output-validation">1 · Output validation<a class="headerlink" href="#1-output-validation" title="Permanent link">&para;</a></h2>

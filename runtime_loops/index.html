@@ -11,17 +11,21 @@
         <link rel="canonical" href="https://adrianx26.github.io/zensynora/runtime_loops/">
       
       
+        <link rel="prev" href="../ARCHITECTURE/">
+      
+      
+        <link rel="next" href="../MEDIC_CHANGE_MGMT/">
       
       
         
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
-        <title>Runtime loops and recurring control cycles - ZenSynora Documentation</title>
+        <title>Runtime loops - ZenSynora Documentation</title>
       
     
     
@@ -44,7 +48,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -98,7 +102,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Runtime loops and recurring control cycles
+              Runtime loops
             
           </span>
         </div>
@@ -328,6 +332,34 @@
     
   
     Rules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../customize_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize
   
 
     
@@ -744,18 +776,20 @@
       
   
   
+    
   
   
+  
     
     
     
     
     
-    <li class="md-nav__item md-nav__item--nested">
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
         
           
           <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
@@ -776,7 +810,7 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
           <label class="md-nav__title" for="__nav_3">
             <span class="md-nav__icon md-icon"></span>
             
@@ -838,6 +872,125 @@
   
 
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime loops
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime loops
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-whole-application-loop-landscape" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Whole-application loop landscape
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-knowledge-page-loop-cascade" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Knowledge-page loop cascade
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-start-wait-work-stop" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Start, wait, work, stop
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#knowledge-loop-inventory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Knowledge loop inventory
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
     </li>
   
 
@@ -1108,7 +1261,7 @@
 
 <h1 id="runtime-loops-and-recurring-control-cycles">Runtime loops and recurring control cycles<a class="headerlink" href="#runtime-loops-and-recurring-control-cycles" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p>Applies to the current Web UI and knowledge subsystem. Updated 2026-12-13.</p>
+<p>Applies to the current Web UI and knowledge subsystem. Updated 2026-12-20.</p>
 </blockquote>
 <p>This document counts a <strong>logical loop</strong> as a long-lived scheduler, queue
 consumer, polling cycle, WebSocket session loop or animation cycle. It does not
@@ -1116,15 +1269,15 @@ count ordinary <code>for</code> loops, bounded retries, graph traversal, databas
 or a one-off stream read. The same loop class can be instantiated more than
 once—for example, one mailbox per agent or one typing loop per active Telegram
 reply.</p>
-<p>With that definition there are <strong>39 recurring loop types: 20 backend and 19 in
-the browser</strong>. Feature switches, mounted views and active connections determine
-how many are alive at a particular moment.</p>
+<p>This is a catalog of loop families, not a runtime worker count. Feature
+switches, lazy-loaded views and active connections determine how many are alive
+at a particular moment.</p>
 <h2 id="1-whole-application-loop-landscape">1. Whole-application loop landscape<a class="headerlink" href="#1-whole-application-loop-landscape" title="Permanent link">&para;</a></h2>
 <p>The Web UI is not driven by one central loop. Small, bounded loops sit around
 the event loop, while the knowledge subsystem owns independent workers so that
 filesystem, SQLite, embedding and browser work do not share one lock.</p>
 <pre class="mermaid"><code>flowchart TB
-    subgraph FE["Browser — 19 recurring loop types"]
+    subgraph FE["Browser — recurring loop families"]
         direction LR
         FE_H["1 · app health poll"]
         FE_C["1 · chat heartbeat / reconnect"]
@@ -1143,7 +1296,7 @@ filesystem, SQLite, embedding and browser work do not share one lock.</p>
         API_START["startup / shutdown wiring"]
     end
 
-    subgraph BE["Backend — 20 recurring loop types"]
+    subgraph BE["Backend — recurring loop families"]
         direction LR
         BE_S["2 · async scheduler&lt;br/&gt;job runner"]
         BE_W["3 · worker pool&lt;br/&gt;agent mailboxes&lt;br/&gt;semantic inference"]
@@ -1211,6 +1364,13 @@ off independently, which removes its request and canvas work.</p>
 <p>The recurring loops use one of three stopping models: an application shutdown
 event, an explicit per-job stop flag, or unmount/visibility cleanup in React.
 No polling loop should begin another request before the previous one settles.</p>
+<p>Chat history and reconnect requests are owned by the mounted channel view:
+disconnect, channel change and unmount abort obsolete work, and live events are
+replayed over the current snapshot. Costs schedules its next refresh only after
+the previous batch settles, retains successful data on failure, and cancels both
+requests and timers on unmount or admin-key change. Typewriter text uses timed
+reveals and a cancellable animation frame for its cursor, without effect-driven
+state resets that retrigger lint errors.</p>
 <pre class="mermaid"><code>stateDiagram-v2
     [*] --&gt; Idle
     Idle --&gt; Waiting: feature enabled / component mounted / job queued

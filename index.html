@@ -19,7 +19,7 @@
       
       
       <link rel="icon" href="assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -46,7 +46,7 @@
       
     
     
-    <script>__md_scope=new URL(".",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL(".",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -313,6 +313,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#current-reliability-and-delivery" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Current reliability and delivery
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#history" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -421,6 +432,34 @@
     
   
     Rules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="customize_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize
   
 
     
@@ -943,6 +982,34 @@
   
   
     <li class="md-nav__item">
+      <a href="runtime_loops/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime loops
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="MEDIC_CHANGE_MGMT/" class="md-nav__link">
         
   
@@ -1169,6 +1236,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#current-reliability-and-delivery" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Current reliability and delivery
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#history" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1201,8 +1279,8 @@
 
 <h1 id="zensynora-documentation">ZenSynora Documentation<a class="headerlink" href="#zensynora-documentation" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p>Current release: <strong>v0.8.8</strong> (2026-12-17). Start with the project
-<a href="../README.md">README</a> for installation and a tour.</p>
+<p>Start with the <a href="https://github.com/adrianx26/zensynora#zensynora">project README</a>
+for the current release, installation and a tour.</p>
 </blockquote>
 <h2 id="using-zensynora">Using ZenSynora<a class="headerlink" href="#using-zensynora" title="Permanent link">&para;</a></h2>
 <table>
@@ -1246,12 +1324,12 @@
 <td>Which local model for which hardware; llama.cpp / Ollama / LM Studio setup</td>
 </tr>
 <tr>
-<td><a href="../webui/README.md">Web UI</a></td>
+<td><a href="https://github.com/adrianx26/zensynora/blob/main/webui/README.md">Web UI</a></td>
 <td>Pages, what each one talks to, developing the front end</td>
 </tr>
 <tr>
 <td><a href="agent_catalog/">Agent catalog</a></td>
-<td>The 137 built-in agent profiles</td>
+<td>Built-in agent profiles and categories</td>
 </tr>
 <tr>
 <td><a href="agent_swarm_guide/">Agent swarms</a></td>
@@ -1316,8 +1394,8 @@
 </table>
 <h2 id="contributing">Contributing<a class="headerlink" href="#contributing" title="Permanent link">&para;</a></h2>
 <ul>
-<li><a href="../CONTRIBUTING.md">CONTRIBUTING.md</a> — setup, dependency updates, generated diagrams, tests and commit style</li>
-<li><a href="../CHANGELOG.md">CHANGELOG.md</a> — every release, newest first</li>
+<li><a href="https://github.com/adrianx26/zensynora/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> — setup, dependency updates, generated diagrams, tests and commit style</li>
+<li><a href="https://github.com/adrianx26/zensynora/blob/main/CHANGELOG.md">CHANGELOG.md</a> — every release, newest first</li>
 </ul>
 <p>Graphify output is optional generated developer tooling and is not part of the
 application, install, CI, update, or deployment workflows.</p>
@@ -1325,6 +1403,17 @@ application, install, CI, update, or deployment workflows.</p>
 <a href="architecture_diagram/">visual architecture guide</a>. Historical plans,
 feature introduction versions and agent/profile Markdown are preserved
 rather than relabeled as new release content.</p>
+<h2 id="current-reliability-and-delivery">Current reliability and delivery<a class="headerlink" href="#current-reliability-and-delivery" title="Permanent link">&para;</a></h2>
+<p>The current source includes cancellation-safe chat, authenticated serial cost
+polling, lazy-loaded views, context-isolated semantic responses, consistent
+encryption-key resolution, and link-safe backup restore. Execution backends use
+argument-based subprocesses; the legacy Python sandbox accepts trusted code only.</p>
+<p>CI covers Linux and Windows Python tests, locked dependency installation,
+frontend tests/lint/build, Chromium workflows, and a Linux installed-updater
+upgrade/rollback smoke. Local validation depends on available platform features;
+Linux-only isolation, symlink privileges and optional models are reported as such.
+See <a href="https://github.com/adrianx26/zensynora/blob/main/CONTRIBUTING.md#testing">contributor checks</a>
+and the <a href="architecture_diagram/#21-reliability-and-delivery">visual reliability flows</a>.</p>
 <h2 id="history">History<a class="headerlink" href="#history" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="archive/">archive/</a> — earlier plans, audits and reports (kept for reference)</li>

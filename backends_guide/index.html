@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -48,7 +48,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -334,6 +334,34 @@
     
   
     Rules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../customize_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize
   
 
     
@@ -844,6 +872,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#trust-boundary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trust boundary
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#docker-compose-port-binding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Docker Compose port binding
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#api-reference" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1133,6 +1183,34 @@
     
   
     Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runtime_loops/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime loops
   
 
     
@@ -1496,6 +1574,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#trust-boundary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trust boundary
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#docker-compose-port-binding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Docker Compose port binding
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#api-reference" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1617,7 +1717,7 @@
 
 <h1 id="zensynora-backends-guide">ZenSynora Backends Guide<a class="headerlink" href="#zensynora-backends-guide" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p><strong>Current release:</strong> v0.8.6 · <strong>Original review:</strong> 2026-10-13. Commands use the installed <code>zensynora</code> CLI (<code>python cli.py …</code> from the source folder is equivalent).</p>
+<p><strong>Release information:</strong> <a href="../">documentation index</a>. <strong>Original review:</strong> 2026-10-13. Commands use the installed <code>zensynora</code> CLI (<code>python cli.py …</code> from the source folder is equivalent).</p>
 </blockquote>
 <h2 id="overview">Overview<a class="headerlink" href="#overview" title="Permanent link">&para;</a></h2>
 <p>ZenSynora supports multiple terminal backends for execution across different environments:</p>
@@ -1628,6 +1728,10 @@
 <li><strong>WSL2</strong> - Linux execution via WSL2</li>
 </ul>
 <h2 id="architecture">Architecture<a class="headerlink" href="#architecture" title="Permanent link">&para;</a></h2>
+<p>Docker and WSL use the shared <code>backends.base.run_argv</code> helper with argv-only host
+execution, deadlines and bounded process cleanup. Command text is interpreted
+only by the selected environment's shell. File paths and backend identifiers
+are arguments, not host-shell fragments; transfers stage before replacement.</p>
 <pre class="mermaid"><code>classDiagram
     class AbstractBackend {
         &lt;&lt;abstract&gt;&gt;
@@ -1651,6 +1755,11 @@
         +discover_backends()
         +get_default_backend()
     }</code></pre>
+<p>The execution backend is distinct from TOOLBOX restrictions and the legacy
+Python runner. <code>SecuritySandbox.execute_code</code> refuses untrusted code unless
+the caller explicitly opts into trusted, best-effort execution; it is not OS
+isolation. For TOOLBOX behavior see the
+<a href="../architecture_diagram/#5-tool-execution">tool execution flow</a>.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
 <h3 id="backend-discovery">Backend Discovery<a class="headerlink" href="#backend-discovery" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">myclaw.backends.discover</span><span class="w"> </span><span class="kn">import</span> <span class="n">discover_backends</span><span class="p">,</span> <span class="n">get_default_backend</span>
@@ -1706,7 +1815,7 @@
 <h3 id="localbackend">LocalBackend<a class="headerlink" href="#localbackend" title="Permanent link">&para;</a></h3>
 <p>Direct shell execution on the local system.</p>
 <p><strong>Requirements:</strong>
-- Python 3.9+
+- Python 3.11.5+
 - Shell (bash/powershell)</p>
 <p><strong>Features:</strong>
 - Fast execution
@@ -1748,6 +1857,31 @@
     <span class="s2">"python_path"</span><span class="p">:</span> <span class="s2">"python3"</span>  <span class="c1"># Python executable in WSL2</span>
 <span class="p">}</span>
 </code></pre></div></p>
+<p>WSL commands are passed as a single argument to the selected WSL distribution's
+shell; they are not interpolated by the Windows host shell. WSL file transfer
+accepts Linux paths (for example, <code>/home/user/file.txt</code>) and rooted Windows
+drive paths (for example, <code>C:\Users\user\file.txt</code>). UNC paths are not
+convertible to WSL drive paths. Transfers have a 30-second deadline and use a
+temporary destination so an incomplete download does not replace an existing
+file.</p>
+<h2 id="trust-boundary">Trust boundary<a class="headerlink" href="#trust-boundary" title="Permanent link">&para;</a></h2>
+<p>The legacy <code>myclaw.sandbox.SecuritySandbox</code> source checks are heuristic only;
+they do not securely isolate Python code. Its child-process runner now refuses
+code unless the caller explicitly marks it trusted, and its resource limits are
+best-effort and platform-dependent. Do not use it to execute untrusted code.</p>
+<p>Agent-made tools should go through <code>myclaw.tools.tool_sandbox</code>, which applies
+process-level restrictions and an audit hook. The kernel filesystem isolation
+(Landlock) is Linux-only; environments where the required isolation is
+unavailable must not be treated as an OS security boundary.</p>
+<h2 id="docker-compose-port-binding">Docker Compose port binding<a class="headerlink" href="#docker-compose-port-binding" title="Permanent link">&para;</a></h2>
+<p><code>docker-compose.yml</code> publishes application, webhook, Redis, and Ollama ports
+only on <code>127.0.0.1</code> by default. To expose the application on another interface,
+set <code>ZENSYNORA_BIND_ADDRESS</code> in <code>.env</code>, for example:</p>
+<div class="highlight"><pre><span></span><code>ZENSYNORA_BIND_ADDRESS=0.0.0.0
+</code></pre></div>
+<p>Optional Redis and Ollama ports use separate <code>REDIS_BIND_ADDRESS</code> and
+<code>OLLAMA_BIND_ADDRESS</code> settings. Keep them on loopback unless they have
+appropriate authentication and network controls.</p>
 <h2 id="api-reference">API Reference<a class="headerlink" href="#api-reference" title="Permanent link">&para;</a></h2>
 <h3 id="abstractbackend">AbstractBackend<a class="headerlink" href="#abstractbackend" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">AbstractBackend</span><span class="p">:</span>

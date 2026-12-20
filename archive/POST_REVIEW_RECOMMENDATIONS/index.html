@@ -17,7 +17,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -44,7 +44,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -328,6 +328,34 @@
     
   
     Rules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../customize_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize
   
 
     
@@ -830,6 +858,34 @@
     
   
     Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../runtime_loops/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime loops
   
 
     
@@ -1553,15 +1609,16 @@
 <h3 id="41-expand-readme-architecturemmd-to-show-new-knowledge-subsystems">4.1 Expand <code>readme-architecture.mmd</code> to show new knowledge subsystems<a class="headerlink" href="#41-expand-readme-architecturemmd-to-show-new-knowledge-subsystems" title="Permanent link">&para;</a></h3>
 <p><strong>File:</strong> <code>diagrams/assets/readme-architecture.mmd</code></p>
 <p>The <code>Storage</code> subgraph currently shows <code>KnowledgeDB</code> as a single box. Expand to reflect new capabilities.</p>
-<pre class="mermaid"><code>    subgraph Storage [Storage]
+<pre class="mermaid"><code>flowchart TB
+    subgraph Storage [Storage]
         Mem[Memory&lt;br/&gt;per-tenant]
         KB[KnowledgeDB&lt;br/&gt;FTS5 + executor]
         Vec[Vector store&lt;br/&gt;memory/sqlite/qdrant]
         Cache[BaseTTLCache]
-        KB_Sub --&gt; Aliases[EntityAliases]
-        KB_Sub --&gt; Backlinks[Backlinks]
-        KB_Sub --&gt; MetaSearch[Metadata Search]
-        KB_Sub --&gt; Sync[Sync Engine&lt;br/&gt;circuit breaker + .bmignore]
+        KB --&gt; Aliases[EntityAliases]
+        KB --&gt; Backlinks[Backlinks]
+        KB --&gt; MetaSearch[Metadata Search]
+        KB --&gt; Sync[Sync Engine&lt;br/&gt;circuit breaker + .bmignore]
     end</code></pre>
 <h3 id="42-regenerate-html-diagram-viewer">4.2 Regenerate HTML diagram viewer<a class="headerlink" href="#42-regenerate-html-diagram-viewer" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>python<span class="w"> </span>diagrams/generate.py

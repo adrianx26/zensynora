@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -48,7 +48,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -332,6 +332,34 @@
     
   
     Rules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../customize_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize
   
 
     
@@ -1079,6 +1107,56 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#21-reliability-and-delivery" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        21. Reliability and delivery
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="21. Reliability and delivery">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#semantic-responses-stay-in-the-same-context" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Semantic responses stay in the same context
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#browser-requests-have-an-owner" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Browser requests have an owner
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delivery-verifies-source-and-installed-artifacts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Delivery verifies source and installed artifacts
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1103,6 +1181,34 @@
     
   
     Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runtime_loops/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime loops
   
 
     
@@ -1535,6 +1641,56 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#21-reliability-and-delivery" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        21. Reliability and delivery
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="21. Reliability and delivery">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#semantic-responses-stay-in-the-same-context" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Semantic responses stay in the same context
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#browser-requests-have-an-owner" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Browser requests have an owner
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delivery-verifies-source-and-installed-artifacts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Delivery verifies source and installed artifacts
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1557,7 +1713,7 @@
 
 <h1 id="zensynora-architecture-visual-guide">ZenSynora Architecture — Visual Guide<a class="headerlink" href="#zensynora-architecture-visual-guide" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p><strong>Version:</strong> 0.8.8 · <strong>Last updated:</strong> 2026-12-17
+<p><strong>Release information:</strong> <a href="../">documentation index</a> · <strong>Last updated:</strong> 2026-12-20
 Modular maintenance progress, safe optional update decisions (§9),
 approved Doctor GitHub reinstall (§10), job insights and reviewed reports
 (§13), and verified backup/restore recovery (§20).
@@ -1587,6 +1743,7 @@ Text-oriented companion: <a href="../ARCHITECTURE/">ARCHITECTURE.md</a>.</p>
 <li><a href="#18-context-length-per-agent">Context length per agent</a></li>
 <li><a href="#19-knowledge-tuning-decay-and-re-ranking">Knowledge tuning, decay and re-ranking</a></li>
 <li><a href="#20-backup-and-restore-maintenance">Backup and restore maintenance</a></li>
+<li><a href="#21-reliability-and-delivery">Reliability and delivery</a></li>
 </ol>
 <hr />
 <h2 id="1-system-context">1. System context<a class="headerlink" href="#1-system-context" title="Permanent link">&para;</a></h2>
@@ -1822,11 +1979,15 @@ and a model that is gone for good is replaced in every agent
     par &amp; seq --&gt; hooks["pre/post hooks&lt;br/&gt;tools/core.py"]
     hooks --&gt; kind{"Tool type"}
     kind -- shell --&gt; allow["Allow-list + blocked commands&lt;br/&gt;tools/shell.py"]
-    kind -- generated / external skill --&gt; sb["Sandbox&lt;br/&gt;sandbox.py · worker_pool.py"]
+    kind -- generated / imported tool --&gt; review["Reviewed TOOLBOX source&lt;br/&gt;converted bodies start disabled"]
+    review --&gt; sb["tools/tool_sandbox.py → _tool_runner.py&lt;br/&gt;separate process · timeout&lt;br/&gt;Landlock on Linux · audit-hook limits elsewhere"]
     kind -- web / browser --&gt; ssrf["URL safety checks&lt;br/&gt;tools/web.py · tools/browser.py"]
     kind -- other --&gt; direct["Run function"]
     allow &amp; sb &amp; ssrf &amp; direct --&gt; audit["audit_log.py · metrics"]
     audit --&gt; back["Results back to the model"]</code></pre>
+<p>The legacy <code>sandbox.py</code> runner is not the TOOLBOX boundary. It refuses untrusted
+code by default; <code>trusted=True</code> opts into best-effort execution without OS
+isolation. Backend execution is described in <a href="../backends_guide/">Execution backends</a>.</p>
 <hr />
 <h2 id="6-swarms">6. Swarms<a class="headerlink" href="#6-swarms" title="Permanent link">&para;</a></h2>
 <p>A swarm splits one task across several agents (<code>swarm/orchestrator.py</code>).</p>
@@ -2131,7 +2292,7 @@ stops its own.</p>
 </ul>
 <hr />
 <p><em>Diagrams are Mermaid; GitHub renders them directly. Standalone dark-theme
-pages are generated into <a href="../diagrams/index.html"><code>diagrams/</code></a> with
+pages are generated into <a href="https://github.com/adrianx26/zensynora/tree/main/diagrams"><code>diagrams/</code></a> with
 <code>python diagrams/generate.py</code>.</em></p>
 <h2 id="16-providers-keys-and-agents">16. Providers, keys and agents<a class="headerlink" href="#16-providers-keys-and-agents" title="Permanent link">&para;</a></h2>
 <p>As of 0.8.5 a provider can hold several named API keys
@@ -2217,7 +2378,8 @@ lifecycle parts must be restored together.</p>
     manifest --&gt; verify["Verify archived file checksums"]
     verify --&gt; publish["Publish only the verified archive"]
     operation -- Restore --&gt; inspect["Verify archive and selected-part dependencies"]
-    inspect --&gt; safety["Mandatory verified safety backup"]
+    inspect --&gt; paths["Reject symlinks / Windows junctions&lt;br/&gt;in restore destinations"]
+    paths --&gt; safety["Mandatory verified safety backup"]
     safety --&gt; journal["Record recovery journal"]
     journal --&gt; staging["Extract selected files into staging"]
     staging --&gt; preserve["Keep overwritten notes in trash"]
@@ -2233,6 +2395,72 @@ It must not undo a successful restore or skip the post-restore reload hook.
 Interrupted recovery remains blocked until its named safety archive is
 restored. Full details: <a href="../UPDATING/">Updating</a> and
 <a href="../webui_guide/#backups-settings-api-keys-knowledge">Backups guide</a>.</p>
+<hr />
+<h2 id="21-reliability-and-delivery">21. Reliability and delivery<a class="headerlink" href="#21-reliability-and-delivery" title="Permanent link">&para;</a></h2>
+<p>These flows describe current source behavior, including changes awaiting the
+next release. They do not relabel earlier feature-introduction versions.</p>
+<h3 id="semantic-responses-stay-in-the-same-context">Semantic responses stay in the same context<a class="headerlink" href="#semantic-responses-stay-in-the-same-context" title="Permanent link">&para;</a></h3>
+<pre class="mermaid"><code>flowchart TD
+    request["Messages + model"] --&gt; exact["Hash the complete request"]
+    exact --&gt; hit{"Exact cache hit?"}
+    hit -- yes --&gt; response["Return cached response"]
+    hit -- no --&gt; context["Fingerprint model + messages&lt;br/&gt;blank only latest user content"]
+    context --&gt; candidates["Same model and context fingerprint&lt;br/&gt;legacy entries excluded from similarity"]
+    candidates --&gt; similarity{"Embedding similarity meets threshold?"}
+    similarity -- yes --&gt; response
+    similarity -- no --&gt; provider["Call provider"]
+    provider --&gt; save["Store complete hash + context fingerprint&lt;br/&gt;embedding + response"]
+    save --&gt; disk[("Persistent semantic cache")]</code></pre>
+<p>Similarity does not reuse a response from another system prompt, conversation
+history or tool result. Legacy persisted entries without a fingerprint remain
+available for exact matches only.</p>
+<h3 id="browser-requests-have-an-owner">Browser requests have an owner<a class="headerlink" href="#browser-requests-have-an-owner" title="Permanent link">&para;</a></h3>
+<pre class="mermaid"><code>sequenceDiagram
+    participant V as Mounted chat view
+    participant H as History API
+    participant W as Channel WebSocket
+    V-&gt;&gt;H: Fetch snapshot with owned AbortController
+    W--&gt;&gt;V: Live messages, edits, deletions and stream events
+    V-&gt;&gt;V: Apply live event and buffer it
+    alt Same channel and current request
+        H--&gt;&gt;V: History snapshot
+        V-&gt;&gt;V: Replay buffered events over snapshot
+        V-&gt;&gt;V: Preserve already displayed streaming text
+    else Channel changed, disconnected or unmounted
+        V-&gt;&gt;H: Abort obsolete request
+        V-&gt;&gt;V: Ignore late snapshot
+    end</code></pre>
+<p>Major views are lazy-loaded. Their error boundary keeps a visible fallback and
+reports crashes to Doctor. Costs uses the authenticated shared API helper:</p>
+<pre class="mermaid"><code>flowchart LR
+    mounted["Mount / admin-key change"] --&gt; fetch["Fetch summary + provider/model/timeline&lt;br/&gt;no overlapping refresh"]
+    fetch --&gt; result{"All requests succeeded?"}
+    result -- yes --&gt; replace["Replace displayed data"]
+    result -- no --&gt; retain["Display error&lt;br/&gt;retain last successful data"]
+    replace &amp; retain --&gt; wait["Wait 60 seconds after settling"]
+    wait --&gt; fetch
+    unmount["Unmount / key changed"] --&gt; abort["Abort owned requests and timer"]</code></pre>
+<h3 id="delivery-verifies-source-and-installed-artifacts">Delivery verifies source and installed artifacts<a class="headerlink" href="#delivery-verifies-source-and-installed-artifacts" title="Permanent link">&para;</a></h3>
+<pre class="mermaid"><code>flowchart TD
+    change["Code / documentation change"] --&gt; python["Isolated Python tests&lt;br/&gt;Linux 3.11/3.12 + Windows 3.11"]
+    change --&gt; static["Ruff + mypy"]
+    change --&gt; ui["npm test + lint + build&lt;br/&gt;Chromium chat/admin/update smoke"]
+    change --&gt; lock["uv.lock + matching hashed export"]
+    lock --&gt; install["Install hash-verified core dependencies"]
+    install --&gt; wheel["Build wheel containing myclaw + updater"]
+    wheel --&gt; smoke["Linux disposable release environments&lt;br/&gt;verify installed imports + migrations"]
+    smoke --&gt; recovery["Activate new release&lt;br/&gt;force failure and verify rollback"]
+    change --&gt; docs["Regenerate diagram pages + SVG&lt;br/&gt;build Markdown site"]
+    python &amp; static &amp; ui &amp; recovery &amp; docs --&gt; review["Review verified changes"]
+    deploy["SSH deployment"] --&gt; doctor["Remote doctor --offline --problems"]
+    doctor -- passes --&gt; cleanup["Clean staging"]
+    cleanup -- passes --&gt; success["Report deployment success"]
+    doctor -- fails --&gt; failure["Nonzero result&lt;br/&gt;preserve staging for investigation"]
+    cleanup -- fails --&gt; failure</code></pre>
+<p>Test isolation begins during collection, before application modules capture
+home paths, and includes Windows <code>USERPROFILE</code>. Live integration tests require
+<code>--run-integration</code>. Platform-specific skips are reported; a Windows run is not
+evidence that Linux Landlock, live Docker/WSL or POSIX activation passed.</p>
 
 
 

@@ -14,14 +14,14 @@
         <link rel="prev" href="../architecture_diagram/">
       
       
-        <link rel="next" href="../MEDIC_CHANGE_MGMT/">
+        <link rel="next" href="../runtime_loops/">
       
       
         
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -48,7 +48,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -332,6 +332,34 @@
     
   
     Rules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../customize_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize
   
 
     
@@ -1048,6 +1076,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#execution-state-and-api-consistency" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Execution, state and API consistency
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1101,6 +1140,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runtime_loops/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime loops
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -1466,6 +1533,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#execution-state-and-api-consistency" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Execution, state and API consistency
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1537,7 +1615,7 @@
 
 <h1 id="zensynora-architecture">ZenSynora Architecture<a class="headerlink" href="#zensynora-architecture" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p><strong>Current release: v0.8.8</strong> (2026-12-17: secure parser/network lock floors;
+<p><strong>Release information:</strong> <a href="../">documentation index</a>. (2026-12-17: secure parser/network lock floors;
 2026-12-13: revisioned knowledge statistics,
 worker graph layout and lazy Knowledge views; 2026-11-29: assimilation runs as a background
 job that never blocks the Web UI, judges its own research and takes a batch;
@@ -1556,7 +1634,7 @@ events, jobs, backups, model rotation, custom providers and approval-gated
 self-update (0.7.1); test inventory recounted. <strong>0.8.1:</strong> Telegram bot
 fixed and able to run inside the Web UI (<code>web/telegram_api.py</code>).
 <strong>Audience:</strong> contributors and operators. For end-user docs see
-<a href="../README.md"><code>README.md</code></a>. Sprint history:
+<a href="https://github.com/adrianx26/zensynora#readme">project README</a>. Sprint history:
 <a href="../archive/SPRINTS_SUMMARY/"><code>archive/SPRINTS_SUMMARY.md</code></a>.</p>
 </blockquote>
 <p>This document is a high-level map of the codebase and how the modules
@@ -1672,8 +1750,10 @@ updater/                     # Safe updates: side-by-side releases, backups,
                              # progress.py: structured step events; protocol 6 (CLI no-backup override)
 
 webui/src/
-├── App.tsx                  # Shell: channels + agents sidebar, navigation, live health
-├── api.ts                   # Backend helpers and shared types
+├── App.tsx                  # Lazy-loaded views, crash-reporting boundary, sidebar + health
+├── api.ts                   # Authenticated helpers, same-origin proxy URLs, shared types
+├── chatHistory.ts           # Replay buffered live events over the current history snapshot
+├── costs.ts                 # Shared authenticated cost requests with cancellation
 ├── colors.ts                # Stable colour per agent [0.7.1]
 ├── updates.ts               # Update status type, restart-and-wait helper [0.7.4]
 ├── latency.ts               # Latency levels of the model test (green/amber/red) [0.8.1]
@@ -1703,7 +1783,7 @@ webui/src/
     ├── CostDashboard.tsx    # Cost dashboard [Sprint 3]
     └── TypewriterText.tsx   # Token-level streaming UI [Sprint 11]
 
-tests/                       # 730 tests (pytest --collect-only, 2026-10-18)
+tests/                       # Isolated pytest suites; collect the current inventory below
 ├── fixtures/fake_telegram_api.py # Local fake Telegram Bot API server [0.8.1]
 ├── test_chat_message_actions.py # Copy/edit/delete/regenerate chat messages [0.8.1]
 ├── test_doctor_report.py    # Doctor checks, report, errors viewer, downloads [0.8.1]
@@ -1861,12 +1941,37 @@ one copy of a bot to receive updates.</p>
 <ul>
 <li>Self-contained React component; no external chart library.</li>
 <li>Fetches <code>/api/v1/costs/{summary,by-provider,by-model,timeline}</code> (all
-  added in Sprint 3) and refreshes every 60 s.</li>
+  added in Sprint 3) through the shared authenticated helper.</li>
+<li>Schedules the next refresh 60 s after the previous batch settles; retains
+  successful data on failure and aborts owned requests on unmount/key change.</li>
+</ul>
+<h3 id="execution-state-and-api-consistency">Execution, state and API consistency<a class="headerlink" href="#execution-state-and-api-consistency" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Docker and WSL use shared <code>backends.base.run_argv</code>: argument-based host
+  processes, deadlines, and bounded timeout/cancellation cleanup. Transfers
+  stage to temporary files before replacing destinations.</li>
+<li><code>tools/tool_sandbox.py</code> runs reviewed TOOLBOX source in <code>_tool_runner.py</code>.
+  Linux Landlock provides OS restrictions when available; other platforms
+  have best-effort audit-hook restrictions, not an equivalent OS sandbox.
+  Legacy <code>sandbox.SecuritySandbox</code> requires explicit <code>trusted=True</code>.</li>
+<li><code>config_encryption.py</code> uses one validated key resolution order for encryption
+  and decryption: environment, keyring, key file. Accepted <code>base64:</code> prefixes
+  are normalized; malformed stored files are not silently replaced.</li>
+<li>Semantic similarity requires the same model and request-context fingerprint.
+  Legacy cache entries without a fingerprint are exact-match only.</li>
+<li>Knowledge-space permission/missing/invalid-role failures return HTTP
+  403/404/422, and unavailable MFA returns HTTP 503 with <code>detail</code>, not a
+  serialized tuple under HTTP 200.</li>
+<li>Rule approval fingerprints exact bytes, while parsing accepts LF and CRLF.
+  Backup restore rejects symlink and Windows-junction destinations before
+  modifying user data.</li>
+<li>Built wheels contain both <code>myclaw</code> and <code>updater</code>; managed migrations execute
+  the updater from the newly installed release environment.</li>
 </ul>
 <hr />
 <h2 id="4-optional-dependency-posture">4. Optional dependency posture<a class="headerlink" href="#4-optional-dependency-posture" title="Permanent link">&para;</a></h2>
 <p>Install optional packages into the activated project virtual environment;
-see the <a href="../README.md#quick-start">README installation guide</a>. Do not run
+see the <a href="https://github.com/adrianx26/zensynora#quick-start">README installation guide</a>. Do not run
 these commands against Debian/Ubuntu system Python (PEP 668).</p>
 <p>Every advanced feature with an external dep degrades gracefully:</p>
 <p>Since 0.5.0 the <code>openai</code> SDK is a <strong>core</strong> dependency: llama.cpp, LM Studio,
@@ -1946,10 +2051,10 @@ silently fall back to Ollama.</p>
 </ul>
 <hr />
 <h2 id="6-test-inventory">6. Test inventory<a class="headerlink" href="#6-test-inventory" title="Permanent link">&para;</a></h2>
-<p><strong>Current inventory: 2,042 tests collected</strong> on 2026-11-29 for v0.8.6 with
-<code>pytest --collect-only -q -o addopts=""</code>. Collection does not mean all tests
-passed. The maintenance validation ran 123 targeted tests successfully;
-four known baseline/platform cases were excluded.</p>
+<p>Get the current inventory with <code>pytest --collect-only -q -o addopts=""</code>.
+Collection does not mean all tests passed. CI runs the portable suite on
+Linux and Windows, with separate integration checks for platform-specific
+update/rollback behavior and opt-in live provider tests.</p>
 <p>The table below is the retained historical suite snapshot, not the current
 total.</p>
 <table>

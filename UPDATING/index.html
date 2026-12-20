@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -48,7 +48,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -334,6 +334,34 @@
     
   
     Rules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../customize_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize
   
 
     
@@ -1058,6 +1086,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../runtime_loops/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime loops
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../MEDIC_CHANGE_MGMT/" class="md-nav__link">
         
   
@@ -1433,11 +1489,37 @@ changes, <strong>your data is backed up by default</strong>, along with the whol
 program folder is backed up too. Failures trigger rollback; the detailed
 log distinguishes successful recovery from a rollback that needs attention.</p>
 <blockquote>
-<p><strong>Applies to v0.8.6 · Updated 2026-11-29.</strong> Structured progress and optional
+<p><strong>Release information:</strong> <a href="../">documentation index</a>. <strong>Updated 2026-12-20.</strong> Structured progress and optional
 decisions use updater protocol 5; the explicit CLI no-backup override requires
 protocol 6. Normal updates and Doctor keep data backup and recovery enabled.</p>
 </blockquote>
 <h2 id="everyday-use">Everyday use<a class="headerlink" href="#everyday-use" title="Permanent link">&para;</a></h2>
+<p>The managed side-by-side updater and online bootstrap are Linux-only. On
+macOS, use the traditional source checkout: update it with <code>git pull</code>, then
+rerun <code>bash install.sh --no-docker</code>. Do not use the managed <code>zensynora update</code>
+command for a macOS installation.</p>
+<p>Windows uses the portable batch launcher: update its source and rerun
+<code>install_and_run_portable.bat</code>. It refreshes the portable environment without
+using managed-release activation and does not build the Web UI. Keep
+<code>data/.myclaw</code> when removing portable program files if you want to retain data.</p>
+<p>Current release builds install <code>requirements-lock.txt</code> with <code>--require-hashes</code>,
+then install the application with <code>--no-deps</code>. After restoring optional packages,
+the updater reasserts the locked core and runs <code>pip check</code> before verification
+and activation. Older tags without an exported lock retain their declared
+requirements installation, followed by the same dependency check.</p>
+<p>SSH deployment with <code>deploy.py</code> reports success only after the remote
+<code>doctor --offline --problems</code> check and staging cleanup succeed. A failed
+health check preserves staging for investigation and exits unsuccessfully;
+it does not claim the new installation is healthy.</p>
+<p>Built wheels include both <code>myclaw</code> and <code>updater</code>: migrations run with
+<code>python -m updater</code> from the new release's environment. The Linux locked-install
+CI smoke verifies that imports come from that environment, activates a new
+release, applies migrations and exercises rollback after a forced failure.
+This POSIX activation smoke is separate from portable Windows application tests.</p>
+<p>The updater installs core dependencies from the sdist's
+<code>requirements-lock.txt</code> using pip hash verification, installs the project
+without re-resolving dependencies, then runs <code>pip check</code>. Optional packages
+preserved from the old environment are restored separately.</p>
 <p><strong>From the Web UI</strong> (v0.7.4): open <strong>Updates</strong> (or click the version at the
 bottom of the sidebar). <em>Check for updates</em> compares the installed version
 with GitHub; <em>Update now</em> runs the same safe update described below and shows
@@ -1480,7 +1562,7 @@ release verification or prevent data migrations. The previous program release
 is retained, but cannot undo migrated data and may no longer be compatible.
 This mode is not exposed in the Web UI, Doctor or agent update actions.</p>
 <p>For a fresh updater downloaded from GitHub <code>main</code>, use
-<a href="../force-update-no-backup.sh"><code>force-update-no-backup.sh</code></a>:</p>
+<a href="https://github.com/adrianx26/zensynora/blob/main/force-update-no-backup.sh"><code>force-update-no-backup.sh</code></a>:</p>
 <div class="highlight"><pre><span></span><code>bash<span class="w"> </span>force-update-no-backup.sh
 <span class="c1"># Nonstandard install base and optional custom data directory:</span>
 <span class="nv">ZENSYNORA_DATA_DIR</span><span class="o">=</span>/path/to/user-data<span class="w"> </span>bash<span class="w"> </span>force-update-no-backup.sh<span class="w"> </span>/path/to/install-base
@@ -1586,7 +1668,7 @@ online installer once — it detects the existing install and runs the updater:<
     outcome -- no --&gt; failed["ROLLBACK-FAILED: repair&lt;br/&gt;no-backup cannot undo changed data"]
     finish --&gt; ok["OK: restart into installed release"]
     pre &amp; data &amp; archive &amp; build &amp; activate &amp; check &amp; finish -. events .-&gt; logs[("Timestamped colored progress and logs")]</code></pre>
-<div class="highlight"><pre><span></span><code> 1 preflight        Python ≥ 3.11 that can make a venv with pip, ~1.5 GB free,
+<div class="highlight"><pre><span></span><code> 1 preflight        Python ≥ 3.11.5 that can make a venv with pip, ~1.5 GB free,
                     find current version, service running?
  2 fetch            download/copy new source → releases/&lt;version&gt;-&lt;time&gt;/
  3 handoff          if the new version ships a newer updater, it takes over
@@ -1594,8 +1676,9 @@ online installer once — it detects the existing install and runs the updater:<
  5 backup program   the whole running release folder (code, venv, web UI, .env,
                     your own files) → app-folder.tar.gz + an inventory of every file
  6 carry-over       copy .env and data/ into the new release
- 7 build            new venv, requirements, `pip install -e`, your extra packages, web UI
-                    (Node.js 20.19+ — downloaded as Node 22 if missing, see below)
+ 7 build            new venv, hash-locked core, `pip install --no-deps -e`,
+                    your extra packages, reassert core lock, `pip check`, web UI
+                    (Node.js ^20.19.0, ^22.13.0 or &gt;=24.0.0; downloads Node 22 if missing)
  8 verify           imports, load YOUR config with the new code, `zensynora --help`
  9 stop service     systemd `myclaw` (only if it was running)
 10 migrate          versioned data migrations (see below)
@@ -1650,8 +1733,8 @@ times faster on large knowledge bases.</p>
 <td>stops before downloading</td>
 </tr>
 <tr>
-<td><strong>Node.js 20.19+ with npm</strong> (builds the web UI)</td>
-<td><strong>downloaded automatically</strong>: the latest Node.js 22 LTS for your OS/CPU from nodejs.org, checked against its SHA-256 sums, into <code>~/.local/share/zensynora/node</code> — no sudo, nothing else on the computer changes. A new-enough system Node.js is used if there is one.</td>
+<td><strong>Node.js ^20.19.0, ^22.13.0 or &gt;=24.0.0 with npm</strong> (builds the web UI)</td>
+<td><strong>downloaded automatically</strong>: the latest Node.js 22 LTS for your OS/CPU from nodejs.org, checked against its SHA-256 sums, into <code>~/.local/share/zensynora/node</code> — no sudo, nothing else on the computer changes. A supported system Node.js is used if there is one.</td>
 </tr>
 </tbody>
 </table>

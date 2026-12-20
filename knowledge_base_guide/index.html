@@ -11,7 +11,7 @@
         <link rel="canonical" href="https://adrianx26.github.io/zensynora/knowledge_base_guide/">
       
       
-        <link rel="prev" href="../rules_guide/">
+        <link rel="prev" href="../customize_guide/">
       
       
         <link rel="next" href="../knowledge_base_diagram/">
@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -48,7 +48,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -334,6 +334,34 @@
     
   
     Rules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../customize_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize
   
 
     
@@ -1213,6 +1241,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../runtime_loops/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime loops
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../MEDIC_CHANGE_MGMT/" class="md-nav__link">
         
   
@@ -1737,7 +1793,7 @@
 
 <h1 id="knowledge-base-guide">Knowledge base guide<a class="headerlink" href="#knowledge-base-guide" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p><strong>Applies to v0.8.8 · Updated 2026-12-17.</strong> Assimilation runs as a background
+<p><strong>Release information:</strong> <a href="../">documentation index</a>. <strong>Updated 2026-12-20.</strong> Assimilation runs as a background
 job that never blocks the Web UI, judges its own research and takes a batch;
 pages are read a few at a time and the embedding model uses several threads.</p>
 </blockquote>
@@ -1745,6 +1801,11 @@ pages are read a few at a time and the embedding model uses several threads.</p>
 write, plus a search index built from those files. The design comes from
 <a href="https://github.com/adrianx26/memopad">memopad</a>: <strong>the files are the source
 of truth</strong>, and the index can always be rebuilt from them.</p>
+<p>The LLM response cache is separate from the knowledge search index. Similarity
+matches preserve the model, system prompt, conversation history and tool-result
+context, so a related question cannot reuse a reply from a different request
+context. Old cache entries without that context fingerprint remain exact-match
+only. See the <a href="../architecture_diagram/#semantic-responses-stay-in-the-same-context">response-cache flow</a>.</p>
 <table>
 <thead>
 <tr>

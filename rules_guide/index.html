@@ -14,14 +14,14 @@
         <link rel="prev" href="../webui_guide/">
       
       
-        <link rel="next" href="../knowledge_base_guide/">
+        <link rel="next" href="../customize_guide/">
       
       
         
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -48,7 +48,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -494,6 +494,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../customize_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -1008,6 +1036,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../runtime_loops/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime loops
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../MEDIC_CHANGE_MGMT/" class="md-nav__link">
         
   
@@ -1352,6 +1408,10 @@ last approved, and two buttons:</p>
 </ul>
 <p>Symbolic links and files with other names (e.g. <code>My Rule.md</code>) are never used;
 the doctor lists them.</p>
+<p>Files saved by ZenSynora use LF newlines on every platform. Hand-written Windows
+CRLF files are parsed normally, but approval fingerprints the exact saved bytes.
+Restoring an approved CRLF version preserves those bytes instead of normalizing
+them and incorrectly marking the restored rule as changed.</p>
 <h2 id="writing-a-rule">Writing a rule<a class="headerlink" href="#writing-a-rule" title="Permanent link">&para;</a></h2>
 <p><strong>+ New rule</strong> on the Rules page:</p>
 <table>

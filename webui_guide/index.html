@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -48,7 +48,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -718,6 +718,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../customize_guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../knowledge_base_guide/" class="md-nav__link">
         
   
@@ -1200,6 +1228,34 @@
     
   
     Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runtime_loops/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime loops
   
 
     
@@ -1751,14 +1807,28 @@
 
 <h1 id="web-ui-guide-chat-models-jobs-backups">Web UI Guide — chat, models, jobs, backups<a class="headerlink" href="#web-ui-guide-chat-models-jobs-backups" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p><strong>Applies to:</strong> v0.8.8 · <strong>Updated:</strong> 2026-12-17. Detailed colored
+<p><strong>Current release:</strong> see the <a href="../">documentation index</a>. Detailed colored
 maintenance steps, safe optional decisions, approved Doctor GitHub reinstall,
 reviewed Medic investigation exports, and opt-in job insights.</p>
 </blockquote>
 <p>Start the Web UI with <code>zensynora webui</code> and open <a href="http://localhost:8000">http://localhost:8000</a>
 (<code>--host 127.0.0.1</code> keeps it on this computer only). This guide covers the
 pages added in 0.7.1. Settings, Costs, Tools and Doctor are described in the
-<a href="../README.md">README</a> and the <a href="../medic_agent_guide/">Medic &amp; Doctor guide</a>.</p>
+<a href="../">documentation index</a> and the <a href="../medic_agent_guide/">Medic &amp; Doctor guide</a>.</p>
+<p><strong>Reverse proxies.</strong> Outside the Vite development server, the UI sends API
+and WebSocket requests to the page's same origin, including standard HTTP
+and HTTPS ports. Proxy both <code>/api/</code> and <code>/ws/</code> to the Web UI backend, with
+WebSocket upgrades enabled. Vite on port 5173 instead uses backend port 8000.</p>
+<p><strong>Costs.</strong> The Costs page refreshes every 60 seconds. If a refresh fails, it
+shows the error while retaining the last successful results until a later
+refresh succeeds.</p>
+<p><strong>Loading and failures.</strong> Major pages load on demand. A failed view displays an
+accessible fallback and reports its crash to Doctor. Chat cancels obsolete
+history requests and replays live messages, edits, deletions and stream updates
+over the current snapshot; switching channels cannot apply an old response.</p>
+<p><strong>Backup restore.</strong> Restore destinations are checked for symbolic links and
+Windows junctions before user data changes. Interrupted restores retain their
+recovery marker and named safety archive; see <a href="../UPDATING/">Updating</a>.</p>
 <p><img alt="Chat with several agents" src="../images/webui-chat.png" /></p>
 <h2 id="chat-channels-and-several-agents">Chat: channels and several agents<a class="headerlink" href="#chat-channels-and-several-agents" title="Permanent link">&para;</a></h2>
 <table>
@@ -1886,6 +1956,8 @@ tool calls are not kept in that memory.</p>
 * Enter sends, Shift+Enter starts a new line.
 * Every agent keeps its own memory per channel; the knowledge base is shared.
 * History lives in <code>~/.myclaw/chat.db</code> and is included in backups (<em>Conversations</em>).
+* Switching channels or reconnecting cancels obsolete history requests;
+  live messages received during a history refresh are kept.
 * With two-factor authentication on, the chat asks for the code first.</p>
 <p><strong>Tool steps per message.</strong> An agent may call tools several times to answer
 one message (search, then read, then write …). Settings → Features → <em>Tool
