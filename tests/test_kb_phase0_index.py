@@ -850,10 +850,15 @@ def test_review8_symlinks(kb, tmp_path):
     outside = tmp_path / "vault"
     outside.mkdir()
     (outside / "Idea.md").write_text(note_md("Idea"), encoding="utf-8")
-    os.symlink(outside, kb.dir / "vault")
-    os.symlink(outside / "Idea.md", kb.dir / "idea-link.md")
     kb.write("real.md", note_md("Real"))
-    os.symlink(kb.dir / "real.md", kb.dir / "inside-link.md")
+    try:
+        os.symlink(outside, kb.dir / "vault", target_is_directory=True)
+        os.symlink(outside / "Idea.md", kb.dir / "idea-link.md")
+        os.symlink(kb.dir / "real.md", kb.dir / "inside-link.md")
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("symlinks require Windows developer mode or privilege")
+        raise
     names = {p.name for p in scan_markdown_files(USER)}
     assert names == {"real.md", "inside-link.md"}
 

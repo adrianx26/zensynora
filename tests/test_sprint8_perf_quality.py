@@ -42,6 +42,7 @@ def test_semantic_cache_vectorized_scan_finds_best_match(monkeypatch, tmp_path):
         return target_vec
     monkeypatch.setattr(cache, "_get_embedding", fake_embed)
     cache._embedding_model = object()  # any truthy non-None — the code only checks identity
+    messages = [{"role": "user", "content": "anything"}]
 
     # Inject three entries directly. Hash keys don't matter for similarity scan.
     import time
@@ -57,12 +58,13 @@ def test_semantic_cache_vectorized_scan_finds_best_match(monkeypatch, tmp_path):
             access_count=0,
             query_hash=key,
             model="m",  # v0.7.3: similarity matches only within the same model
+            context_hash=cache._context_hash(messages, "m"),
         )
 
     # Query with a message list — content goes through the same path
     # as a real lookup. The hash won't exact-match, so we exercise the
     # vectorized similarity branch.
-    out = cache.get([{"role": "user", "content": "anything"}], model="m")
+    out = cache.get(messages, model="m")
     assert out is not None
     response, _tools = out
     assert response == "right"

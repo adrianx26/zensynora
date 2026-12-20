@@ -870,7 +870,12 @@ def test_review_symlinked_root(home, tmp_path):
     real = tmp_path / "real-notes"
     (real / "default").mkdir(parents=True)
     link = tmp_path / "linked-notes"
-    link.symlink_to(real, target_is_directory=True)
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("directory symlinks require Windows developer mode or privilege")
+        raise
     storage.set_knowledge_root(link)
     try:
         write_note("Hub", content="x")

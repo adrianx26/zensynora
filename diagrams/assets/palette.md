@@ -1,6 +1,7 @@
 # ZenSynora Diagram Palette
 
-Used by the **0.8.5** architecture and maintenance diagrams.
+Used by the current architecture and maintenance diagrams. Release information
+is maintained in the [project README](../../README.md), not duplicated here.
 
 Canonical color palette for all architecture diagrams. Use these tokens in any
 new diagram (HTML, SVG, mermaid theme override) to keep the visual language

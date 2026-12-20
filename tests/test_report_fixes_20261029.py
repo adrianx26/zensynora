@@ -176,6 +176,10 @@ def test_shell_quoted_stderr_form_is_an_argument():
 
 def test_shell_2_dev_null_hides_errors():
     import importlib
+    import shutil
+
+    if not shutil.which("ls"):
+        pytest.skip("this execution test requires the external ls utility")
 
     sh = importlib.import_module("myclaw.tools.shell")
     assert sh.shell("ls /nonexistent-zs 2>/dev/null") == ""
@@ -207,6 +211,7 @@ def test_health_skips_leftover_index_of_internal_ids(tmp_path, monkeypatch):
 
     from myclaw.knowledge import health
 
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     (tmp_path / ".myclaw" / "knowledge" / "default").mkdir(parents=True)
     for name in ("default", "webui", "__delegate__", "alice"):

@@ -368,7 +368,12 @@ def test_path_forms_to_secrets_or_outside_are_refused(ws, cmd):
 
 
 def test_symlink_in_the_workspace_to_secrets_is_refused(ws):
-    (ws / "link").symlink_to(ws.parent / "config.json")
+    try:
+        (ws / "link").symlink_to(ws.parent / "config.json")
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("creating file symlinks requires Windows developer mode or privilege")
+        raise
     (ws.parent / "config.json").write_text("{}")
     _refused("cat link", "contains secrets")
 

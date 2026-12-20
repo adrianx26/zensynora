@@ -1,13 +1,31 @@
 # Web UI Guide — chat, models, jobs, backups
 
-> **Applies to:** v0.8.8 · **Updated:** 2026-12-17. Detailed colored
+> **Current release:** see the [documentation index](README.md). Detailed colored
 > maintenance steps, safe optional decisions, approved Doctor GitHub reinstall,
 > reviewed Medic investigation exports, and opt-in job insights.
 
 Start the Web UI with `zensynora webui` and open <http://localhost:8000>
 (`--host 127.0.0.1` keeps it on this computer only). This guide covers the
 pages added in 0.7.1. Settings, Costs, Tools and Doctor are described in the
-[README](../README.md) and the [Medic & Doctor guide](medic_agent_guide.md).
+[documentation index](README.md) and the [Medic & Doctor guide](medic_agent_guide.md).
+
+**Reverse proxies.** Outside the Vite development server, the UI sends API
+and WebSocket requests to the page's same origin, including standard HTTP
+and HTTPS ports. Proxy both `/api/` and `/ws/` to the Web UI backend, with
+WebSocket upgrades enabled. Vite on port 5173 instead uses backend port 8000.
+
+**Costs.** The Costs page refreshes every 60 seconds. If a refresh fails, it
+shows the error while retaining the last successful results until a later
+refresh succeeds.
+
+**Loading and failures.** Major pages load on demand. A failed view displays an
+accessible fallback and reports its crash to Doctor. Chat cancels obsolete
+history requests and replays live messages, edits, deletions and stream updates
+over the current snapshot; switching channels cannot apply an old response.
+
+**Backup restore.** Restore destinations are checked for symbolic links and
+Windows junctions before user data changes. Interrupted restores retain their
+recovery marker and named safety archive; see [Updating](UPDATING.md).
 
 ![Chat with several agents](images/webui-chat.png)
 
@@ -94,6 +112,8 @@ tool calls are not kept in that memory.
 * Enter sends, Shift+Enter starts a new line.
 * Every agent keeps its own memory per channel; the knowledge base is shared.
 * History lives in `~/.myclaw/chat.db` and is included in backups (*Conversations*).
+* Switching channels or reconnecting cancels obsolete history requests;
+  live messages received during a history refresh are kept.
 * With two-factor authentication on, the chat asks for the code first.
 
 **Tool steps per message.** An agent may call tools several times to answer

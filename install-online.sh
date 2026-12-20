@@ -62,7 +62,7 @@ fi
 info "Extracting source archive..."
 tar -xzf "$ARCHIVE" --strip-components=1 -C "$STAGING_DIR" \
     || error "Could not extract the GitHub source archive."
-[[ -f "$STAGING_DIR/install.sh" && -f "$STAGING_DIR/requirements.txt" ]] \
+[[ -f "$STAGING_DIR/install.sh" && -f "$STAGING_DIR/requirements-lock.txt" && -f "$STAGING_DIR/pyproject.toml" ]] \
     || error "The downloaded archive does not contain the expected installer and requirements files."
 
 # ── Existing installation? Update it safely instead of copying over it ──────

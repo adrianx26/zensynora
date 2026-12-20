@@ -45,7 +45,7 @@ def test_follow_up_calls_do_not_get_the_first_answer_back(tmp_path, fake_embedde
     cache.set(task, "m", "", tool_calls=first)
     followup = task + [{"role": "assistant", "content": "", "tool_calls": first},
                        {"role": "tool", "tool_call_id": "c0", "content": "capabilities: …"}]
-    assert cache.get(followup, "m") is not None              # the bug: same last user message
+    assert cache.get(followup, "m") is None                  # history must match, even outside the tool loop
     with sc.exact_only():
         assert cache.get(followup, "m") is None              # follow-ups: no similarity match
         assert cache.get(task, "m")[1] == first              # exact matches still work

@@ -1,6 +1,6 @@
 # ZenSynora Web UI
 
-> **Current release: v0.8.8 · Updated 2026-12-17.** Colored maintenance
+> **Current release:** see the [project README](../README.md). Colored maintenance
 > progress, optional update decisions and confirmed Doctor GitHub reinstall.
 > User guide: [docs/webui_guide.md](../docs/webui_guide.md).
 
@@ -47,6 +47,9 @@ Doctor reinstall and optional-step decisions require the guarded UI header.
 
 ## Development
 
+Use Node.js `^20.19.0`, `^22.13.0`, or `>=24.0.0`, as required by the complete
+locked dependency graph (not only Vite's minimum).
+
 ```bash
 cd webui
 npm ci
@@ -54,15 +57,31 @@ npm run dev        # http://localhost:5173, talks to the backend on :8000
 npm run lint
 npm run build      # writes dist/ — installs and updates do this for you
 node --test tests/workflow-review.test.mjs
+npm test           # all frontend regression tests
+npx playwright install chromium
+npm run test:e2e   # chat, admin unlock and update confirmation smoke
 ```
 
 Start the backend separately (`zensynora webui`). In dev mode the UI detects
 port 5173 and sends API/WebSocket calls to port 8000 (`src/api.ts`).
+Production and reverse-proxy deployments use the page's same origin for both
+HTTP and WebSockets; proxy `/api/` and `/ws/`, including WebSocket upgrades.
+
+## Reliability and loading
+
+Major views are lazy-loaded with an accessible error boundary that also reports
+UI crashes to Doctor. Chat aborts obsolete history requests and replays messages,
+edits, deletions and stream events over the fetched snapshot. Channel changes
+cannot apply an older channel's response.
+
+Costs uses the shared authenticated API helper. Refreshes do not overlap, stop on
+unmount, and react to admin-key changes. A failed refresh displays an error without
+clearing the previous results; the next successful refresh replaces them.
 
 ## Conventions
 
 * Colours come from CSS variables in `src/index.css` (dark and light theme).
-* New pages: add a component in `src/components/`, a `View` id and a
+* New pages: add a lazy-loaded component in `src/components/`, a `View` id and a
   `NavButton` in `App.tsx`, and backend routes in `myclaw/web/settings_api.py`
   behind the `guard` dependency when they expose settings or data.
 * Keep the bundle dependency-free beyond React (charts are inline SVG).

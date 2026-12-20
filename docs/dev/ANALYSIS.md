@@ -157,7 +157,7 @@ swarm_assign("swarm_xxx", "Research AI developments")
 }
 ```
 
-See [docs/agent_swarm_guide.md](docs/agent_swarm_guide.md) for detailed documentation.
+See [Agent swarms](../agent_swarm_guide.md) for current documentation.
 
 ---
 

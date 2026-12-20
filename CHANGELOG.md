@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.9] - 2026-12-20
+
+### Security
+
+- WSL and Docker commands and file transfers use argument-based process
+  execution instead of interpolating paths or backend names into a host shell.
+- Legacy `SecuritySandbox` refuses untrusted execution by default and
+  explicitly documents its trusted-code, best-effort limits.
+- Configuration decryption honors the validated environment encryption key,
+  consistently with encryption. Compose publishes ports on loopback by default;
+  remote exposure requires an explicit bind-address setting.
+
+### Fixed
+
+- Knowledge-space API failures now return actual HTTP 403/404 statuses.
+  Unavailable MFA endpoints return HTTP 503 rather than success-shaped tuples.
+  SSH deployment propagates failed health checks and staging cleanup.
+- Semantic response-cache similarity matches preserve the system prompt and
+  conversation context, including across cache reloads; legacy entries without
+  context remain available only for exact matches.
+- Chat history requests are cancellation-safe and reconcile live events during
+  reconnects. Cost refresh failures retain the last successful data.
+- External skill conversion rejects incomplete implementations and unsupported
+  wrappers instead of registering placeholder tools. Valid conversions compile
+  before saving and remain disabled for review.
+- Portable launchers validate Python 3.11.5+ and stale environments, isolate
+  portable user data, and propagate application failures. Windows local-LLM
+  installation verifies staged downloads before replacing a working binary.
+- Uninstall keeps user data, release-local files and backups unless removal is
+  explicitly authorized; cleanup removes caches instead of user-owned root files.
+
+### Changed
+
+- Docker installs a hash-verified, transitive core requirements export generated
+  from `uv.lock`. Documentation links to central release information and avoids
+  hard-coded tool/test counts.
+- Web UI views load on demand to reduce the initial bundle; the UI has a test
+  script alongside its lint and production-build checks.
+- CI tests Linux and Windows, verifies the exported lock, runs a disposable
+  installed-updater smoke, and checks key Web UI flows in Chromium.
+  Python tests isolate user state and deny external network access by default.
+- Built wheels include the updater module required by managed-release migrations.
+- Current documentation and architecture diagrams reflect the execution,
+  state-consistency and delivery improvements; historical records retain their dates.
+- Installers and managed updates use the hash-locked core export and check
+  installed dependencies. Source distributions include the lock and portable
+  lifecycle entry points.
+- Web UI Node.js checks match the complete locked dependency graph:
+  `^20.19.0`, `^22.13.0`, or `>=24.0.0`. Invalid downloaded Node candidates
+  are rejected before replacing a working managed copy.
+
 ## [0.8.8] - 2026-12-17
 
 ### Added
@@ -3230,7 +3281,8 @@ A comprehensive code optimization initiative implementing 21 performance, reliab
 
 ---
 
-[Unreleased]: https://github.com/adrianx26/zensynora/compare/v0.8.8...HEAD
+[Unreleased]: https://github.com/adrianx26/zensynora/compare/v0.8.9...HEAD
+[0.8.9]: https://github.com/adrianx26/zensynora/compare/v0.8.8...v0.8.9
 [0.8.8]: https://github.com/adrianx26/zensynora/compare/v0.8.7...v0.8.8
 [0.8.7]: https://github.com/adrianx26/zensynora/compare/v0.8.6...v0.8.7
 [0.8.6]: https://github.com/adrianx26/zensynora/compare/v0.8.5...v0.8.6

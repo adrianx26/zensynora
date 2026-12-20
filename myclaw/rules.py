@@ -162,7 +162,7 @@ def _parse_priority(raw: Any) -> str:
 def parse(text: str, slug: str = "") -> dict[str, Any]:
     """Rule file text → dict (title, scope, priority, enabled, author, created, updated, text)."""
     meta: dict[str, str] = {}
-    body = text or ""
+    body = (text or "").replace("\r\n", "\n").replace("\r", "\n")
     m = re.match(r"^﻿?---\s*\n(.*?)\n---\s*\n?", body, re.DOTALL)
     if m:
         for line in m.group(1).splitlines():
@@ -256,7 +256,7 @@ def validate(title: str, text: str, scope: Any = "all", priority: Any = "normal"
 def _atomic_write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
+    tmp.write_text(text, encoding="utf-8", newline="")
     os.replace(tmp, path)
     _invalidate()
 
@@ -418,7 +418,7 @@ def get_rule(slug: str) -> dict[str, Any] | None:
 def _raw(slug: str) -> str | None:
     p = _rule_path(slug)
     try:
-        return p.read_text(encoding="utf-8") if p.is_file() and not p.is_symlink() else None
+        return p.read_bytes().decode("utf-8") if p.is_file() and not p.is_symlink() else None
     except (OSError, UnicodeDecodeError):
         return None
 

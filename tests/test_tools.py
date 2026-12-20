@@ -36,9 +36,12 @@ def _mock_httpx_error(error_class, *args, **kwargs):
 
 @pytest.fixture
 def mock_workspace(tmp_path, monkeypatch):
+    import importlib
+
     workspace = (tmp_path / "workspace").resolve()
     workspace.mkdir()
     monkeypatch.setattr(myclaw.tools.core, "WORKSPACE", workspace)
+    monkeypatch.setattr(importlib.import_module("myclaw.tools.shell"), "WORKSPACE", workspace)
     return workspace
 
 
@@ -127,11 +130,11 @@ def test_root_mode_runs_any_command_in_any_folder(mock_workspace, tmp_path, root
 
 def test_root_mode_keeps_the_timeout(mock_workspace, root_mode, monkeypatch):
     import importlib
-    import os
+    import sys
 
     shell_mod = importlib.import_module("myclaw.tools.shell")
     monkeypatch.setattr(shell_mod, "TIMEOUT", 0.2)
-    out = myclaw.tools.shell("ping -n 6 127.0.0.1" if os.name == "nt" else "sleep 5")
+    out = myclaw.tools.shell(f'"{sys.executable}" -c "import time; time.sleep(5)"')
     assert "timed out" in out.lower()
 
 
@@ -398,7 +401,7 @@ class TestSearchKnowledgeEnhancement:
 
     def test_search_knowledge_no_results(self):
         """Test that empty search returns actionable guidance."""
-        with patch("myclaw.tools.kb.search_notes", return_value=[]):
+        with patch("myclaw.knowledge.recall.parallel_recall", return_value=[]):
             result = myclaw.tools.search_knowledge("unknown query xyz", user_id="test")
 
             assert "No results found" in result
@@ -410,7 +413,7 @@ class TestSearchKnowledgeEnhancement:
 
     def test_search_knowledge_no_results_includes_broader_terms(self):
         """Test that empty search suggests broader terms."""
-        with patch("myclaw.tools.kb.search_notes", return_value=[]):
+        with patch("myclaw.knowledge.recall.parallel_recall", return_value=[]):
             result = myclaw.tools.search_knowledge("machine learning python", user_id="test")
 
             assert "No results found" in result
@@ -425,7 +428,7 @@ class TestSearchKnowledgeEnhancement:
         mock_note.observations = []
         mock_note.tags = ["test"]
 
-        with patch("myclaw.tools.kb.search_notes", return_value=[mock_note]):
+        with patch("myclaw.knowledge.recall.parallel_recall", return_value=[mock_note]):
             result = myclaw.tools.search_knowledge("test", user_id="test")
 
             assert "Search results" in result
@@ -444,7 +447,7 @@ class TestSearchKnowledgeEnhancement:
         mock_note.observations = [mock_obs]
         mock_note.tags = []
 
-        with patch("myclaw.tools.kb.search_notes", return_value=[mock_note]):
+        with patch("myclaw.knowledge.recall.parallel_recall", return_value=[mock_note]):
             result = myclaw.tools.search_knowledge("test", user_id="test")
 
             assert "Test Note" in result
@@ -452,7 +455,7 @@ class TestSearchKnowledgeEnhancement:
 
     def test_search_knowledge_error_handling(self):
         """Test that search handles errors gracefully."""
-        with patch("myclaw.tools.kb.search_notes", side_effect=Exception("DB Error")):
+        with patch("myclaw.knowledge.recall.parallel_recall", side_effect=Exception("DB Error")):
             result = myclaw.tools.search_knowledge("test", user_id="test")
 
             assert "Error" in result

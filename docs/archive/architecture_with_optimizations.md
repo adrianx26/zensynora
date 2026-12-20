@@ -1,6 +1,6 @@
 # MyClaw/Zensynora Architecture (With Optimizations)
 
-> **Archived on 2026-10-13 (v0.7.0).** Architecture notes from the optimization sprint; replaced by docs/architecture_diagram.md. Kept for history; it describes the project at the time it was written and may not match the current code. Current documentation: [docs/README.md](../../README.md).
+> **Archived on 2026-10-13 (v0.7.0).** Architecture notes from the optimization sprint; replaced by docs/architecture_diagram.md. Kept for history; it describes the project at the time it was written and may not match the current code. Current documentation: [docs/README.md](../README.md).
 
 This document describes the optimized architecture of MyClaw after the 2026-04-06 performance overhaul.
 
@@ -445,7 +445,7 @@ flowchart TD
 ### Environment Variables
 
 Run these installation commands inside an activated project virtual
-environment (see the [README installation guide](../../README.md#quick-start)).
+environment (see the [README installation guide](https://github.com/adrianx26/zensynora#quick-start)).
 This avoids Debian/Ubuntu's PEP 668 restriction on installing into system
 Python.
 

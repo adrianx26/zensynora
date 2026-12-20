@@ -1,6 +1,6 @@
 # Knowledge base guide
 
-> **Applies to v0.8.8 · Updated 2026-12-17.** Assimilation runs as a background
+> **Release information:** [documentation index](README.md). **Updated 2026-12-20.** Assimilation runs as a background
 > job that never blocks the Web UI, judges its own research and takes a batch;
 > pages are read a few at a time and the embedding model uses several threads.
 
@@ -8,6 +8,12 @@ ZenSynora's knowledge base is a folder of Markdown notes that agents read and
 write, plus a search index built from those files. The design comes from
 [memopad](https://github.com/adrianx26/memopad): **the files are the source
 of truth**, and the index can always be rebuilt from them.
+
+The LLM response cache is separate from the knowledge search index. Similarity
+matches preserve the model, system prompt, conversation history and tool-result
+context, so a related question cannot reuse a reply from a different request
+context. Old cache entries without that context fingerprint remain exact-match
+only. See the [response-cache flow](architecture_diagram.md#semantic-responses-stay-in-the-same-context).
 
 | What | Where |
 |---|---|

@@ -1,4 +1,4 @@
-"""Runs ONE agent-made tool in a locked-down process (2026-10-28, rules re-review).
+"""Runs ONE agent-made tool in a restricted child process.
 
 Started by ``myclaw/tools/tool_sandbox.py`` as ``python -I -X utf8 _tool_runner.py``
 with a JSON request on stdin; prints one result line on stdout. Standard
@@ -10,14 +10,13 @@ Before the tool's code runs:
    workspace, read only the Python installation and system folders (not the
    home folder, so not ``~/.myclaw``), connect only to the allowed TCP ports
    (abi 4+), and cannot signal or reach processes outside the sandbox (abi 6+).
-2. **Audit hook** (everywhere, also without Landlock): no programs started
-   (subprocess, os.system, exec, fork, spawn), no ctypes, no files written
-   outside the workspace, nothing read from ``~/.myclaw`` outside the
-   workspace, network connections only to public addresses on allowed ports.
-3. Resource limits: CPU time and file size.
+2. **Audit hook** (everywhere): defense-in-depth checks for programs, ctypes,
+   filesystem access, and network addresses. This is a Python-level hook, not
+   an OS security boundary; without Landlock, hostile code may bypass it.
+3. Resource limits, where the platform provides them: CPU time and file size.
 
 The parent also sets HOME to a folder inside the workspace and drops proxy
-settings.
+settings. Non-Linux platforms do not provide Landlock isolation.
 """
 
 import asyncio
@@ -54,7 +53,12 @@ def _public(ip) -> bool:
 
 
 def _within(path: str, folder: str) -> bool:
-    return path == folder or path.startswith(folder.rstrip("/") + "/")
+    try:
+        normalized_path = os.path.normcase(os.path.realpath(os.path.abspath(path)))
+        normalized_folder = os.path.normcase(os.path.realpath(os.path.abspath(folder)))
+        return os.path.commonpath((normalized_path, normalized_folder)) == normalized_folder
+    except (OSError, ValueError):
+        return False
 
 
 def landlock(workspace: str, ports: list) -> str:
@@ -236,40 +240,48 @@ def main() -> None:
     workspace = os.path.realpath(req["workspace"])
     data_dir = os.path.realpath(os.path.join(req["real_home"], ".myclaw"))
     ports = list(req.get("ports") or [])
-    limits(int(req.get("timeout") or 30))
-    status = landlock(workspace, ports) if req.get("landlock", True) else "off"
-    if req.get("hook", True):  # off only in tests that check Landlock alone
-        install_hook(workspace, data_dir, ports)
-    for mod in ("ctypes", "_ctypes"):
-        sys.modules.pop(mod, None)
-    printed = io.StringIO()
-    sys.stdout = printed
-    payload: dict = {"landlock": status}
+    # Event loops may create trusted socket pairs during initialization. Build
+    # that infrastructure before Landlock and the audit hook are installed;
+    # never exempt localhost connections made by arbitrary tool code.
+    runner = asyncio.Runner()
     try:
-        ns = {"__name__": "zensynora_tool", "__file__": req.get("file") or f"{name}.py",
-              "logger": logging.getLogger(f"tool.{name}")}
-        exec(compile(req["code"], req.get("file") or f"{name}.py", "exec"), ns)
-        fn = ns.get(name)
-        if not callable(fn):
-            raise ValueError(f"the code does not define a function named '{name}'")
-        result = None
-        if req.get("mode") != "check":
-            result = fn(**(req.get("args") or {}))
-            if inspect.isawaitable(result):
-                result = asyncio.run(result)  # type: ignore[arg-type]
-            if result is None and printed.getvalue():
-                result = printed.getvalue()
-        payload.update(ok=True, result=result)
+        runner.get_loop()
+        limits(int(req.get("timeout") or 30))
+        status = landlock(workspace, ports) if req.get("landlock", True) else "off"
+        if req.get("hook", True):  # off only in tests that check Landlock alone
+            install_hook(workspace, data_dir, ports)
+        for mod in ("ctypes", "_ctypes"):
+            sys.modules.pop(mod, None)
+        printed = io.StringIO()
+        sys.stdout = printed
+        payload: dict = {"landlock": status}
         try:
+            ns = {"__name__": "zensynora_tool", "__file__": req.get("file") or f"{name}.py",
+                  "logger": logging.getLogger(f"tool.{name}")}
+            exec(compile(req["code"], req.get("file") or f"{name}.py", "exec"), ns)
+            fn = ns.get(name)
+            if not callable(fn):
+                raise ValueError(f"the code does not define a function named '{name}'")
+            result = None
+            if req.get("mode") != "check":
+                result = fn(**(req.get("args") or {}))
+                if inspect.isawaitable(result):
+                    result = runner.run(result)  # type: ignore[arg-type]
+                if result is None and printed.getvalue():
+                    result = printed.getvalue()
+            payload.update(ok=True, result=result)
+            try:
+                line = json.dumps(payload)
+            except (TypeError, ValueError):
+                payload["result"] = str(result)
+                line = json.dumps(payload)
+        except BaseException as e:  # noqa: BLE001 - report anything to the parent
+            payload.update(ok=False, error=f"{type(e).__name__}: {e}"[:2000])
             line = json.dumps(payload)
-        except (TypeError, ValueError):
-            payload["result"] = str(result)
-            line = json.dumps(payload)
-    except BaseException as e:  # noqa: BLE001 - report anything to the parent
-        payload.update(ok=False, error=f"{type(e).__name__}: {e}"[:2000])
-        line = json.dumps(payload)
-    out.write("\n" + MARK + line + "\n")
-    out.flush()
+        out.write("\n" + MARK + line + "\n")
+        out.flush()
+    finally:
+        runner.close()
 
 
 if __name__ == "__main__":

@@ -978,12 +978,22 @@ def test_2_markdown_import_never_follows_symlinks(home):
     vault = home / "vault"
     vault.mkdir()
     (vault / "a.md").write_text("# A\n\nhello", encoding="utf-8")
-    os.symlink(secret, vault / "link.md")
-    os.symlink(home, vault / "linkdir")
+    try:
+        os.symlink(secret, vault / "link.md")
+        os.symlink(home, vault / "linkdir", target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("symlinks require Windows developer mode or privilege")
+        raise
     r = import_file(str(vault))
     assert r.extra["copied"] == 1 and any("symbolic links" in s for s in r.skipped)
     texts = "\n".join(p.read_text(encoding="utf-8") for p in (kdir(home) / "imported").rglob("*.md"))
     assert "TOP SECRET" not in texts
+
+
+def test_2_markdown_zip_import_never_follows_symlinks(home):
+    from myclaw.knowledge.ingest import import_file
+
     z = home / "links.zip"
     with zipfile.ZipFile(z, "w") as zf:
         zf.writestr("v/ok.md", "# ok")

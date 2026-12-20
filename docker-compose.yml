@@ -20,6 +20,10 @@
 # Environment:
 #   Copy .env.example to .env and fill in your values.
 #   Or set variables directly in the 'environment:' section below.
+#   Published ports bind to 127.0.0.1 by default. To expose the application
+#   remotely, set ZENSYNORA_BIND_ADDRESS=0.0.0.0 (or a specific host interface).
+#   Optional Redis/Ollama ports have separate REDIS_BIND_ADDRESS and
+#   OLLAMA_BIND_ADDRESS settings; do not expose Redis without network controls.
 #
 # Health:
 #   docker compose ps                      # Check service health
@@ -54,8 +58,8 @@ services:
     # 8000 — WebUI / FastAPI backend
     # 8080 — WhatsApp webhook (if enabled)
     ports:
-      - "${ZENSYNORA_PORT:-8000}:8000"
-      - "${ZENSYNORA_WEBHOOK_PORT:-8080}:8080"
+      - "${ZENSYNORA_BIND_ADDRESS:-127.0.0.1}:${ZENSYNORA_PORT:-8000}:8000"
+      - "${ZENSYNORA_BIND_ADDRESS:-127.0.0.1}:${ZENSYNORA_WEBHOOK_PORT:-8080}:8080"
 
     # Persistent volumes
     volumes:
@@ -152,7 +156,7 @@ services:
     # command: redis-server /usr/local/etc/redis/redis.conf --appendonly yes
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "${REDIS_BIND_ADDRESS:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -185,7 +189,7 @@ services:
         source: ollama-models
         target: /root/.ollama
     ports:
-      - "${OLLAMA_PORT:-11434}:11434"
+      - "${OLLAMA_BIND_ADDRESS:-127.0.0.1}:${OLLAMA_PORT:-11434}:11434"
     environment:
       - OLLAMA_HOST=0.0.0.0
     networks:

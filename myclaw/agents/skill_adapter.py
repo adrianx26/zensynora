@@ -3,9 +3,10 @@
 import json
 import logging
 import re
-import hashlib
+import ast
+import keyword
 from pathlib import Path
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Tuple
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
@@ -81,7 +82,9 @@ class SkillAdapter:
         """Convert name to valid Python identifier."""
         sanitized = re.sub(r'[^a-zA-Z0-9_]', '_', name.lower())
         sanitized = sanitized.strip('_')
-        if sanitized[0].isdigit():
+        if sanitized and sanitized[0].isdigit():
+            sanitized = 'skill_' + sanitized
+        if keyword.iskeyword(sanitized):
             sanitized = 'skill_' + sanitized
         return sanitized or 'unnamed_skill'
 
@@ -116,22 +119,43 @@ class SkillAdapter:
         
         return result
 
-    def convert_to_zensynora(self, external_skill: Dict) -> str:
-        """Convert external skill to ZenSynora Python function.
-        
-        Args:
-            external_skill: Parsed skill dict from parse_external_skill()
-        
-        Returns:
-            Path to the created skill file
-        """
-        name = external_skill['name']
+    def _conversion_code(self, external_skill: Dict) -> Tuple[str, str]:
+        """Build and validate source without executing or registering it."""
+        name = self._sanitize_name(external_skill['name'])
         description = external_skill.get('description', '')
         params = external_skill.get('parameters', [])
+        if not isinstance(params, list) or not all(isinstance(param, dict) for param in params):
+            raise ValueError("Skill parameters must be a list of parameter objects.")
         function_code = external_skill.get('function', '')
+        if not isinstance(function_code, str) or not function_code.strip():
+            raise ValueError("The skill has no implementation. Import instructions as a Markdown skill instead.")
+        try:
+            body = ast.parse(function_code)
+        except SyntaxError as exc:
+            raise ValueError(f"Invalid skill implementation: {exc}") from exc
+        if not body.body:
+            raise ValueError("The skill has no implementation. Import instructions as a Markdown skill instead.")
+        if any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) for node in body.body):
+            raise ValueError(
+                "Automatic wrapping of external functions is not supported. "
+                "Import a reviewed .py tool through the Tools page instead."
+            )
+        if not any(isinstance(node, ast.Name) and node.id == "result" and isinstance(node.ctx, ast.Store)
+                   for node in ast.walk(body)):
+            raise ValueError("A converted skill body must assign its output to 'result'.")
+        for i, param in enumerate(params):
+            param_name = param.get('name', f'param{i}')
+            if (not isinstance(param_name, str) or not param_name.isidentifier()
+                    or keyword.iskeyword(param_name)):
+                raise ValueError(f"Invalid parameter name: {param_name!r}")
+        types = {"string": "str", "str": "str", "int": "int", "integer": "int",
+                 "float": "float", "number": "float", "bool": "bool", "boolean": "bool",
+                 "list": "list", "array": "list", "dict": "dict", "object": "dict"}
+        if any(param.get("type", "str") not in types for param in params):
+            raise ValueError("Unsupported parameter type. Use string, int, float, bool, list or dict.")
         
         param_str = ', '.join([
-            f"{p.get('name', f'param{i}')}: {p.get('type', 'str')} = ''"
+            f"{p.get('name', f'param{i}')}: {types[p.get('type', 'str')]} = ''"
             for i, p in enumerate(params)
         ])
         
@@ -145,40 +169,35 @@ class SkillAdapter:
         
         import_block = '\n'.join(imports) + '\n\n' if imports else ''
         
-        code = f'''"""Converted skill: {name} from {external_skill.get('source', 'external')}."""
+        code = f'''{f"Converted skill: {name} from {external_skill.get('source', 'external')}."!r}
 
 import logging
 {import_block}logger = logging.getLogger(__name__)
 
 
 def {name}({param_str}) -> str:
-    """{description or f"Skill: {name}"}
-    
-    Parameters:
-''' + '\n'.join([f'        {p.get("name", f"param{i}")}: {p.get("type", "str")} - {p.get("description", "")}' 
-                     for i, p in enumerate(params)]) + '''
-    
-    Returns:
-        Result string from skill execution.
-    '''
-        if function_code and not function_code.startswith('#'):
-            code += f'''
-    try:
-{self._indent_code(function_code)}
-        return str(result)
-    except Exception as e:
-        logger.error(f"Skill {name} error: {{e}}")
-        return f"Error: {{e}}"
+    {description or f"Skill: {name}"!r}
+{self._indent_code(function_code, 4)}
+    return str(result)
 '''
-        else:
-            code += '''    # Implementation not available - skill needs manual review
-    return "This skill requires implementation."
-'''
+        compile(code, f"{name}.py", "exec")
+        return name, code
 
+    def convert_to_zensynora(self, external_skill: Dict) -> str:
+        """Save a validated function body as a disabled tool for user review."""
+        name, code = self._conversion_code(external_skill)
         skill_path = self.toolbox_dir / f"{name}.py"
+        if skill_path.exists():
+            raise ValueError(f"A tool named {name!r} already exists. Review and edit it through the Tools page.")
+        if self.registry_path.exists():
+            registry = json.loads(self.registry_path.read_text(encoding="utf-8"))
+            if not isinstance(registry, dict):
+                raise ValueError("The TOOLBOX registry must be a JSON object.")
+            if name in registry:
+                raise ValueError(f"A tool named {name!r} is already registered.")
         skill_path.write_text(code, encoding="utf-8")
         
-        self._register_in_toolbox(external_skill, str(skill_path))
+        self._register_in_toolbox({**external_skill, "name": name}, str(skill_path))
         
         logger.info(f"Converted skill saved to: {skill_path}")
         return str(skill_path)
@@ -194,8 +213,9 @@ def {name}({param_str}) -> str:
         if self.registry_path.exists():
             try:
                 registry = json.loads(self.registry_path.read_text())
-            except Exception as e:
-                logger.error(f"Error reading registry: {e}")
+            except (OSError, ValueError) as e:
+                logger.error("Error reading registry: %s", e)
+                raise
 
         name = skill_info['name']
         registry[name] = {
@@ -210,7 +230,7 @@ def {name}({param_str}) -> str:
             'source': skill_info.get('source', 'agentskills.io'),
             'eval_score': None,
             'eval_count': 0,
-            'enabled': True,
+            'enabled': False,
             'errors': [],
         }
 
@@ -267,21 +287,12 @@ def {name}({param_str}) -> str:
         Returns:
             Wrapped function code
         """
-        return f'''"""Wrapper for external skill: {skill_name}."""
-
-import logging
-logger = logging.getLogger(__name__)
-
-
-def {skill_name}_wrapper(*args, **kwargs):
-    """Auto-generated wrapper for {skill_name}."""
-    try:
-        # TODO: Implement wrapper logic
-        return "Wrapper for {skill_name} not yet implemented"
-    except Exception as e:
-        logger.error(f"Wrapper error for {skill_name}: {{e}}")
-        return f"Error: {{e}}"
-'''
+        message = (
+            "Automatic wrapping of external functions is not supported. "
+            "Import a reviewed .py tool through the Tools page instead."
+        )
+        logger.warning("Cannot generate wrapper for %s: %s", skill_name, message)
+        raise NotImplementedError(message)
 
     def list_compatible(self) -> List[Dict]:
         """List all compatible external skills in the TOOLBOX."""
@@ -347,7 +358,13 @@ def analyze_external_skill(skill_url: str, style: str = "json") -> str:
         
         has_function = bool(parsed.get('function'))
         lines.append(f"Has Implementation: {'Yes' if has_function else 'No'}")
-        lines.append(f"Convertible: {'Yes' if has_function else 'Needs manual review'}")
+        try:
+            adapter._conversion_code(parsed)
+        except (ValueError, SyntaxError) as exc:
+            logger.info("External skill %s needs manual review: %s", parsed["name"], exc)
+            lines.append(f"Convertible: No - {exc}")
+        else:
+            lines.append("Convertible: Yes (saved disabled for review)")
         
         return "\n".join(lines)
     
@@ -369,6 +386,8 @@ def convert_skill(skill_source: str, target_format: str = "zensynora") -> str:
     adapter = SkillAdapter()
     
     try:
+        if target_format != "zensynora":
+            raise ValueError("Only the 'zensynora' target format is supported.")
         skill_data = None
         if skill_source.startswith(('http://', 'https://')):
             import requests
@@ -392,7 +411,8 @@ def convert_skill(skill_source: str, target_format: str = "zensynora") -> str:
         
         file_path = adapter.convert_to_zensynora(parsed)
         
-        return f"✅ Skill converted successfully!\nFile: {file_path}\nName: {parsed['name']}"
+        return (f"✅ Skill converted successfully!\nFile: {file_path}\nName: {parsed['name']}"
+                "\nSaved disabled. Review and enable it through the Tools page before use.")
     
     except Exception as e:
         logger.error(f"Error converting skill: {e}")

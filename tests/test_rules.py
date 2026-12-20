@@ -71,6 +71,30 @@ def test_save_read_round_trip_and_file_format(home):
     raw = (home / ".myclaw" / "rules" / "answer-in-romanian.md").read_text()
     assert raw.startswith("---\ntitle: Answer in Romanian\nscope: Researcher, Coder\npriority: high\n"
                           "enabled: false\nauthor: user\n")
+    assert b"\r\n" not in (home / ".myclaw" / "rules" / "answer-in-romanian.md").read_bytes()
+    assert back["state"] == "ok"
+
+
+def test_parse_windows_newlines():
+    from myclaw import rules
+
+    parsed = rules.parse("---\r\ntitle: Example\r\n---\r\n\r\nFirst\r\nSecond\r\n")
+    assert parsed["title"] == "Example"
+    assert parsed["text"] == "First\nSecond"
+
+
+def test_accept_and_restore_preserve_crlf_bytes(home):
+    from myclaw import rules
+
+    path = _hand_write(home, "crlf-rule", "First\nSecond")
+    content = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    path.write_bytes(content)
+    assert rules.accept_rule("crlf-rule")["state"] == "ok"
+    assert rules.get_rule("crlf-rule")["text"] == "First\nSecond"
+    path.write_bytes(b"changed")
+    rules._invalidate()
+    assert rules.restore_rule("crlf-rule")["state"] == "ok"
+    assert path.read_bytes() == content
 
 
 def test_update_and_delete_keep_old_versions_in_trash(home):
@@ -351,8 +375,9 @@ def test_hand_written_long_rule_is_truncated_in_the_prompt(home):
     d = rules.rules_dir()
     d.mkdir(parents=True)
     text = "---\ntitle: Big\npriority: high\n---\n" + "x " * 3000 + "\n"
-    (d / "big.md").write_text(text)
-    rules._record("big", text, "user")  # as if the user accepted it
+    path = d / "big.md"
+    path.write_text(text)
+    rules._record("big", path.read_bytes().decode("utf-8"), "user")  # as if the user accepted it
     rules.save_rule("Small one", "Be brief.")
     s = rules.prompt_section("default", max_chars=20000)
     assert "Be brief." in s and "read_rule('big') shows the rest" in s
@@ -589,20 +614,36 @@ def test_accept_and_restore(home):
     assert "new-one" not in json.loads(rules.manifest_path().read_text())
 
 
-def test_symlinks_and_bad_names_are_skipped_and_reported(home):
+def test_symlinks_are_skipped_and_reported(home):
     from myclaw import rules
 
     outside = home / "outside.md"
     outside.write_text("---\ntitle: Linked\n---\nfrom outside\n")
     d = rules.rules_dir()
     d.mkdir(parents=True)
-    (d / "linked.md").symlink_to(outside)
-    (d / "My Rule.md").write_text("Always X")
+    try:
+        (d / "linked.md").symlink_to(outside)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("file symlinks require Windows developer mode or privilege")
+        raise
     assert rules.list_rules() == []
     skipped = dict(rules.skipped_files())
-    assert "symbolic link" in skipped["linked.md"] and "name not allowed" in skipped["My Rule.md"]
+    assert "symbolic link" in skipped["linked.md"]
     r = _doctor()
-    assert r.status == "warn" and "linked.md" in r.detail and "My Rule.md" in r.detail
+    assert r.status == "warn" and "linked.md" in r.detail
+
+
+def test_bad_names_are_skipped_and_reported(home):
+    from myclaw import rules
+
+    d = rules.rules_dir()
+    d.mkdir(parents=True)
+    (d / "My Rule.md").write_text("Always X")
+    assert rules.list_rules() == []
+    assert "name not allowed" in dict(rules.skipped_files())["My Rule.md"]
+    r = _doctor()
+    assert r.status == "warn" and "My Rule.md" in r.detail
 
 
 def test_doctor_warns_about_rules_changed_outside(home):

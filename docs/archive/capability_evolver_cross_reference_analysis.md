@@ -1,6 +1,6 @@
 # Comprehensive Analysis: capability-evolver x medic_agent Cross-Reference
 
-> **Archived on 2026-10-13 (v0.7.0).** Cross-reference analysis for the medic evolver. Kept for history; it describes the project at the time it was written and may not match the current code. Current documentation: [docs/README.md](../../README.md).
+> **Archived on 2026-10-13 (v0.7.0).** Cross-reference analysis for the medic evolver. Kept for history; it describes the project at the time it was written and may not match the current code. Current documentation: [docs/README.md](../README.md).
 
 **Date:** 2026-04-21  
 **Analyst:** Technical Documentation & Architecture Review  
@@ -13,11 +13,10 @@
 1. [Executive Summary](#1-executive-summary)
 2. [capability-evolver Architectural Deep Dive](#2-capability-evolver-architectural-deep-dive)
 3. [medic_agent Current State Analysis](#3-medic_agent-current-state-analysis)
-4. [Gap Analysis & Integration Points](#4-gap-analysis--integration-points)
+4. [Gap Analysis & Integration Points](#4-gap-analysis-integration-points)
 5. [Architectural Recommendations](#5-architectural-recommendations)
 6. [Implementation Strategies](#6-implementation-strategies)
-7. [Concrete Code Examples](#7-concrete-code-examples)
-8. [Prioritized Roadmap](#8-prioritized-roadmap)
+7. [Prioritized Roadmap](#7-prioritized-roadmap)
 
 ---
 

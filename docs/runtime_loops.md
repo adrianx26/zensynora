@@ -1,6 +1,6 @@
 # Runtime loops and recurring control cycles
 
-> Applies to the current Web UI and knowledge subsystem. Updated 2026-12-13.
+> Applies to the current Web UI and knowledge subsystem. Updated 2026-12-20.
 
 This document counts a **logical loop** as a long-lived scheduler, queue
 consumer, polling cycle, WebSocket session loop or animation cycle. It does not
@@ -9,9 +9,9 @@ or a one-off stream read. The same loop class can be instantiated more than
 once—for example, one mailbox per agent or one typing loop per active Telegram
 reply.
 
-With that definition there are **39 recurring loop types: 20 backend and 19 in
-the browser**. Feature switches, mounted views and active connections determine
-how many are alive at a particular moment.
+This is a catalog of loop families, not a runtime worker count. Feature
+switches, lazy-loaded views and active connections determine how many are alive
+at a particular moment.
 
 ## 1. Whole-application loop landscape
 
@@ -21,7 +21,7 @@ filesystem, SQLite, embedding and browser work do not share one lock.
 
 ```mermaid
 flowchart TB
-    subgraph FE["Browser — 19 recurring loop types"]
+    subgraph FE["Browser — recurring loop families"]
         direction LR
         FE_H["1 · app health poll"]
         FE_C["1 · chat heartbeat / reconnect"]
@@ -40,7 +40,7 @@ flowchart TB
         API_START["startup / shutdown wiring"]
     end
 
-    subgraph BE["Backend — 20 recurring loop types"]
+    subgraph BE["Backend — recurring loop families"]
         direction LR
         BE_S["2 · async scheduler<br/>job runner"]
         BE_W["3 · worker pool<br/>agent mailboxes<br/>semantic inference"]
@@ -116,6 +116,14 @@ flowchart LR
 The recurring loops use one of three stopping models: an application shutdown
 event, an explicit per-job stop flag, or unmount/visibility cleanup in React.
 No polling loop should begin another request before the previous one settles.
+
+Chat history and reconnect requests are owned by the mounted channel view:
+disconnect, channel change and unmount abort obsolete work, and live events are
+replayed over the current snapshot. Costs schedules its next refresh only after
+the previous batch settles, retains successful data on failure, and cancels both
+requests and timers on unmount or admin-key change. Typewriter text uses timed
+reveals and a cancellable animation frame for its cursor, without effect-driven
+state resets that retrigger lint errors.
 
 ```mermaid
 stateDiagram-v2

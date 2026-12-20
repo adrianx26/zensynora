@@ -1,16 +1,19 @@
 """Docker backend - Execute commands in Docker containers."""
 
-import asyncio
 import logging
+import os
 import subprocess
-from pathlib import Path
+import tempfile
+import uuid
+from pathlib import Path, PurePosixPath
 from typing import Tuple
 
-from .base import AbstractBackend
+from .base import AbstractBackend, run_argv
 
 logger = logging.getLogger(__name__)
 
-
+TRANSFER_TIMEOUT_SECONDS = 30
+CLEANUP_TIMEOUT_SECONDS = 5
 class DockerBackend(AbstractBackend):
     """Docker container execution backend."""
 
@@ -20,88 +23,96 @@ class DockerBackend(AbstractBackend):
         self.image = config.get("image", "zensynora:latest") if config else "zensynora:latest"
 
     async def execute(self, command: str, timeout: int = 30) -> Tuple[str, int]:
-        """Execute command in Docker container.
-        
-        Args:
-            command: Shell command to execute
-            timeout: Timeout in seconds
-            
-        Returns:
-            Tuple of (output, exit_code)
-        """
+        """Execute a shell command in the container; arguments are never host-shell parsed."""
         try:
-            docker_cmd = f"docker exec {self.container} sh -c {repr(command)}"
-            
-            process = await asyncio.create_subprocess_shell(
-                docker_cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+            return await run_argv(
+                ["docker", "exec", self.container, "sh", "-lc", command],
+                timeout,
+                "Docker",
             )
-            
-            try:
-                stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
-                output = stdout.decode() + stderr.decode()
-                return output.strip(), process.returncode
-            except asyncio.TimeoutError:
-                process.kill()
-                await process.wait()
-                return f"Error: Docker command timed out after {timeout} seconds", -1
-                
         except Exception as e:
-            logger.error(f"Docker execution error: {e}")
+            logger.error("Docker execution error: %s", e)
             return f"Error: {e}", -1
 
-    async def upload(self, local_path: str, remote_path: str) -> bool:
-        """Upload file to Docker container.
-        
-        Args:
-            local_path: Source path
-            remote_path: Destination path in container
-            
-        Returns:
-            True if successful
-        """
-        try:
-            result = await self.execute(f"mkdir -p {Path(remote_path).parent}", timeout=10)
-            if result[1] != 0:
-                return False
-            
-            docker_cp = f"docker cp {local_path} {self.container}:{remote_path}"
-            proc = await asyncio.create_subprocess_shell(
-                docker_cp,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+    async def _remote(self, *args: str, timeout: float = TRANSFER_TIMEOUT_SECONDS) -> bool:
+        output, code = await run_argv(
+            ["docker", "exec", self.container, *args],
+            timeout,
+            "Docker",
+        )
+        if code != 0:
+            logger.warning(
+                "Docker file operation failed (exit code %d): %s",
+                code,
+                output or "(no output)",
             )
-            await proc.communicate()
-            return proc.returncode == 0
-            
+        return code == 0
+
+    async def upload(self, local_path: str, remote_path: str) -> bool:
+        """Upload a host file to the container, committing it atomically."""
+        temporary = None
+        try:
+            parent = str(PurePosixPath(remote_path).parent)
+            temporary = f"{remote_path}.zensynora-{uuid.uuid4().hex}.tmp"
+            if not await self._remote("mkdir", "-p", "--", parent, timeout=10):
+                return False
+            output, code = await run_argv(
+                ["docker", "cp", str(Path(local_path).resolve()), f"{self.container}:{temporary}"],
+                TRANSFER_TIMEOUT_SECONDS,
+                "Docker",
+            )
+            if code != 0:
+                logger.error(
+                    "Docker upload copy failed (exit code %d): %s",
+                    code,
+                    output or "(no output)",
+                )
+                return False
+            return await self._remote("mv", "--", temporary, remote_path, timeout=10)
         except Exception as e:
-            logger.error(f"Docker upload error: {e}")
+            logger.error("Docker upload error: %s", e)
             return False
+        finally:
+            if temporary:
+                try:
+                    await self._remote(
+                        "rm", "-f", "--", temporary, timeout=CLEANUP_TIMEOUT_SECONDS
+                    )
+                except Exception:
+                    logger.debug("Docker upload temporary-file cleanup failed", exc_info=True)
 
     async def download(self, remote_path: str, local_path: str) -> bool:
-        """Download file from Docker container.
-        
-        Args:
-            remote_path: Source path in container
-            local_path: Destination path locally
-            
-        Returns:
-            True if successful
-        """
+        """Download a container file atomically and remove partial downloads."""
+        temporary = None
         try:
-            docker_cp = f"docker cp {self.container}:{remote_path} {local_path}"
-            proc = await asyncio.create_subprocess_shell(
-                docker_cp,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+            destination = Path(local_path)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            fd, temporary = tempfile.mkstemp(
+                prefix=f".{destination.name}.", suffix=".part", dir=destination.parent
             )
-            await proc.communicate()
-            return proc.returncode == 0
-            
+            os.close(fd)
+            os.unlink(temporary)
+            output, code = await run_argv(
+                ["docker", "cp", f"{self.container}:{remote_path}", temporary],
+                TRANSFER_TIMEOUT_SECONDS,
+                "Docker",
+            )
+            if code == 0:
+                os.replace(temporary, destination)
+                temporary = None
+            else:
+                logger.error(
+                    "Docker download copy failed (exit code %d): %s",
+                    code,
+                    output or "(no output)",
+                )
+            return code == 0
         except Exception as e:
-            logger.error(f"Docker download error: {e}")
+            logger.error("Docker download error: %s", e)
             return False
+        finally:
+            if temporary:
+                Path(temporary).unlink(missing_ok=True)
 
     def get_type(self) -> str:
         """Get backend type."""

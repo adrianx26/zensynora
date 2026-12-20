@@ -1,6 +1,6 @@
 # Medic & Doctor Guide
 
-> **Applies to:** v0.8.6 · **Updated:** 2026-11-29. Approved GitHub
+> **Release information:** [documentation index](README.md). **Updated:** 2026-11-29. Approved GitHub
 > reinstall, reviewed per-action investigation exports and detailed recovery.
 > Before 0.7.0 most medic tools described here did not exist in the code
 > (two "health" tools returned fixed text). Everything below is implemented

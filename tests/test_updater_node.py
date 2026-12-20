@@ -17,7 +17,7 @@ def _script(path: Path, body: str) -> None:
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
 
 
-def _fake_node_dir(root: Path, version: str = "v22.11.0") -> Path:
+def _fake_node_dir(root: Path, version: str = "v22.13.0") -> Path:
     bin_dir = root / "bin"
     bin_dir.mkdir(parents=True)
     _script(bin_dir / "node", f"echo {version}")
@@ -37,7 +37,7 @@ def _tarball(version: str, tag: str) -> bytes:
     return buf.getvalue()
 
 
-def _site(version="v22.11.0", tag=None, corrupt=False):
+def _site(version="v22.13.0", tag=None, corrupt=False):
     tag = tag or nodejs.platform_tag()
     blob = _tarball(version, tag)
     name = f"node-{version}-{tag}.tar.gz"
@@ -70,7 +70,7 @@ def test_downloads_verifies_and_links_node(tmp_path, no_path_node):
     bin_dir, note = nodejs.ensure_node(tmp_path / "base", fetch=fetch)
     assert note == "" and bin_dir == tmp_path / "base" / "node" / "bin"
     assert (tmp_path / "base" / "node").is_symlink()
-    assert nodejs._usable(bin_dir) == (22, 11, 0)
+    assert nodejs._usable(bin_dir) == (22, 13, 0)
     assert calls[0].endswith("/latest-v22.x/SHASUMS256.txt")
     # second call: already there, nothing downloaded
     calls.clear()
@@ -80,10 +80,10 @@ def test_downloads_verifies_and_links_node(tmp_path, no_path_node):
 @pytest.mark.skipif(nodejs.platform_tag() is None, reason="no Node.js builds for this platform")
 def test_newer_release_replaces_the_old_copy(tmp_path, no_path_node):
     base = tmp_path / "base"
-    nodejs.download(base, _site("v22.11.0")[0])
-    nodejs.download(base, _site("v22.12.0")[0])
-    assert nodejs._usable(base / "node" / "bin") == (22, 12, 0)
-    assert [p.name for p in base.glob("node-v22.*")] == [f"node-v22.12.0-{nodejs.platform_tag()}"]
+    nodejs.download(base, _site("v22.13.0")[0])
+    nodejs.download(base, _site("v22.14.0")[0])
+    assert nodejs._usable(base / "node" / "bin") == (22, 14, 0)
+    assert [p.name for p in base.glob("node-v22.*")] == [f"node-v22.14.0-{nodejs.platform_tag()}"]
 
 
 @pytest.mark.skipif(nodejs.platform_tag() is None, reason="no Node.js builds for this platform")
@@ -102,25 +102,59 @@ def test_offline_gives_a_clear_note(tmp_path, no_path_node):
     assert nodejs.ensure_node(tmp_path / "base", allow_download=False) == (None, "Node.js/npm not found")
 
 
+@pytest.mark.skipif(os.name != "posix", reason="fixture uses POSIX executable scripts")
 def test_system_node_used_when_new_enough_and_too_old_is_reported(tmp_path, monkeypatch):
-    good = _fake_node_dir(tmp_path / "good", "v22.3.0")
+    good = _fake_node_dir(tmp_path / "good", "v22.13.0")
     monkeypatch.setattr(nodejs.shutil, "which", lambda name: str(good / name))
     assert nodejs.find_node(tmp_path / "base") == good.resolve()
     old = _fake_node_dir(tmp_path / "old", "v18.19.1")
     monkeypatch.setattr(nodejs.shutil, "which", lambda name: str(old / name))
     assert nodejs.find_node(tmp_path / "base") is None
     _, note = nodejs.ensure_node(tmp_path / "base", allow_download=False)
-    assert "18.19.1 is too old" in note and "20.19.0+" in note
+    assert "18.19.1 is too old" in note and "22.13.0" in note
 
 
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [
+        ((20, 18, 1), False),
+        ((20, 19, 0), True),
+        ((21, 7, 3), False),
+        ((22, 11, 0), False),
+        ((22, 12, 0), False),
+        ((22, 13, 0), True),
+        ((23, 5, 0), False),
+        ((24, 0, 0), True),
+    ],
+)
+def test_usable_node_versions_match_locked_engine_ranges(tmp_path, monkeypatch, version, expected):
+    (tmp_path / "node").touch()
+    (tmp_path / "npm").touch()
+    monkeypatch.setattr(nodejs, "_version", lambda _node: version)
+
+    assert bool(nodejs._usable(tmp_path)) is expected
+
+
+@pytest.mark.skipif(os.name != "posix", reason="fixture uses POSIX scripts and symlinks")
 def test_own_copy_wins_over_path(tmp_path, monkeypatch):
     base = tmp_path / "base"
-    own = _fake_node_dir(base / "node-v22.11.0-x")
-    (base / "node").symlink_to("node-v22.11.0-x")
+    own = _fake_node_dir(base / "node-v22.13.0-x")
+    (base / "node").symlink_to("node-v22.13.0-x")
     other = _fake_node_dir(tmp_path / "sys", "v24.0.0")
     monkeypatch.setattr(nodejs.shutil, "which", lambda name: str(other / name))
     assert nodejs.find_node(base) == base / "node" / "bin"
     assert own.exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="fixture uses POSIX scripts and symlinks")
+def test_unsupported_download_preserves_active_node(tmp_path, no_path_node):
+    base = tmp_path / "base"
+    nodejs.download(base, _site("v22.13.0")[0])
+    active = (base / "node").resolve()
+    with pytest.raises(RuntimeError, match="unsupported"):
+        nodejs.download(base, _site("v22.12.0")[0])
+    assert (base / "node").resolve() == active
+    assert nodejs._usable(base / "node" / "bin") == (22, 13, 0)
 
 
 def test_latest_release_prefers_xz_when_available(monkeypatch):
@@ -135,9 +169,10 @@ def test_latest_release_prefers_xz_when_available(monkeypatch):
 
 def test_node_env_puts_node_first():
     env = nodejs.node_env(Path("/x/node/bin"), {"PATH": "/usr/bin"})
-    assert env["PATH"].split(os.pathsep)[0] == "/x/node/bin"
+    assert env["PATH"].split(os.pathsep)[0] == str(Path("/x/node/bin"))
 
 
+@pytest.mark.skipif(os.name != "posix", reason="fixture uses POSIX executable scripts")
 def test_build_step_uses_ensure_node(tmp_path, monkeypatch):
     """The updater builds the Web UI with the Node that ensure_node returns."""
     from updater import steps
@@ -211,6 +246,7 @@ def test_preflight_explains_missing_venv(monkeypatch):
     assert "python3.12-venv" in str(e.value)
 
 
+@pytest.mark.skipif(os.name != "posix", reason="managed updater venv layout is POSIX-only")
 def test_venv_check_passes_on_a_working_python():
     import sys
 

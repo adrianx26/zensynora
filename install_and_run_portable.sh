@@ -27,7 +27,7 @@ echo "---------------------------------"
 # --- Python and Virtual Environment Setup ---
 if [ -e "$VENV_PATH" ] && {
     [ ! -x "$PYTHON_EXEC" ] \
-        || ! "$PYTHON_EXEC" -c 'import sys; raise SystemExit(sys.prefix == sys.base_prefix)' >/dev/null 2>&1
+        || ! "$PYTHON_EXEC" -c 'import sys; raise SystemExit(sys.prefix == sys.base_prefix or sys.version_info < (3, 11, 5))' >/dev/null 2>&1
 }; then
     echo "The existing virtual environment is incomplete or invalid: $VENV_PATH"
     read -r -p "Recreate it? This removes only the portable venv directory. [y/N] " RECREATE_VENV
@@ -47,15 +47,16 @@ if [ ! -x "$PYTHON_EXEC" ]; then
     echo "This requires Python 3.11.5+ to be installed on your system."
 
     # Find a suitable python executable
-    PYTHON_CMD="python3"
-    if ! command -v $PYTHON_CMD &> /dev/null; then
-        PYTHON_CMD="python"
-        if ! command -v $PYTHON_CMD &> /dev/null; then
-            echo "ERROR: Could not find 'python3' or 'python' in your PATH."
-            exit 1
+    PYTHON_CMD=""
+    for candidate in "${ZENSYNORA_PYTHON:-}" python3.14 python3.13 python3.12 python3.11 python3 python; do
+        [ -n "$candidate" ] || continue
+        if command -v "$candidate" >/dev/null 2>&1 \
+            && "$candidate" -c 'import sys; raise SystemExit(sys.version_info < (3, 11, 5))' 2>/dev/null; then
+            PYTHON_CMD="$candidate"
+            break
         fi
-    fi
-    if ! "$PYTHON_CMD" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11, 5) else 1)' 2>/dev/null; then
+    done
+    if [ -z "$PYTHON_CMD" ]; then
         echo "ERROR: Python 3.11.5 or newer is required."
         exit 1
     fi
@@ -111,11 +112,20 @@ fi
 
 # --- Install/Update Dependencies ---
 echo "Checking and installing/updating dependencies..."
+[ -f "$APP_PATH/requirements-lock.txt" ] && [ -f "$APP_PATH/pyproject.toml" ] || {
+    echo "ERROR: requirements-lock.txt and pyproject.toml are required."
+    exit 1
+}
 "$PYTHON_EXEC" -m pip install --upgrade --quiet pip
-if ! "$PYTHON_EXEC" -m pip install --quiet -e "$APP_PATH"; then
-    echo "ERROR: Failed to install dependencies from pyproject.toml."
+if ! "$PYTHON_EXEC" -m pip install --quiet --require-hashes -r "$APP_PATH/requirements-lock.txt"; then
+    echo "ERROR: Failed to install hash-verified dependencies."
     exit 1
 fi
+if ! "$PYTHON_EXEC" -m pip install --quiet --no-deps -e "$APP_PATH"; then
+    echo "ERROR: Failed to install the ZenSynora package."
+    exit 1
+fi
+"$PYTHON_EXEC" -m pip check
 echo "Dependencies are up to date."
 
 # --- Keep all data on the portable drive ---

@@ -1,6 +1,6 @@
 # ZenSynora Architecture — Visual Guide
 
-> **Version:** 0.8.8 · **Last updated:** 2026-12-17
+> **Release information:** [documentation index](README.md) · **Last updated:** 2026-12-20
 > Modular maintenance progress, safe optional update decisions (§9),
 > approved Doctor GitHub reinstall (§10), job insights and reviewed reports
 > (§13), and verified backup/restore recovery (§20).
@@ -30,6 +30,7 @@
 18. [Context length per agent](#18-context-length-per-agent)
 19. [Knowledge tuning, decay and re-ranking](#19-knowledge-tuning-decay-and-re-ranking)
 20. [Backup and restore maintenance](#20-backup-and-restore-maintenance)
+21. [Reliability and delivery](#21-reliability-and-delivery)
 
 ---
 
@@ -248,12 +249,17 @@ flowchart LR
     par & seq --> hooks["pre/post hooks<br/>tools/core.py"]
     hooks --> kind{"Tool type"}
     kind -- shell --> allow["Allow-list + blocked commands<br/>tools/shell.py"]
-    kind -- generated / external skill --> sb["Sandbox<br/>sandbox.py · worker_pool.py"]
+    kind -- generated / imported tool --> review["Reviewed TOOLBOX source<br/>converted bodies start disabled"]
+    review --> sb["tools/tool_sandbox.py → _tool_runner.py<br/>separate process · timeout<br/>Landlock on Linux · audit-hook limits elsewhere"]
     kind -- web / browser --> ssrf["URL safety checks<br/>tools/web.py · tools/browser.py"]
     kind -- other --> direct["Run function"]
     allow & sb & ssrf & direct --> audit["audit_log.py · metrics"]
     audit --> back["Results back to the model"]
 ```
+
+The legacy `sandbox.py` runner is not the TOOLBOX boundary. It refuses untrusted
+code by default; `trusted=True` opts into best-effort execution without OS
+isolation. Backend execution is described in [Execution backends](backends_guide.md).
 
 ---
 
@@ -627,7 +633,7 @@ sequenceDiagram
 ---
 
 *Diagrams are Mermaid; GitHub renders them directly. Standalone dark-theme
-pages are generated into [`diagrams/`](../diagrams/index.html) with
+pages are generated into [`diagrams/`](https://github.com/adrianx26/zensynora/tree/main/diagrams) with
 `python diagrams/generate.py`.*
 
 ## 16. Providers, keys and agents
@@ -741,7 +747,8 @@ flowchart TD
     manifest --> verify["Verify archived file checksums"]
     verify --> publish["Publish only the verified archive"]
     operation -- Restore --> inspect["Verify archive and selected-part dependencies"]
-    inspect --> safety["Mandatory verified safety backup"]
+    inspect --> paths["Reject symlinks / Windows junctions<br/>in restore destinations"]
+    paths --> safety["Mandatory verified safety backup"]
     safety --> journal["Record recovery journal"]
     journal --> staging["Extract selected files into staging"]
     staging --> preserve["Keep overwritten notes in trash"]
@@ -759,3 +766,90 @@ It must not undo a successful restore or skip the post-restore reload hook.
 Interrupted recovery remains blocked until its named safety archive is
 restored. Full details: [Updating](UPDATING.md) and
 [Backups guide](webui_guide.md#backups-settings-api-keys-knowledge).
+
+---
+
+## 21. Reliability and delivery
+
+These flows describe current source behavior, including changes awaiting the
+next release. They do not relabel earlier feature-introduction versions.
+
+### Semantic responses stay in the same context
+
+```mermaid
+flowchart TD
+    request["Messages + model"] --> exact["Hash the complete request"]
+    exact --> hit{"Exact cache hit?"}
+    hit -- yes --> response["Return cached response"]
+    hit -- no --> context["Fingerprint model + messages<br/>blank only latest user content"]
+    context --> candidates["Same model and context fingerprint<br/>legacy entries excluded from similarity"]
+    candidates --> similarity{"Embedding similarity meets threshold?"}
+    similarity -- yes --> response
+    similarity -- no --> provider["Call provider"]
+    provider --> save["Store complete hash + context fingerprint<br/>embedding + response"]
+    save --> disk[("Persistent semantic cache")]
+```
+
+Similarity does not reuse a response from another system prompt, conversation
+history or tool result. Legacy persisted entries without a fingerprint remain
+available for exact matches only.
+
+### Browser requests have an owner
+
+```mermaid
+sequenceDiagram
+    participant V as Mounted chat view
+    participant H as History API
+    participant W as Channel WebSocket
+    V->>H: Fetch snapshot with owned AbortController
+    W-->>V: Live messages, edits, deletions and stream events
+    V->>V: Apply live event and buffer it
+    alt Same channel and current request
+        H-->>V: History snapshot
+        V->>V: Replay buffered events over snapshot
+        V->>V: Preserve already displayed streaming text
+    else Channel changed, disconnected or unmounted
+        V->>H: Abort obsolete request
+        V->>V: Ignore late snapshot
+    end
+```
+
+Major views are lazy-loaded. Their error boundary keeps a visible fallback and
+reports crashes to Doctor. Costs uses the authenticated shared API helper:
+
+```mermaid
+flowchart LR
+    mounted["Mount / admin-key change"] --> fetch["Fetch summary + provider/model/timeline<br/>no overlapping refresh"]
+    fetch --> result{"All requests succeeded?"}
+    result -- yes --> replace["Replace displayed data"]
+    result -- no --> retain["Display error<br/>retain last successful data"]
+    replace & retain --> wait["Wait 60 seconds after settling"]
+    wait --> fetch
+    unmount["Unmount / key changed"] --> abort["Abort owned requests and timer"]
+```
+
+### Delivery verifies source and installed artifacts
+
+```mermaid
+flowchart TD
+    change["Code / documentation change"] --> python["Isolated Python tests<br/>Linux 3.11/3.12 + Windows 3.11"]
+    change --> static["Ruff + mypy"]
+    change --> ui["npm test + lint + build<br/>Chromium chat/admin/update smoke"]
+    change --> lock["uv.lock + matching hashed export"]
+    lock --> install["Install hash-verified core dependencies"]
+    install --> wheel["Build wheel containing myclaw + updater"]
+    wheel --> smoke["Linux disposable release environments<br/>verify installed imports + migrations"]
+    smoke --> recovery["Activate new release<br/>force failure and verify rollback"]
+    change --> docs["Regenerate diagram pages + SVG<br/>build Markdown site"]
+    python & static & ui & recovery & docs --> review["Review verified changes"]
+    deploy["SSH deployment"] --> doctor["Remote doctor --offline --problems"]
+    doctor -- passes --> cleanup["Clean staging"]
+    cleanup -- passes --> success["Report deployment success"]
+    doctor -- fails --> failure["Nonzero result<br/>preserve staging for investigation"]
+    cleanup -- fails --> failure
+```
+
+Test isolation begins during collection, before application modules capture
+home paths, and includes Windows `USERPROFILE`. Live integration tests require
+`--run-integration`. Platform-specific skips are reported; a Windows run is not
+evidence that Linux Landlock, live Docker/WSL or POSIX activation passed.

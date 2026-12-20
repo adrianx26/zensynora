@@ -1,7 +1,7 @@
 # ZenSynora Documentation
 
-> Current release: **v0.8.8** (2026-12-17). Start with the project
-> [README](../README.md) for installation and a tour.
+> Start with the [project README](https://github.com/adrianx26/zensynora#zensynora)
+> for the current release, installation and a tour.
 
 ## Using ZenSynora
 
@@ -15,8 +15,8 @@
 | [Updating](UPDATING.md) | Modular update steps, colored outcomes, optional Continue/Skip/Abort decisions, mandatory data backups, rollback and approved GitHub reinstall |
 | [Medic & Doctor](medic_agent_guide.md) | Health checks, reviewed investigation reports for GitHub, code reinstall, integrity/recovery, self-update proposals and learning |
 | [Choosing an LLM](llm_recommendations.md) | Which local model for which hardware; llama.cpp / Ollama / LM Studio setup |
-| [Web UI](../webui/README.md) | Pages, what each one talks to, developing the front end |
-| [Agent catalog](agent_catalog.md) | The 137 built-in agent profiles |
+| [Web UI](https://github.com/adrianx26/zensynora/blob/main/webui/README.md) | Pages, what each one talks to, developing the front end |
+| [Agent catalog](agent_catalog.md) | Built-in agent profiles and categories |
 | [Agent swarms](agent_swarm_guide.md) | Parallel, sequential, hierarchical and voting swarms |
 | [Scheduler features](scheduler_features_guide.md) | Reliable scheduled jobs: validation, retries, checkpoints |
 | [Task timer](TASK_TIMER_INTEGRATION.md) | Progress and time tracking for long tasks |
@@ -37,8 +37,8 @@
 
 ## Contributing
 
-* [CONTRIBUTING.md](../CONTRIBUTING.md) — setup, dependency updates, generated diagrams, tests and commit style
-* [CHANGELOG.md](../CHANGELOG.md) — every release, newest first
+* [CONTRIBUTING.md](https://github.com/adrianx26/zensynora/blob/main/CONTRIBUTING.md) — setup, dependency updates, generated diagrams, tests and commit style
+* [CHANGELOG.md](https://github.com/adrianx26/zensynora/blob/main/CHANGELOG.md) — every release, newest first
 
 Graphify output is optional generated developer tooling and is not part of the
 application, install, CI, update, or deployment workflows.
@@ -47,6 +47,20 @@ Maintenance diagrams and release flows are in the
 [visual architecture guide](architecture_diagram.md). Historical plans,
 feature introduction versions and agent/profile Markdown are preserved
 rather than relabeled as new release content.
+
+## Current reliability and delivery
+
+The current source includes cancellation-safe chat, authenticated serial cost
+polling, lazy-loaded views, context-isolated semantic responses, consistent
+encryption-key resolution, and link-safe backup restore. Execution backends use
+argument-based subprocesses; the legacy Python sandbox accepts trusted code only.
+
+CI covers Linux and Windows Python tests, locked dependency installation,
+frontend tests/lint/build, Chromium workflows, and a Linux installed-updater
+upgrade/rollback smoke. Local validation depends on available platform features;
+Linux-only isolation, symlink privileges and optional models are reported as such.
+See [contributor checks](https://github.com/adrianx26/zensynora/blob/main/CONTRIBUTING.md#testing)
+and the [visual reliability flows](architecture_diagram.md#21-reliability-and-delivery).
 
 ## History
 

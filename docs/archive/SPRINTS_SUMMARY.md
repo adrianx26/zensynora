@@ -1,9 +1,9 @@
 # Sprint Summary — 12 Sprints (2026-04-29 → 2026-04-30)
 
-> **Archived on 2026-10-13 (v0.7.0).** Summary of the 12 development sprints (April 2026). Kept for history; it describes the project at the time it was written and may not match the current code. Current documentation: [docs/README.md](../../README.md).
+> **Archived on 2026-10-13 (v0.7.0).** Summary of the 12 development sprints (April 2026). Kept for history; it describes the project at the time it was written and may not match the current code. Current documentation: [docs/README.md](../README.md).
 
 > Condensed narrative of the 12 sprints that landed on this branch. For
-> per-line-item detail see [`CHANGELOG.md`](../../CHANGELOG.md). For the
+> per-line-item detail see [`CHANGELOG.md`](https://github.com/adrianx26/zensynora/blob/main/CHANGELOG.md). For the
 > module map see [`ARCHITECTURE.md`](../ARCHITECTURE.md).
 
 **Headline:**
@@ -195,10 +195,10 @@ the methods are now thin delegating wrappers.
 
 ## Reading order for new contributors
 
-1. [`README.md`](../../README.md) — feature surface + recipes
+1. [project README](https://github.com/adrianx26/zensynora#readme) — feature surface + recipes
 2. This file — what each sprint accomplished
 3. [`ARCHITECTURE.md`](../ARCHITECTURE.md) — module map + request lifecycle
-4. [`CHANGELOG.md`](../../CHANGELOG.md) — per-sprint detailed line items
+4. [`CHANGELOG.md`](https://github.com/adrianx26/zensynora/blob/main/CHANGELOG.md) — per-sprint detailed line items
 5. [`dev/DECOMPOSITION_PLAN.md`](../dev/DECOMPOSITION_PLAN.md) — agent.py
    refactor history + remaining work
 6. Per-module `__init__.py` docstrings — quick orientation when working

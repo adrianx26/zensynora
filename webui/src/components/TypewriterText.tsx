@@ -42,66 +42,48 @@ const TypewriterText: React.FC<Props> = ({
   charsPerSecond = 60,
   onCaughtUp,
 }) => {
-  const [visibleLen, setVisibleLen] = useState<number>(active ? 0 : text.length);
-  const rafRef = useRef<number | null>(null);
-  const lastTickRef = useRef<number>(0);
+  const [cursor, setCursor] = useState({ length: active ? 0 : text.length, text, active });
+  const lastTickRef = useRef<number | null>(null);
+  const remainderRef = useRef(0);
 
-  // When streaming ends, snap to full text immediately. Avoids a long
-  // tail of animation playing out after the model has stopped sending.
-  useEffect(() => {
-    if (!active) {
-      setVisibleLen(text.length);
-    }
-  }, [active, text.length]);
-
-  // If the parent resets text to a shorter string (new turn), rewind the
-  // cursor so we don't display phantom characters from the previous one.
-  useEffect(() => {
-    if (visibleLen > text.length) {
-      setVisibleLen(0);
-    }
-  }, [text, visibleLen]);
+  // Adjust state during render so a reset never paints stale text.
+  let visibleLen = cursor.length;
+  if (cursor.text !== text || cursor.active !== active) {
+    visibleLen = !active ? text.length
+      : !cursor.active || text.length < cursor.text.length ? 0
+      : cursor.length;
+    setCursor({ length: visibleLen, text, active });
+  }
 
   // The reveal loop. Only runs while streaming AND we're behind the buffer.
   useEffect(() => {
     if (!active) return;
     if (visibleLen >= text.length) return;
 
-    const charsPerMs = charsPerSecond / 1000;
-
+    let raf: number;
     const tick = (now: number) => {
-      if (lastTickRef.current === 0) {
-        lastTickRef.current = now;
-      }
-      const dt = now - lastTickRef.current;
+      const dt = lastTickRef.current === null ? 0 : now - lastTickRef.current;
       lastTickRef.current = now;
-
-      // How many chars do we owe by now?
-      const advance = Math.max(1, Math.floor(charsPerMs * dt));
-
-      setVisibleLen((prev) => {
-        const next = Math.min(prev + advance, text.length);
-        // Stop scheduling once we've caught up; the next ``text``
-        // change will start the loop again via the effect below.
-        if (next < text.length) {
-          rafRef.current = requestAnimationFrame(tick);
-        } else {
-          rafRef.current = null;
-          if (onCaughtUp) onCaughtUp();
-        }
-        return next;
-      });
+      remainderRef.current += Math.max(0, charsPerSecond) * dt / 1000;
+      const advance = Math.floor(remainderRef.current);
+      if (!advance) { raf = requestAnimationFrame(tick); return; }
+      remainderRef.current -= advance;
+      const next = Math.min(visibleLen + advance, text.length);
+      setCursor({ length: next, text, active });
+      if (next === text.length) onCaughtUp?.();
     };
-
-    rafRef.current = requestAnimationFrame(tick);
+    raf = requestAnimationFrame(tick);
     return () => {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-      lastTickRef.current = 0;
+      cancelAnimationFrame(raf);
     };
   }, [active, text, visibleLen, charsPerSecond, onCaughtUp]);
+
+  useEffect(() => {
+    if (!active || visibleLen >= text.length) {
+      lastTickRef.current = null;
+      remainderRef.current = 0;
+    }
+  }, [active, visibleLen, text.length]);
 
   const displayed = text.slice(0, visibleLen);
   const isCatchingUp = active && visibleLen < text.length;

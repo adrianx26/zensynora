@@ -1,47 +1,14 @@
 /**
  * CostDashboard — visualizes LLM spend across providers, models, and time.
  *
- * Self-contained: no external chart libraries (an inline SVG sparkline keeps
- * the bundle small and avoids a dependency churn). Drop into App.tsx with:
- *
- *     import CostDashboard from './components/CostDashboard';
- *     ...
- *     <CostDashboard apiBase={getApiBase()} apiKey={apiKey} />
- *
  * The component fetches /api/v1/costs/* on mount and refreshes every 60s.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-
-interface SummaryRow {
-  total_cost_usd: number;
-  total_prompt_tokens: number;
-  total_completion_tokens: number;
-  tracked_months: string[];
-}
-
-interface ProviderRow {
-  provider: string;
-  total_cost: number;
-  total_prompt: number;
-  total_completion: number;
-  request_count: number;
-}
-
-interface ModelRow extends ProviderRow {
-  model: string;
-}
-
-interface TimelineRow {
-  day: string;
-  total_cost: number;
-  total_tokens: number;
-  request_count: number;
-}
+import React, { useEffect, useState } from 'react';
+import { ADMIN_KEY_EVENT } from '../api';
+import { fetchCosts, type Costs, type TimelineRow } from '../costs';
 
 interface Props {
-  apiBase: string;
-  apiKey?: string;
   /** Polling interval in seconds. 0 disables auto-refresh. */
   refreshSeconds?: number;
 }
@@ -56,50 +23,37 @@ function formatInt(value: number): string {
   return new Intl.NumberFormat().format(value || 0);
 }
 
-const CostDashboard: React.FC<Props> = ({ apiBase, apiKey, refreshSeconds = 60 }) => {
-  const [summary, setSummary] = useState<SummaryRow | null>(null);
-  const [providers, setProviders] = useState<ProviderRow[]>([]);
-  const [models, setModels] = useState<ModelRow[]>([]);
-  const [timeline, setTimeline] = useState<TimelineRow[]>([]);
+const CostDashboard: React.FC<Props> = ({ refreshSeconds = 60 }) => {
+  const [data, setData] = useState<Costs | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-
-  const headers = useMemo(() => {
-    const h: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (apiKey) h['X-API-Key'] = apiKey;
-    return h;
-  }, [apiKey]);
-
-  const fetchAll = useCallback(async () => {
-    try {
-      const [s, p, m, t] = await Promise.all([
-        fetch(`${apiBase}/api/v1/costs/summary`, { headers }),
-        fetch(`${apiBase}/api/v1/costs/by-provider`, { headers }),
-        fetch(`${apiBase}/api/v1/costs/by-model?limit=10`, { headers }),
-        fetch(`${apiBase}/api/v1/costs/timeline?days=30`, { headers }),
-      ]);
-      if (!s.ok || !p.ok || !m.ok || !t.ok) {
-        throw new Error(`HTTP ${[s, p, m, t].find(r => !r.ok)?.status}`);
-      }
-      const [sJson, pJson, mJson, tJson] = await Promise.all([s.json(), p.json(), m.json(), t.json()]);
-      setSummary(sJson);
-      setProviders(pJson.rows || []);
-      setModels(mJson.rows || []);
-      setTimeline(tJson.rows || []);
-      setError(null);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [apiBase, headers]);
+  const [keyVersion, setKeyVersion] = useState(0);
 
   useEffect(() => {
-    fetchAll();
-    if (!refreshSeconds) return;
-    const iv = setInterval(fetchAll, refreshSeconds * 1000);
-    return () => clearInterval(iv);
-  }, [fetchAll, refreshSeconds]);
+    const onKey = () => setKeyVersion(v => v + 1);
+    window.addEventListener(ADMIN_KEY_EVENT, onKey);
+    return () => window.removeEventListener(ADMIN_KEY_EVENT, onKey);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const next = await fetchCosts(controller.signal);
+        if (!controller.signal.aborted) { setData(next); setError(null); }
+      } catch (e) {
+        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          if (refreshSeconds > 0) timer = setTimeout(refresh, refreshSeconds * 1000);
+        }
+      }
+    };
+    void refresh();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [refreshSeconds, keyVersion]);
 
   // Inline SVG sparkline. Fewer deps, fewer surprises.
   const Sparkline: React.FC<{ rows: TimelineRow[] }> = ({ rows }) => {
@@ -123,12 +77,14 @@ const CostDashboard: React.FC<Props> = ({ apiBase, apiKey, refreshSeconds = 60 }
     );
   };
 
-  if (loading) return <div className="cost-dashboard">Loading cost data…</div>;
-  if (error) return <div className="cost-dashboard cost-error">Failed to load costs: {error}</div>;
+  if (loading) return <div className="cost-dashboard" role="status">Loading cost data…</div>;
+  if (!data) return <div className="cost-dashboard cost-error" role="alert">Failed to load costs: {error}</div>;
+  const { summary, providers, models, timeline } = data;
 
   return (
     <div className="cost-dashboard">
       <h2>LLM Cost Dashboard</h2>
+      {error && <div className="cost-error" role="alert">Could not refresh costs: {error}. Showing the last successful results.</div>}
 
       <section className="cost-summary">
         <div className="cost-card">

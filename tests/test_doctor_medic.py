@@ -63,6 +63,7 @@ def test_full_offline_report_runs(home):
     json.dumps(rep.to_dict())  # serialisable for the Web UI
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX mode bits do not represent Windows ACLs")
 def test_permission_check_and_fix(home):
     cfg = home / ".myclaw" / "config.json"
     cfg.write_text("{}")
@@ -123,7 +124,7 @@ def test_integrity_scan_verify_recover(home, tmp_path, monkeypatch):
     medic.create_backup("myclaw/mod.py")
 
     f.write_text("BAD = 1\n")
-    assert "modified: myclaw/mod.py" in medic.verify_file_integrity()
+    assert f"modified: {Path('myclaw') / 'mod.py'}" in medic.verify_file_integrity()
     assert "local backup" in medic.recover_file("myclaw/mod.py")
     assert f.read_text() == "GOOD = 1\n"
 

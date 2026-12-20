@@ -1,4 +1,4 @@
-﻿﻿%%{init: {'theme': 'base', 'themeVariables': { 'background': '#0a0e14', 'primaryColor': '#131924', 'primaryTextColor': '#cbd5e1', 'primaryBorderColor': '#22d3ee', 'lineColor': '#64748b', 'secondaryColor': '#0f141d', 'tertiaryColor': '#0a0e14', 'clusterBkg': 'rgba(15,20,29,0.5)', 'clusterBorder': '#2a3543', 'edgeLabelBackground': '#0f141d', 'nodeBorder': '#22d3ee', 'mainBkg': '#131924', 'titleColor': '#22d3ee' }}}%%
+%%{init: {'theme': 'base', 'themeVariables': { 'background': '#0a0e14', 'primaryColor': '#131924', 'primaryTextColor': '#cbd5e1', 'primaryBorderColor': '#22d3ee', 'lineColor': '#64748b', 'secondaryColor': '#0f141d', 'tertiaryColor': '#0a0e14', 'clusterBkg': 'rgba(15,20,29,0.5)', 'clusterBorder': '#2a3543', 'edgeLabelBackground': '#0f141d', 'nodeBorder': '#22d3ee', 'mainBkg': '#131924', 'titleColor': '#22d3ee' }}}%%
 flowchart TB
     classDef gateway fill:#131924,stroke:#22d3ee,color:#cbd5e1,stroke-width:1.5px
     classDef auth fill:#131924,stroke:#22d3ee,color:#cbd5e1,stroke-width:1.5px
@@ -16,7 +16,7 @@ flowchart TB
         WA[WhatsApp]
         DC[Discord]
         CLI[CLI]
-        WebUI[Web UI<br/>+ TypewriterText<br/>+ CostDashboard]
+        WebUI[Web UI<br/>lazy views + owned chat history<br/>serial authenticated Costs polling]
     end
 
     subgraph Auth [Auth & Tenancy]
@@ -41,7 +41,7 @@ flowchart TB
 
     subgraph LLM [LLM Providers]
         Prov[Ollama / OpenAI / Anthropic / Gemini / Groq]
-        SC[SemanticCache]
+        SC[SemanticCache<br/>model + full-context isolation]
     end
 
     subgraph Storage [Storage]
@@ -58,7 +58,7 @@ flowchart TB
     subgraph Tools [Tools & Capabilities]
         Reg[Tool Registry]
         Browser[browser_*]
-        Toolbox[register_tool sandbox]
+        Toolbox[Reviewed TOOLBOX process<br/>Landlock on Linux<br/>audit-hook limits elsewhere]
         Prompts[PromptRegistry]
         Repair[repair_json]
     end
@@ -77,16 +77,22 @@ flowchart TB
         Cost[CostTracker]
     end
 
-    subgraph Maintenance ["Maintenance · ZenSynora 0.8.5"]
-        Backup["backup.py<br/>verified snapshots + journaled restore"]
+    subgraph Maintenance ["Maintenance and verified delivery"]
+        Backup["backup.py<br/>verified snapshots + journaled restore<br/>reject symlink / junction destinations"]
         Progress["maintenance.py + updater/progress.py<br/>private step outcomes + logs"]
         Update["Modular updater<br/>default data backup · explicit unsafe CLI override"]
         Decision["User Continue / Skip / Abort<br/>optional steps only"]
         Doctor["Doctor approved GitHub reinstall<br/>preserves user data"]
+        Lock["uv.lock + hash-verified requirements<br/>wheel includes myclaw + updater"]
+        CI["Isolated Linux / Windows tests<br/>UI tests + Chromium workflow smoke"]
+        Deploy["SSH deployment<br/>Doctor + staging cleanup must pass"]
         Backup --> Progress
         Update --> Progress
         Decision --> Update
         Doctor --> Update
+        Lock --> CI
+        CI --> Update
+        Deploy --> Doctor
     end
 
     Gateways --> Auth
@@ -114,4 +120,4 @@ flowchart TB
     class Reg,Browser,Toolbox,Prompts,Repair tools
     class OC,GH,HTTP,LH,MC marketplace
     class Tr,PII,Cost observability
-    class Backup,Progress,Update,Decision,Doctor observability
+    class Backup,Progress,Update,Decision,Doctor,Lock,CI,Deploy observability

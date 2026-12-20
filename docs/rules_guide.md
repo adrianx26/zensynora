@@ -29,6 +29,11 @@ last approved, and two buttons:
 Symbolic links and files with other names (e.g. `My Rule.md`) are never used;
 the doctor lists them.
 
+Files saved by ZenSynora use LF newlines on every platform. Hand-written Windows
+CRLF files are parsed normally, but approval fingerprints the exact saved bytes.
+Restoring an approved CRLF version preserves those bytes instead of normalizing
+them and incorrectly marking the restored rule as changed.
+
 ## Writing a rule
 
 **+ New rule** on the Rules page:

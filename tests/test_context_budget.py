@@ -97,6 +97,7 @@ def test_config_field_and_agent_lookup():
 
 def test_ollama_gets_num_ctx(monkeypatch):
     import myclaw.provider as prov_mod
+    from myclaw.config import AppConfig
     from myclaw.context_budget import CONTEXT_LENGTH
 
     sent = {}
@@ -109,14 +110,13 @@ def test_ollama_gets_num_ctx(monkeypatch):
             return {"message": {"content": "hi"}}
 
     class C:
-        async def post(self, url, json):
+        async def post(self, url, json, headers):
             sent.update(json)
             return R()
 
     monkeypatch.setattr(prov_mod.HTTPClientPool, "get_client", staticmethod(lambda *a, **k: C()))
     monkeypatch.setattr(prov_mod, "_get_configured_semantic_cache", lambda: None)
-    p = prov_mod.OllamaProvider.__new__(prov_mod.OllamaProvider)
-    p.base_url, p.timeout = "http://x", 5
+    p = prov_mod.OllamaProvider(AppConfig(), timeout=5)
 
     async def run(n):
         token = CONTEXT_LENGTH.set(n)

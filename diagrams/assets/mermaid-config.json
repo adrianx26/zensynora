@@ -1,4 +1,6 @@
 {
+  "deterministicIds": true,
+  "deterministicIDSeed": "zensynora-architecture",
   "theme": "base",
   "themeVariables": {
     "background": "#0a0e14",

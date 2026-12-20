@@ -25,7 +25,7 @@
 </div>
 <div class="diagram-card">
   <h2 class="diagram-title">Architecture</h2>
-
+  <p class="diagram-desc">Docker and WSL use the shared `backends.base.run_argv` helper with argv-only host execution, deadlines and bounded process cleanup. Command text is interpreted only by the selected environment&#x27;s shell. File paths and backend identifiers are</p>
   <div class="mermaid">classDiagram
     class AbstractBackend {
         &lt;&lt;abstract&gt;&gt;

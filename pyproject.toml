@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "zensynora"
-version = "0.8.8"
+version = "0.8.9"
 description = "A powerful personal AI agent with multi-provider LLM support, Telegram/WhatsApp gateways, persistent memory, and agent swarms."
 readme = "README.md"
 license = {text = "AGPL-3.0"}
@@ -221,7 +221,7 @@ Issues = "https://github.com/adrianx26/zensynora/issues"
 Changelog = "https://github.com/adrianx26/zensynora/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
-packages = ["myclaw"]
+packages = ["myclaw", "updater"]
 
 [tool.hatch.build.targets.sdist]
 include = [
@@ -233,10 +233,15 @@ include = [
     "/eval",
     "/webui",
     "/requirements.txt",
+    "/requirements-lock.txt",
     "/install.sh",
+    "/install_and_run_portable.sh",
+    "/install_and_run_portable.bat",
     "/update.sh",
     "/updater",
     "/install-online.sh",
+    "/force-update-no-backup.sh",
+    "/scripts/install-local-llms.ps1",
     "/uninstall.sh",
     "/cleanup.sh",
     "/CHANGELOG.md",

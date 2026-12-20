@@ -6,8 +6,9 @@
 # Jobs (each one can be reproduced locally — see CONTRIBUTING.md, "CI"):
 #   lint       — ruff, real-error rules only (config: pyproject [tool.ruff])
 #   typecheck  — mypy myclaw/ updater/ (config: pyproject [tool.mypy])
-#   test       — pytest on Python 3.11 and 3.12 (core deps + [test] extra)
-#   webui      — npm ci + npm run build (tsc -b && vite build)
+#   test       — range-compatible Linux and Windows Python tests
+#   locked     — reproducible core lock and locked-install tests
+#   webui      — frontend tests, lint, build and browser smoke
 #   docker     — build the image, run `zensynora --help` and /health
 #
 # To skip CI for a commit, include "[skip ci]" in the commit message.
@@ -40,6 +41,7 @@ concurrency:
 env:
   PIP_DISABLE_PIP_VERSION_CHECK: '1'
   PYTHONUNBUFFERED: '1'
+  PYTHONUTF8: '1'
 
 jobs:
   # ── Lint ────────────────────────────────────────────────────────────────
@@ -83,12 +85,16 @@ jobs:
 
   # ── Tests ───────────────────────────────────────────────────────────────
   test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python-version: ['3.11', '3.12']
+        include:
+          - os: windows-latest
+            python-version: '3.11'
     steps:
       - uses: actions/checkout@v5
 
@@ -114,6 +120,35 @@ jobs:
         env:
           MYCLAW_LOG_LEVEL: WARNING
 
+  locked:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.12.5'
+      - name: Check lock and exported requirements
+        run: |
+          uv lock --check
+          uv export --locked --no-dev --no-emit-project --output-file requirements-lock.txt
+          git diff --exit-code -- uv.lock requirements-lock.txt
+      - name: Install locked core and test tools
+        run: |
+          python -m pip install --require-hashes -r requirements-lock.txt
+          python -m pip install --no-deps -e .
+          python -m pip install 'pytest>=7,<9' 'pytest-asyncio>=0.21,<1' 'pytest-cov>=4,<6' hatchling
+      - name: Build disposable-install smoke wheel
+        run: uv build --python "$(command -v python)" --wheel --no-build-isolation --out-dir .smoke-dist
+      - name: Test locked install
+        run: python -m pytest -q -p no:cacheprovider
+        env:
+          MYCLAW_LOG_LEVEL: WARNING
+          ZENSYNORA_TEST_WHEEL_DIR: ${{ github.workspace }}/.smoke-dist
+
   # ── Web UI build ────────────────────────────────────────────────────────
   webui:
     runs-on: ubuntu-latest
@@ -135,6 +170,17 @@ jobs:
 
       - name: Type-check and build (tsc -b && vite build)
         run: npm run build
+
+      - name: Frontend tests and lint
+        run: |
+          npm test
+          npm run lint
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser smoke tests
+        run: npm run test:e2e
 
   # ── Docker image ────────────────────────────────────────────────────────
   # Build only (push: false) — no registry secrets needed.

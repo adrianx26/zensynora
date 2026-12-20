@@ -65,11 +65,11 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
         --docker-build-args)
-            DOCKER_BUILD_ARGS="$2"
+            DOCKER_BUILD_ARGS="${2:?--docker-build-args requires an argument}"
             shift 2
             ;;
         --docker-profile)
-            DOCKER_PROFILE="$2"
+            DOCKER_PROFILE="${2:?--docker-profile requires an argument}"
             shift 2
             ;;
         --no-optional)
@@ -154,8 +154,8 @@ prompt_yes() {
 
     local response
     read -rp "$prompt [y/N]: " response
-    case "${response,,}" in
-        y|yes) return 0 ;;
+    case "$response" in
+        [yY]|[yY][eE][sS]) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -223,7 +223,7 @@ esac
 # ─────────────────────────────────────────────────────────────────────────────
 DOCKER_AVAILABLE=false
 DOCKER_COMPOSE_AVAILABLE=false
-DOCKER_COMPOSE_CMD=""
+DOCKER_COMPOSE_CMD=()
 
 detect_docker() {
     if command -v docker >/dev/null 2>&1; then
@@ -238,10 +238,10 @@ detect_docker() {
         # Detect docker compose plugin (v2) or standalone docker-compose (v1)
         if docker compose version >/dev/null 2>&1; then
             DOCKER_COMPOSE_AVAILABLE=true
-            DOCKER_COMPOSE_CMD="docker compose"
+            DOCKER_COMPOSE_CMD=(docker compose)
         elif command -v docker-compose >/dev/null 2>&1; then
             DOCKER_COMPOSE_AVAILABLE=true
-            DOCKER_COMPOSE_CMD="docker-compose"
+            DOCKER_COMPOSE_CMD=(docker-compose)
         fi
     fi
 }
@@ -308,6 +308,8 @@ echo -e "${RESET}"
 
 if [[ "$DEPLOYMENT_MODE" == "docker" ]]; then
     header "Docker Deployment"
+    [[ "$DOCKER_AVAILABLE" == "true" && "$DOCKER_COMPOSE_AVAILABLE" == "true" ]] \
+        || error "Docker and Docker Compose are required for Docker deployment."
 
     # ── 1. Prerequisites ─────────────────────────────────────────────────────
     info "Verifying Docker prerequisites..."
@@ -347,19 +349,18 @@ if [[ "$DEPLOYMENT_MODE" == "docker" ]]; then
     info "Image tag: $DOCKER_TAG"
     info "Platform:  ${DOCKER_DEFAULT_PLATFORM:-$(docker system info --format '{{.OSType}}/{{.Architecture}}' 2>/dev/null || echo 'auto')}"
 
-    BUILD_CMD="docker build -t $DOCKER_TAG --build-arg ZENSYNORA_UID=$ZENSYNORA_UID --build-arg ZENSYNORA_GID=$ZENSYNORA_GID"
+    BUILD_CMD=(docker build -t "$DOCKER_TAG" --build-arg "ZENSYNORA_UID=$ZENSYNORA_UID" --build-arg "ZENSYNORA_GID=$ZENSYNORA_GID")
     if [[ -n "${DOCKER_DEFAULT_PLATFORM:-}" ]]; then
-        BUILD_CMD="$BUILD_CMD --platform $DOCKER_DEFAULT_PLATFORM"
+        BUILD_CMD+=(--platform "$DOCKER_DEFAULT_PLATFORM")
     fi
     if [[ -n "$DOCKER_BUILD_ARGS" ]]; then
-        BUILD_CMD="$BUILD_CMD $DOCKER_BUILD_ARGS"
+        read -r -a EXTRA_BUILD_ARGS <<< "$DOCKER_BUILD_ARGS"
+        BUILD_CMD+=("${EXTRA_BUILD_ARGS[@]}")
     fi
-    BUILD_CMD="$BUILD_CMD -f $SCRIPT_DIR/Dockerfile $SCRIPT_DIR"
+    BUILD_CMD+=(-f "$SCRIPT_DIR/Dockerfile" "$SCRIPT_DIR")
 
-    if [[ "$DRY_RUN" == "true" ]]; then
-        dry_run "$BUILD_CMD"
-    else
-        eval "$BUILD_CMD"
+    run "${BUILD_CMD[@]}"
+    if [[ "$DRY_RUN" == "false" ]]; then
         success "Docker image built: $DOCKER_TAG"
     fi
 
@@ -374,16 +375,16 @@ if [[ "$DEPLOYMENT_MODE" == "docker" ]]; then
 
     # ── 5. Compose Deployment ────────────────────────────────────────────────
     header "Docker Compose"
-    COMPOSE_UP_CMD="$DOCKER_COMPOSE_CMD -f $SCRIPT_DIR/docker-compose.yml --profile $DOCKER_PROFILE up -d"
+    COMPOSE_UP_CMD=("${DOCKER_COMPOSE_CMD[@]}" -f "$SCRIPT_DIR/docker-compose.yml" --profile "$DOCKER_PROFILE" up -d)
 
     if prompt_yes "  Start ZenSynora with Docker Compose now?" "Y"; then
         if [[ "$DRY_RUN" == "true" ]]; then
-            dry_run "$COMPOSE_UP_CMD"
+            dry_run "${COMPOSE_UP_CMD[*]}"
         else
             # Ensure volumes exist before starting
-            $DOCKER_COMPOSE_CMD -f "$SCRIPT_DIR/docker-compose.yml" up --no-start >/dev/null 2>&1 || true
+            "${DOCKER_COMPOSE_CMD[@]}" -f "$SCRIPT_DIR/docker-compose.yml" up --no-start >/dev/null 2>&1 || true
 
-            eval "$COMPOSE_UP_CMD"
+            "${COMPOSE_UP_CMD[@]}"
             success "ZenSynora containers started."
 
             # Wait a moment for health checks to begin
@@ -426,7 +427,7 @@ if [[ "$DEPLOYMENT_MODE" == "docker" ]]; then
         fi
     else
         success "Image built. To start manually:"
-        echo "  $DOCKER_COMPOSE_CMD -f $SCRIPT_DIR/docker-compose.yml --profile $DOCKER_PROFILE up -d"
+        echo "  ${DOCKER_COMPOSE_CMD[*]} -f \"$SCRIPT_DIR/docker-compose.yml\" --profile $DOCKER_PROFILE up -d"
     fi
 
     success "Docker deployment complete."
@@ -561,7 +562,7 @@ fi
 
 VENV_PYTHON="$VENV_DIR/bin/python"
 if [[ -d "$VENV_DIR" && "$DRY_RUN" != "true" ]] \
-    && { [[ ! -x "$VENV_PYTHON" ]] || ! "$VENV_PYTHON" -c 'import sys; raise SystemExit(sys.prefix == sys.base_prefix)' 2>/dev/null; }; then
+    && { [[ ! -x "$VENV_PYTHON" ]] || ! "$VENV_PYTHON" -c 'import sys; raise SystemExit(sys.prefix == sys.base_prefix or sys.version_info < (3, 11, 5))' 2>/dev/null; }; then
     warn "An existing virtual environment is incomplete or invalid: $VENV_DIR"
     if prompt_yes "  Recreate this virtual environment before installing?" "Y"; then
         run rm -rf "$VENV_DIR"
@@ -604,20 +605,11 @@ run "$VENV_PYTHON" -m pip install --quiet --upgrade pip setuptools wheel
 # ── 4. CORE PYTHON DEPENDENCIES ──────────────────────────────────────────────
 header "4. Core Python dependencies"
 
-if [[ -f "$SCRIPT_DIR/requirements.txt" ]]; then
-    info "Installing dependencies from requirements.txt (this can take several minutes)..."
-    run "$VENV_PYTHON" -m pip install --progress-bar on -r "$SCRIPT_DIR/requirements.txt"
-    success "Dependencies installed from requirements.txt"
-else
-    warn "requirements.txt not found. Attempting pyproject.toml install..."
-    if [[ -f "$SCRIPT_DIR/pyproject.toml" ]]; then
-        info "Installing from pyproject.toml (this can take several minutes)..."
-        run "$VENV_PYTHON" -m pip install --progress-bar on -e "$SCRIPT_DIR"
-        success "Package installed in editable mode"
-    else
-        error "No requirements.txt or pyproject.toml found."
-    fi
-fi
+[[ -f "$SCRIPT_DIR/requirements-lock.txt" && -f "$SCRIPT_DIR/pyproject.toml" ]] \
+    || error "requirements-lock.txt and pyproject.toml are required for installation."
+info "Installing hash-verified dependencies from requirements-lock.txt (this can take several minutes)..."
+run "$VENV_PYTHON" -m pip install --progress-bar on --require-hashes -r "$SCRIPT_DIR/requirements-lock.txt"
+success "Locked dependencies installed"
 
 # Install scrapling browser engines (idempotent: without --force, scrapling
 # skips browsers that are already present instead of re-downloading them)
@@ -630,15 +622,9 @@ fi
 # commands exist in the venv. Checking `import myclaw` is not enough: when the
 # installer is run from the source directory, the CWD is on sys.path, the
 # import succeeds, and the package (and its console scripts) were never installed.
-if [[ -f "$SCRIPT_DIR/pyproject.toml" ]]; then
-    if [[ ! -x "$VENV_DIR/bin/zensynora" ]] \
-        || ! "$VENV_PYTHON" -m pip show --quiet zensynora >/dev/null 2>&1; then
-        info "Installing ZenSynora package in editable mode..."
-        run "$VENV_PYTHON" -m pip install --quiet -e "$SCRIPT_DIR"
-    else
-        skip "ZenSynora package already installed in the venv"
-    fi
-fi
+info "Installing ZenSynora package in editable mode..."
+run "$VENV_PYTHON" -m pip install --quiet --no-deps -e "$SCRIPT_DIR"
+run "$VENV_PYTHON" -m pip check
 
 # ── 5. OPTIONAL LLM PROVIDER SDKs ────────────────────────────────────────────
 if [[ "$SKIP_OPTIONAL" == "false" ]]; then
@@ -738,8 +724,7 @@ if [[ "$SKIP_OPTIONAL" == "false" ]]; then
 fi
 
 # ── 6.6 WEB UI (Node.js 22 & npm) ───────────────────────────────────────────
-# Rewritten 2026-10-21: the Web UI is built with Vite, which needs Node.js
-# 20.19+. A new-enough node/npm on PATH is used; otherwise Node.js 22 LTS is
+# The Web UI needs a supported Node.js/npm; otherwise Node.js 22 LTS is
 # downloaded from nodejs.org (checked against its SHA-256 sums) into
 # ZenSynora's program folder (~/.local/share/zensynora/node) — no sudo, and the
 # updater uses the same copy. Before, a missing npm only printed a warning and
@@ -757,7 +742,7 @@ if [[ "$SKIP_NODE" == "true" ]]; then
 elif [[ ! -f "$SCRIPT_DIR/webui/package.json" ]]; then
     skip "No webui/ directory found"
 elif [[ "$DRY_RUN" == "true" ]]; then
-    dry_run "find Node.js 20.19+ or download Node.js 22 into $ZS_BASE/node; cd webui && npm ci && npm run build"
+    dry_run "find a supported Node.js version or download Node.js 22 into $ZS_BASE/node; cd webui && npm ci && npm run build"
 else
     NODE_BIN=""
     # Prints the folder with node + npm on stdout; progress and errors go to the terminal.
@@ -843,10 +828,10 @@ After=network.target
 [Service]
 Type=simple
 User=$USER
-WorkingDirectory=$SERVICE_DIR
+WorkingDirectory="$SERVICE_DIR"
 Environment="PATH=$SERVICE_VENV/bin:/usr/local/bin:/usr/bin:/bin"
-EnvironmentFile=-$SCRIPT_DIR/.env
-ExecStart=$CLI_PATH gateway
+EnvironmentFile="-$SERVICE_DIR/.env"
+ExecStart="$CLI_PATH" gateway
 Restart=on-failure
 RestartSec=5
 StandardOutput=journal
@@ -966,13 +951,14 @@ if [[ "$DRY_RUN" == "false" ]]; then
         success "All core components verified."
     else
         warn "$FAILED verification(s) failed. Check output above."
+        exit 1
     fi
 fi
 
 # ── 11. DATA MIGRATIONS ──────────────────────────────────────────────────────
 # Record which data migrations this version already satisfies, so the
 # updater only runs newer ones later (see updater/migrations/).
-if [[ "$DRY_RUN" == "false" && -d "$SCRIPT_DIR/updater" ]]; then
+if [[ "$DRY_RUN" == "false" && -d "$SCRIPT_DIR/updater" && ( "$PLATFORM" == "linux" || "$PLATFORM" == "wsl" ) ]]; then
     header "11. Data migrations"
     if (cd "$SCRIPT_DIR" && "$VENV_PYTHON" -m updater migrate); then
         success "User data is up to date"
@@ -997,9 +983,13 @@ echo "  zensynora backup create     # settings, API keys, knowledge (v0.7.1)"
 echo "  zensynora doctor           # health check"
 echo "  (or, from $SCRIPT_DIR: python cli.py <command>)"
 echo ""
-echo "  ─ Updating later (keeps your settings, backs up first, auto-rollback) ─"
-echo "  zensynora update            # or: bash $SCRIPT_DIR/update.sh"
-echo "  zensynora update rollback   # back to the previous version"
+if [[ "$PLATFORM" == "linux" || "$PLATFORM" == "wsl" ]]; then
+    echo "  ─ Updating later (keeps your settings, backs up first, auto-rollback) ─"
+    echo "  zensynora update            # or: bash \"$SCRIPT_DIR/update.sh\""
+    echo "  zensynora update rollback   # back to the previous version"
+else
+    echo "  Managed updates are supported on Linux/WSL only; update this checkout and rerun install.sh."
+fi
 echo ""
 if [[ -f "$SCRIPT_DIR/.env" ]]; then
     echo "  Remember to edit $SCRIPT_DIR/.env with your API keys."

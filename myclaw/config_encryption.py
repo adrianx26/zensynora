@@ -142,29 +142,9 @@ def _get_or_create_key() -> str:
         3. Existing key file (fallback)
         4. Generate new key and store in keyring, else key file
     """
-    # 1. Environment variable (highest priority — useful for Docker/cloud)
-    env_key = os.environ.get("ZENSYNORA_CONFIG_KEY", "").strip()
-    if env_key:
-        try:
-            _validate_key_format(env_key)
-        except ValueError as exc:
-            logger.error(
-                "ZENSYNORA_CONFIG_KEY environment variable is invalid: %s. "
-                "Falling back to other key sources.",
-                exc,
-            )
-            # Fall through to other sources instead of crashing.
-        else:
-            return env_key
-
-    # 2. Try keyring
-    key = _get_keyring_password()
+    key = _load_key()
     if key:
         return key
-
-    # 3. Try key file
-    if KEY_FILE.exists():
-        return KEY_FILE.read_text(encoding="utf-8").strip()
 
     # 4. Generate new key
     key = _generate_key()
@@ -174,7 +154,8 @@ def _get_or_create_key() -> str:
         logger.info("Config encryption key stored in OS keychain")
     else:
         # Fall back to key file with restricted permissions
-        KEY_FILE.write_text(key, encoding="utf-8")
+        KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write(KEY_FILE, key)
         try:
             os.chmod(KEY_FILE, 0o600)
         except Exception:
@@ -187,34 +168,41 @@ def _get_or_create_key() -> str:
     return key
 
 
-def _load_key() -> Optional[str]:
-    """Load existing key without creating one.
-    
-    SECURITY FIX (2026-05-17): Validates key format on load to catch
-    corrupted key files and invalid environment variables early.
-    """
+def _load_stored_key() -> Optional[str]:
+    """Load and validate keyring/file sources without creating a key."""
     key = _get_keyring_password()
     if key:
         try:
             _validate_key_format(key)
         except ValueError:
             logger.warning("OS keyring contains an invalid encryption key; ignoring.")
-            key = None
         else:
-            return key
+            return key.removeprefix("base64:")
     if KEY_FILE.exists():
         file_key = KEY_FILE.read_text(encoding="utf-8").strip()
         try:
             _validate_key_format(file_key)
         except ValueError as exc:
-            logger.warning(
-                "Config key file %s contains an invalid key: %s. "
-                "Delete it and regenerate with: zensynora config encrypt",
-                KEY_FILE, exc,
-            )
-            return None
-        return file_key
+            raise ValueError(
+                f"Config key file {KEY_FILE} contains an invalid key: {exc}. "
+                "Restore the original key or remove it only if no encrypted config "
+                "depends on it."
+            ) from exc
+        return file_key.removeprefix("base64:")
     return None
+
+
+def _load_key() -> Optional[str]:
+    """Load an existing key using creation priority, without creating one."""
+    env_key = os.environ.get("ZENSYNORA_CONFIG_KEY", "").strip()
+    if env_key:
+        try:
+            _validate_key_format(env_key)
+        except ValueError as exc:
+            logger.warning("ZENSYNORA_CONFIG_KEY environment variable is invalid: %s.", exc)
+        else:
+            return env_key.removeprefix("base64:")
+    return _load_stored_key()
 
 
 # Public alias for external validation
@@ -235,9 +223,10 @@ def is_encrypted(path: Path) -> bool:
         return False
     try:
         with path.open("r", encoding="utf-8") as f:
-            first_line = f.readline().strip()
-        return _ENCRYPTION_MARKER in first_line
-    except Exception:
+            content = json.load(f)
+        return isinstance(content, dict) and content.get(_ENCRYPTION_MARKER) is True
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        logger.warning("Could not inspect config encryption format: %s", path, exc_info=True)
         return False
 
 

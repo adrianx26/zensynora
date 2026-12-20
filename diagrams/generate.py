@@ -8,6 +8,7 @@ defined in assets/theme.css.
 from __future__ import annotations
 
 import html
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,7 +18,9 @@ OUT = Path(__file__).resolve().parent
 
 MERMAID_RE = re.compile(r"```mermaid\s*\n(.*?)```", re.DOTALL)
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.MULTILINE)
-SKIP_DIRS = {".git", ".claude", "node_modules", "archive", "graphify-out", ".kilo", ".opencode", "Scrapling", "webui", "tests", "eval"}
+SKIP_DIRS = {".git", ".claude", ".venv", "venv", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+             "__pycache__", "node_modules", "archive", "graphify-out", ".kilo", ".opencode",
+             "Scrapling", "webui", "tests", "eval", "site"}
 
 
 @dataclass
@@ -82,32 +85,29 @@ def doc_title(md_path: Path, fallback: str) -> str:
 
 def collect_sources() -> list[SourceDoc]:
     sources: list[SourceDoc] = []
-    for md in ROOT.rglob("*.md"):
-        # skip excluded directories
-        if any(part in SKIP_DIRS for part in md.relative_to(ROOT).parts[:-1]):
-            continue
-        if md.is_relative_to(OUT):
-            continue
-        try:
-            text = md.read_text(encoding="utf-8", errors="ignore")
-        except Exception:
-            continue
-        if "```mermaid" not in text:
-            continue
-        diagrams = extract_diagrams(md)
-        if not diagrams:
-            continue
-        rel = md.relative_to(ROOT).as_posix()
-        slug = slugify(rel.replace("/", "-").removesuffix(".md"))
-        sources.append(
-            SourceDoc(
-                path=md,
-                rel=rel,
-                slug=slug,
-                title=doc_title(md, md.stem.replace("_", " ").title()),
-                diagrams=diagrams,
+    for directory, children, files in os.walk(ROOT):
+        children[:] = [
+            child for child in children
+            if child not in SKIP_DIRS and Path(directory) / child != OUT
+        ]
+        for name in sorted(files):
+            if not name.endswith(".md"):
+                continue
+            md = Path(directory) / name
+            diagrams = extract_diagrams(md)
+            if not diagrams:
+                continue
+            rel = md.relative_to(ROOT).as_posix()
+            slug = slugify(rel.replace("/", "-").removesuffix(".md"))
+            sources.append(
+                SourceDoc(
+                    path=md,
+                    rel=rel,
+                    slug=slug,
+                    title=doc_title(md, md.stem.replace("_", " ").title()),
+                    diagrams=diagrams,
+                )
             )
-        )
     sources.sort(key=lambda s: (-len(s.diagrams), s.rel))
     return sources
 

@@ -128,34 +128,38 @@ if (-not $SkipLlamaCpp) {
         New-Item -ItemType Directory -Path $stage -Force | Out-Null
         $zip = Join-Path $stage $asset.name
         $unpacked = Join-Path $stage 'unpacked'
-        Write-Host "Downloading $($asset.name)..."
-        Invoke-WebRequest $asset.browser_download_url -OutFile $zip -UseBasicParsing -TimeoutSec 1800
-        if ((Get-Item -LiteralPath $zip).Length -ne $asset.size) {
-            throw "Incomplete download at $zip; installation unchanged."
-        }
-        if ($asset.digest -match '^sha256:(.+)$') {
-            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $Matches[1]) {
-                throw "Checksum mismatch for $zip; installation unchanged."
-            }
-        } else {
-            Write-Warning 'Release provides no SHA256 digest; validating archive size and executable.'
-        }
-        Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
-        Assert-CpuBuild $unpacked $build
         $backup = "$llamaDir-backup-$([Guid]::NewGuid().ToString('N'))"
-        if (Test-Path -LiteralPath $llamaDir) {
-            Move-Item -LiteralPath $llamaDir -Destination $backup
-        }
         try {
+            Write-Host "Downloading $($asset.name)..."
+            Invoke-WebRequest $asset.browser_download_url -OutFile $zip -UseBasicParsing -TimeoutSec 1800
+            if ((Get-Item -LiteralPath $zip).Length -ne $asset.size) {
+                throw "Incomplete download at $zip; installation unchanged."
+            }
+            if ($asset.digest -match '^sha256:(.+)$') {
+                if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne (([string]$Matches[1]).ToUpperInvariant())) {
+                    throw "Checksum mismatch for $zip; installation unchanged."
+                }
+            } else {
+                Write-Warning 'Release provides no SHA256 digest; validating archive size and executable.'
+            }
+            Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
+            Assert-CpuBuild $unpacked $build
+            if (Test-Path -LiteralPath $llamaDir) {
+                Move-Item -LiteralPath $llamaDir -Destination $backup
+            }
             Move-Item -LiteralPath $unpacked -Destination $llamaDir
         } catch {
             if (Test-Path -LiteralPath $backup) {
-                Move-Item -LiteralPath $backup -Destination $llamaDir
+                if (-not (Test-Path -LiteralPath $llamaDir)) {
+                    Move-Item -LiteralPath $backup -Destination $llamaDir
+                }
             }
             throw
+        } finally {
+            if (Test-Path -LiteralPath $stage) {
+                Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
-        Remove-Item -LiteralPath $zip
-        Remove-Item -LiteralPath $stage
         if (Test-Path -LiteralPath $backup) { Write-Host "Previous installation retained at $backup" }
         Write-Host "Installed llama.cpp CPU build $build in $llamaDir"
     }

@@ -1,5 +1,6 @@
 from pathlib import Path
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends
+from typing import Any
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -22,6 +23,7 @@ from myclaw.admin_dashboard import (
 )
 from myclaw.cost_tracker import get_monthly_costs, get_cost_summary
 from myclaw.knowledge_spaces import (
+    VALID_ROLES,
     create_space,
     delete_space,
     add_member,
@@ -40,6 +42,14 @@ _mfa = MFAAuth()
 
 # ── Agent Registry (shared across WebSocket connections) ─────────────────────
 _agent_registry: dict = {}
+
+
+class SpaceCreatedResponse(BaseModel):
+    space_id: str
+
+
+class SpaceMemberResponse(BaseModel):
+    status: str
 
 
 def _ensure_registry() -> dict:
@@ -399,10 +409,14 @@ async def admin_costs(month: str = None):
 
 
 # ── Knowledge Spaces API ────────────────────────────────────────────────────
-@app.post("/api/spaces", dependencies=[Depends(require_admin_api_key)])
-async def api_create_space(name: str, owner: str, description: str = ""):
+@app.post(
+    "/api/spaces",
+    dependencies=[Depends(require_admin_api_key)],
+    response_model=SpaceCreatedResponse,
+)
+async def api_create_space(name: str, owner: str, description: str = "") -> SpaceCreatedResponse:
     sid = create_space(name=name, owner=owner, description=description)
-    return {"space_id": sid}
+    return SpaceCreatedResponse(space_id=sid)
 
 
 @app.get("/api/spaces", dependencies=[Depends(require_admin_api_key)])
@@ -411,27 +425,43 @@ async def api_list_spaces(user_id: str):
 
 
 @app.get("/api/spaces/{space_id}", dependencies=[Depends(require_admin_api_key)])
-async def api_get_space(space_id: str):
+async def api_get_space(space_id: str) -> dict[str, Any]:
     space = get_space(space_id)
     if not space:
-        return {"error": "Space not found"}, 404
+        raise HTTPException(status_code=404, detail="Space not found")
     return space
 
 
-@app.post("/api/spaces/{space_id}/members", dependencies=[Depends(require_admin_api_key)])
-async def api_add_member(space_id: str, user_id: str, role: str, added_by: str):
+@app.post(
+    "/api/spaces/{space_id}/members",
+    dependencies=[Depends(require_admin_api_key)],
+    response_model=SpaceMemberResponse,
+)
+async def api_add_member(
+    space_id: str, user_id: str, role: str, added_by: str
+) -> SpaceMemberResponse:
+    if not get_space(space_id):
+        raise HTTPException(status_code=404, detail="Space not found")
+    if role not in VALID_ROLES:
+        raise HTTPException(status_code=422, detail="Invalid member role")
     if add_member(space_id, user_id, role, added_by):
-        return {"status": "added"}
-    return {"error": "Not authorized or invalid role"}, 403
+        return SpaceMemberResponse(status="added")
+    raise HTTPException(status_code=403, detail="Not authorized to add members")
 
 
 @app.delete(
-    "/api/spaces/{space_id}/members/{user_id}", dependencies=[Depends(require_admin_api_key)]
+    "/api/spaces/{space_id}/members/{user_id}",
+    dependencies=[Depends(require_admin_api_key)],
+    response_model=SpaceMemberResponse,
 )
-async def api_remove_member(space_id: str, user_id: str, removed_by: str):
+async def api_remove_member(
+    space_id: str, user_id: str, removed_by: str
+) -> SpaceMemberResponse:
+    if not get_space(space_id):
+        raise HTTPException(status_code=404, detail="Space not found")
     if remove_member(space_id, user_id, removed_by):
-        return {"status": "removed"}
-    return {"error": "Not authorized"}, 403
+        return SpaceMemberResponse(status="removed")
+    raise HTTPException(status_code=403, detail="Not authorized to remove members")
 
 
 # ── MFA / TOTP Authentication ────────────────────────────────────────────────
@@ -441,7 +471,7 @@ async def api_remove_member(space_id: str, user_id: str, removed_by: str):
 async def mfa_setup(user_id: str):
     """Provision MFA for a user. Returns provisioning URI and QR code."""
     if not _mfa.is_available():
-        return {"error": "MFA not available. Install: pip install pyotp"}, 503
+        raise HTTPException(status_code=503, detail="MFA not available. Install: pip install pyotp")
     result = _mfa.provision_user(user_id)
     return result
 
@@ -450,7 +480,7 @@ async def mfa_setup(user_id: str):
 async def mfa_verify(user_id: str, code: str):
     """Verify a TOTP code for a user."""
     if not _mfa.is_available():
-        return {"error": "MFA not available"}, 503
+        raise HTTPException(status_code=503, detail="MFA not available")
     ok = _mfa.verify(user_id, code)
     return {"valid": ok}
 
@@ -459,7 +489,7 @@ async def mfa_verify(user_id: str, code: str):
 async def mfa_disable(user_id: str):
     """Disable MFA for a user."""
     if not _mfa.is_available():
-        return {"error": "MFA not available"}, 503
+        raise HTTPException(status_code=503, detail="MFA not available")
     _mfa.disable_user(user_id)
     return {"status": "disabled"}
 

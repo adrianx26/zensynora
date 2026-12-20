@@ -1,6 +1,6 @@
 # ZenSynora — Optimization & Improvement Audit
 
-> **Archived on 2026-10-13 (v0.7.0).** Optimization audit. Kept for history; it describes the project at the time it was written and may not match the current code. Current documentation: [docs/README.md](../../README.md).
+> **Archived on 2026-10-13 (v0.7.0).** Optimization audit. Kept for history; it describes the project at the time it was written and may not match the current code. Current documentation: [docs/README.md](../README.md).
 
 > Generated: 2026-05-17  
 > Scope: Full codebase (`myclaw/`, `webui/`, tooling, config)  

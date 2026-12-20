@@ -97,6 +97,18 @@ def run_remote(ssh: paramiko.SSHClient, cmd: str) -> int:
     return stdout.channel.recv_exit_status()
 
 
+def verify_deployment(ssh: paramiko.SSHClient, verify_dir: str, staging: str) -> None:
+    rc = run_remote(
+        ssh,
+        f"cd / && {shlex.quote(verify_dir)}/venv/bin/zensynora doctor --offline --problems",
+    )
+    if rc != 0:
+        fail(f"Deployment health check failed (exit {rc}). Staging is preserved at {staging}.")
+    rc = run_remote(ssh, f"rm -rf {shlex.quote(staging)}")
+    if rc != 0:
+        fail(f"Deployment is healthy, but staging cleanup failed (exit {rc}) at {staging}.")
+
+
 def connect(args) -> paramiko.SSHClient:
     ssh = paramiko.SSHClient()
     ssh.load_system_host_keys()
@@ -157,15 +169,21 @@ def main() -> None:
     existing = run_remote(ssh, f"test -x {shlex.quote(base)}/source/venv/bin/python") == 0
 
     header("2. Uploading (without venv, .git, .env, caches)")
-    run_remote(ssh, f"rm -rf {shlex.quote(staging)} && mkdir -p {shlex.quote(staging)}")
+    rc = run_remote(ssh, f"rm -rf {shlex.quote(staging)} && mkdir -p {shlex.quote(staging)}")
+    if rc != 0:
+        ssh.close()
+        fail(f"Could not prepare deployment staging (exit {rc}).")
     sftp = ssh.open_sftp()
     try:
         n = upload_tree(sftp, LOCAL_DIR, staging)
     finally:
         sftp.close()
     success(f"Uploaded {n} files to {staging}")
-    run_remote(ssh, f"cd {shlex.quote(staging)} && find . -name '*.sh' -exec sed -i 's/\\r$//' {{}} + "
+    rc = run_remote(ssh, f"cd {shlex.quote(staging)} && find . -name '*.sh' -exec sed -i 's/\\r$//' {{}} + "
                     f"&& chmod +x *.sh")
+    if rc != 0:
+        ssh.close()
+        fail(f"Could not prepare uploaded scripts (exit {rc}).")
 
     if existing:
         header("3. Existing install found — running the safe updater")
@@ -179,13 +197,15 @@ def main() -> None:
                              f"&& bash install.sh --no-docker --yes --no-optional")
         verify_dir = install_dir
     if rc != 0:
+        ssh.close()
         fail(f"Remote step failed (exit {rc}); see the output above. An existing install stays active.")
     success("Remote install/update finished")
 
     header("4. Verifying")
-    run_remote(ssh, f"cd / && {shlex.quote(verify_dir)}/venv/bin/zensynora doctor --offline --problems")
-    run_remote(ssh, f"rm -rf {shlex.quote(staging)}")
-    ssh.close()
+    try:
+        verify_deployment(ssh, verify_dir, staging)
+    finally:
+        ssh.close()
 
     print(f"\n{GREEN}{BOLD}  Deployed to {args.host}.{RESET}\n")
     print(f"  ssh {args.user}@{args.host}")

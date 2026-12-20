@@ -96,6 +96,7 @@ def test_llms_upload_download_and_delete(llms, monkeypatch):
 
     # a download from a public address (the network is stubbed)
     import httpx
+    import socket
 
     class FakeStream:
         async def __aenter__(self):
@@ -124,6 +125,9 @@ def test_llms_upload_download_and_delete(llms, monkeypatch):
             return FakeStream()
 
     monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, **kwargs: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
+    ])
     r = c.post("/api/llms/download", json={"url": "https://example.com/other.gguf"})
     assert r.status_code == 200, r.text
     assert (folder / "other.gguf").read_bytes() == b"DOWNLOADED"

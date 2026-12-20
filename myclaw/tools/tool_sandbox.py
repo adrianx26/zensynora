@@ -18,6 +18,10 @@ no longer runs inside ZenSynora. Each call starts
 The code that runs is the code that was checked: it is read once when the tool
 is loaded and sent to the child, so changing the file later has no effect until
 the tool is loaded (and checked) again. Built-in tools keep running in-process.
+
+Landlock provides kernel filesystem isolation on supported Linux systems. The
+audit hook is Python-level defense-in-depth on every platform; without Landlock
+it is not an OS security boundary and must not be presented as one.
 """
 
 from __future__ import annotations

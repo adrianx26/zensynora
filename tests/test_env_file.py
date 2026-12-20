@@ -36,4 +36,4 @@ def test_load_env_file_keeps_process_values_and_parses_quotes(tmp_path, monkeypa
 
 def test_systemd_service_reads_release_env_file():
     script = Path("install.sh").read_text(encoding="utf-8")
-    assert 'EnvironmentFile=-$SCRIPT_DIR/.env' in script
+    assert 'EnvironmentFile="-$SERVICE_DIR/.env"' in script

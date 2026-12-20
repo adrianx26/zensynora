@@ -1,6 +1,6 @@
 # Scheduler Reliability Layer (Phase 6.3)
 
-> **Current release:** v0.8.6 · **Original review:** 2026-10-13. Commands use the installed `zensynora` CLI (`python cli.py …` from the source folder is equivalent).
+> **Release information:** [documentation index](README.md). **Original review:** 2026-10-13. Commands use the installed `zensynora` CLI (`python cli.py …` from the source folder is equivalent).
 
 Adds six capabilities to `AsyncScheduler` and the `schedule` tool family:
 
@@ -28,10 +28,10 @@ the scheduler building blocks below do not enable that background process.
 
 ## Files
 
-- [`myclaw/scheduler_features.py`](../myclaw/scheduler_features.py) — building blocks (`RetryPolicy`, `ComplexityAnalyzer`, `decompose_task`, `Checkpoint`, `TaskBudget`, `JobContext`, validators)
-- [`myclaw/async_scheduler.py`](../myclaw/async_scheduler.py) — `Job` carries the new fields; `_execute_job` runs through `_run_with_reliability`
-- [`myclaw/tools/scheduler.py`](../myclaw/tools/scheduler.py) — agent-callable tools: `auto_schedule`, `estimate_complexity`, `get_checkpoint`, `list_checkpoints`, `clear_checkpoint`
-- [`tests/test_scheduler_features.py`](../tests/test_scheduler_features.py) — 37 unit + integration tests
+- [`myclaw/scheduler_features.py`](https://github.com/adrianx26/zensynora/blob/main/myclaw/scheduler_features.py) — building blocks (`RetryPolicy`, `ComplexityAnalyzer`, `decompose_task`, `Checkpoint`, `TaskBudget`, `JobContext`, validators)
+- [`myclaw/async_scheduler.py`](https://github.com/adrianx26/zensynora/blob/main/myclaw/async_scheduler.py) — `Job` carries the new fields; `_execute_job` runs through `_run_with_reliability`
+- [`myclaw/tools/scheduler.py`](https://github.com/adrianx26/zensynora/blob/main/myclaw/tools/scheduler.py) — agent-callable tools: `auto_schedule`, `estimate_complexity`, `get_checkpoint`, `list_checkpoints`, `clear_checkpoint`
+- [`tests/test_scheduler_features.py`](https://github.com/adrianx26/zensynora/blob/main/tests/test_scheduler_features.py) — unit and integration regression tests
 
 ---
 

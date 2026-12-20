@@ -46,10 +46,11 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-class _HashingWriter:
+class _HashingWriter(io.BufferedIOBase):
     """File wrapper that hashes what is written (no second read for the checksum)."""
 
     def __init__(self, f):
+        super().__init__()
         self._f = f
         self.sha = hashlib.sha256()
         self.size = 0
@@ -168,10 +169,10 @@ class _Archiver:
 def _write_archive(archive: Path, scratch: Path, fill) -> Dict:
     """Write ``archive`` via ``fill(_Archiver)``; returns sha256/bytes of the file."""
     with open(archive, "wb") as raw:
-        out = _HashingWriter(raw)
-        with tarfile.open(fileobj=out, mode="w:gz", compresslevel=COMPRESS_LEVEL) as tar:
-            arch = _Archiver(tar, scratch)
-            fill(arch)
+        with _HashingWriter(raw) as out:
+            with tarfile.open(fileobj=out, mode="w:gz", compresslevel=COMPRESS_LEVEL) as tar:
+                arch = _Archiver(tar, scratch)
+                fill(arch)
         raw.flush()
         os.fsync(raw.fileno())
     os.chmod(archive, 0o600)

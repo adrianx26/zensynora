@@ -193,15 +193,16 @@ def test_detect_moves(self):
 The `Storage` subgraph currently shows `KnowledgeDB` as a single box. Expand to reflect new capabilities.
 
 ```mermaid
+flowchart TB
     subgraph Storage [Storage]
         Mem[Memory<br/>per-tenant]
         KB[KnowledgeDB<br/>FTS5 + executor]
         Vec[Vector store<br/>memory/sqlite/qdrant]
         Cache[BaseTTLCache]
-        KB_Sub --> Aliases[EntityAliases]
-        KB_Sub --> Backlinks[Backlinks]
-        KB_Sub --> MetaSearch[Metadata Search]
-        KB_Sub --> Sync[Sync Engine<br/>circuit breaker + .bmignore]
+        KB --> Aliases[EntityAliases]
+        KB --> Backlinks[Backlinks]
+        KB --> MetaSearch[Metadata Search]
+        KB --> Sync[Sync Engine<br/>circuit breaker + .bmignore]
     end
 ```
 

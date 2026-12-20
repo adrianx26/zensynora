@@ -1,6 +1,6 @@
 # Security & Stability Fixes — 2026-04-29 (+ 2026-05-17/18)
 
-> **Archived on 2026-10-13 (v0.7.0).** Security fix report (2026-04-29). Kept for history; it describes the project at the time it was written and may not match the current code. Current documentation: [docs/README.md](../../README.md).
+> **Archived on 2026-10-13 (v0.7.0).** Security fix report (2026-04-29). Kept for history; it describes the project at the time it was written and may not match the current code. Current documentation: [docs/README.md](../README.md).
 
 > **Audit rounds:** post-0.4.1 critical-bug sweep (04-29) + optimization audit (05-17/18)
 > **Scope:** seven defects (04-29) + eight security/performance improvements (05-17/18)

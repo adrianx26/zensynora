@@ -355,9 +355,19 @@ class BuildRelease(Step):
         pip = [vpy, "-m", "pip", "--disable-pip-version-check"]
         sh(pip + ["install", "--quiet", "--upgrade", "pip", "setuptools", "wheel"])
         log.info("  installing Python packages (can take a few minutes)…")
-        # One pip run: requirements and the package resolve together (one resolver pass).
-        sh(pip + ["install", "--quiet", "-r", new / "requirements.txt", "-e", new], timeout=3600)
+        lock = new / "requirements-lock.txt"
+        locked_install = pip + ["install", "--quiet", "--require-hashes", "-r", lock]
+        if lock.is_file():
+            sh(locked_install, timeout=3600)
+            sh(pip + ["install", "--quiet", "--no-deps", "-e", new], timeout=3600)
+        else:
+            log.info("  this older release has no core lock; resolving its declared dependencies")
+            sh(pip + ["install", "--quiet", "-r", new / "requirements.txt", "-e", new], timeout=3600)
         self._keep_optional_packages(ctx, pip)
+        if lock.is_file():
+            # Restoring extras may resolve different core versions.
+            sh(locked_install, timeout=3600)
+        sh(pip + ["check"])
         if not ctx.opts.skip_webui:
             self._build_webui(ctx)
 
@@ -395,8 +405,8 @@ class BuildRelease(Step):
         webui = ctx.new_dir / "webui"
         if not (webui / "package.json").exists():
             return
-        # 2026-10-21: find a Node.js 20.19+ or download Node 22 into BASE/node
-        # (no sudo) — "npm not found" used to mean the old Web UI was reused.
+        # Find Node.js accepted by the locked dependencies, or download
+        # Node 22 into BASE/node (no sudo); never silently reuse the old Web UI.
         bin_dir, why = ensure_node(ctx.layout.base,
                                    allow_download=os.environ.get("ZENSYNORA_NO_NODE_DOWNLOAD") != "1")
         if bin_dir is not None:

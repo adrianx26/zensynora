@@ -1,7 +1,7 @@
 """Node.js for building the Web UI (stdlib only).
 
-The Web UI is built with Vite, which needs Node.js 20.19+ (Node 22 LTS is
-used). ``ensure_node()`` returns a usable Node:
+The locked Web UI dependencies support Node.js ``^20.19.0``, ``^22.13.0``
+or ``>=24.0.0`` (Node 22 LTS is used). ``ensure_node()`` returns a usable Node:
 
 1. ZenSynora's own copy in ``BASE/node`` (``~/.local/share/zensynora/node``), or
 2. a ``node``/``npm`` on PATH that is new enough, or
@@ -35,7 +35,8 @@ from typing import Callable, Dict, Optional, Tuple
 log = logging.getLogger("zensynora.updater")
 
 NODE_MAJOR = 22
-MIN_VERSION = (20, 19, 0)  # Vite 8
+MIN_VERSION = (20, 19, 0)
+MIN_NODE_22_VERSION = (22, 13, 0)
 DIST = "https://nodejs.org/dist"
 TIMEOUT = 60
 
@@ -49,12 +50,21 @@ def _version(node: Path) -> Optional[Tuple[int, int, int]]:
     return tuple(int(x) for x in m.groups()) if m else None  # type: ignore[return-value]
 
 
+def _supported(version: Tuple[int, int, int]) -> bool:
+    """Whether Node satisfies all locked Web UI dependency engine ranges."""
+    return (
+        version[0] == 20 and version >= MIN_VERSION
+        or version[0] == 22 and version >= MIN_NODE_22_VERSION
+        or version[0] >= 24
+    )
+
+
 def _usable(bin_dir: Path) -> Optional[Tuple[int, int, int]]:
     node, npm = bin_dir / "node", bin_dir / "npm"
     if not (node.exists() and npm.exists()):
         return None
     v = _version(node)
-    return v if v and v >= MIN_VERSION else None
+    return v if v and _supported(v) else None
 
 
 def platform_tag() -> Optional[str]:
@@ -140,6 +150,9 @@ def download(base: Path, fetch: Callable[[str], bytes] = _fetch) -> Path:
             if folder.exists():
                 shutil.rmtree(folder)
             inner.rename(folder)
+    v = _usable(folder / "bin")
+    if not v:
+        raise RuntimeError("the downloaded Node.js does not run on this computer or is unsupported")
     link = base / "node"
     tmp_link = base / ".node.tmp"
     if tmp_link.is_symlink() or tmp_link.exists():
@@ -150,9 +163,6 @@ def download(base: Path, fetch: Callable[[str], bytes] = _fetch) -> Path:
     for old in base.glob(f"node-v{NODE_MAJOR}.*-{tag}"):
         if old != folder and old.is_dir():
             shutil.rmtree(old, ignore_errors=True)
-    v = _usable(link / "bin")
-    if not v:
-        raise RuntimeError("the downloaded Node.js does not run on this computer")
     log.info("  Node.js %s ready in %s", ".".join(map(str, v)), folder)
     return link / "bin"
 
@@ -181,8 +191,13 @@ def ensure_node(base: Path, allow_download: bool = True,
         return found, ""
     on_path = shutil.which("node")
     old = _version(Path(on_path)) if on_path else None
-    why = (f"Node.js {'.'.join(map(str, old))} is too old (the Web UI needs {'.'.join(map(str, MIN_VERSION))}+)"
-           if old else "Node.js/npm not found")
+    requirement = "the Web UI needs Node.js ^20.19.0, ^22.13.0 or >=24.0.0"
+    if old and not _supported(old):
+        why = f"Node.js {'.'.join(map(str, old))} is too old or unsupported ({requirement})"
+    elif old:
+        why = f"npm not found for Node.js {'.'.join(map(str, old))} ({requirement})"
+    else:
+        why = "Node.js/npm not found"
     if not allow_download:
         return None, why
     try:

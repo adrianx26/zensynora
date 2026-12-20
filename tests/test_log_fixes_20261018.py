@@ -187,6 +187,7 @@ def test_disabled_missing_toolbox_tool_does_not_warn(tmp_path, monkeypatch, capl
     reg = tmp_path / "toolbox_registry.json"
     reg.write_text(json.dumps({"gone": {"path": str(tmp_path / "gone.py"), "enabled": False}}))
     monkeypatch.setattr(tb, "TOOLBOX_REG", reg)
+    monkeypatch.setattr(tb, "TOOLBOX_DOCS", tmp_path / "README.md")
     with caplog.at_level(logging.WARNING):
         tb.load_custom_tools()
     assert not [r for r in caplog.records if "missing" in r.getMessage()]

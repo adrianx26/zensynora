@@ -3,11 +3,13 @@
 Real problems found on a running installation (Linux, `~/.local/share/zensynora`,
 Web UI + Telegram, OpenRouter free models), October–November 2026. For each one: what
 was seen, why it happened, how it was fixed, how it is caught now, and the
-rule that keeps it from coming back. The rules are collected at the end and,
-in short form, in `AGENTS.md`.
+rule that keeps it from coming back. The rules are collected at the end;
+current contributor checks are in the
+[contribution guide](https://github.com/adrianx26/zensynora/blob/main/CONTRIBUTING.md).
 
 PR numbers refer to <https://github.com/adrianx26/zensynora/pulls>.
-Release fixes are listed in `CHANGELOG.md`; the current release is **0.8.6**.
+Release fixes and the current version are listed in the
+[changelog](https://github.com/adrianx26/zensynora/blob/main/CHANGELOG.md).
 Unreleased work remains under *[Unreleased]*.
 
 ---

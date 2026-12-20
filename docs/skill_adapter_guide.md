@@ -1,6 +1,6 @@
 # ZenSynora Skill Adapter Guide
 
-> **Current release:** v0.8.6 · **Original review:** 2026-10-13. Commands use the installed `zensynora` CLI (`python cli.py …` from the source folder is equivalent).
+> **Release information:** [documentation index](README.md). **Original review:** 2026-10-13.
 
 ## Overview
 
@@ -10,19 +10,26 @@ The Skill Adapter enables ZenSynora to analyze, convert, and integrate skills fr
 
 ### Prerequisites
 
-- Python 3.9+
+- Python 3.11.5+
 - ZenSynora core installed
 - Network access (for fetching external skills)
 
 ### Configuration
 
-Add to your `config.py`:
+The application configuration has a `skill_adapter` section:
 
-```python
-SKILL_ADAPTER_ENABLED = True
-EXTERNAL_SKILL_SOURCES = ["agentskills.io"]
-ALLOW_EXTERNAL_REGISTRATION = True
+```json
+{
+  "skill_adapter": {
+    "enabled": true,
+    "external_skill_sources": ["agentskills.io"],
+    "allow_external_registration": true
+  }
+}
 ```
+
+These are configuration fields, not executable Python settings. External
+conversion is a Python API; it does not imply an automatic runtime integration.
 
 ## Usage
 
@@ -64,7 +71,7 @@ Convert an external skill to ZenSynora format:
 from myclaw.agents.skill_adapter import convert_skill
 
 result = convert_skill(
-    skill_source='{"name": "hello_world", "description": "Says hello", "function": "def execute(): return \"Hello!\"", "version": "1.0.0"}',
+    skill_source='{"name": "hello_world", "description": "Says hello", "function": "result = \\"Hello!\\"", "version": "1.0.0"}',
     target_format="zensynora"
 )
 print(result)
@@ -75,7 +82,19 @@ print(result)
 ✅ Skill converted successfully!
 File: ~/.myclaw/TOOLBOX/hello_world.py
 Name: hello_world
+Saved disabled. Review and enable it through the Tools page before use.
 ```
+
+The `function` field must contain a Python **function body** that assigns its
+output to `result`, not a complete `def` or class. Empty/comment-only bodies
+and unsupported parameter types fail without registering a placeholder.
+Conversion checks syntax but never executes the external source. It refuses
+to overwrite an existing tool or a corrupt registry.
+
+Automatic `generate_wrapper()` generation is not supported and raises
+`NotImplementedError`. For complete Python functions, import a reviewed `.py`
+tool through **Tools**. Instruction-only skills belong in Markdown `SKILL.md`
+files, not executable tools. Review external code before enabling it.
 
 ### 3. List Compatible Skills
 
@@ -124,7 +143,7 @@ print(result)
     {"name": "param1", "type": "string", "required": true},
     {"name": "param2", "type": "int", "required": false}
   ],
-  "function": "def execute(param1, param2=''):\n    return f'{param1} {param2}'",
+  "function": "result = f'{param1} {param2}'",
   "tags": ["utility", "automation"],
   "version": "1.0.0",
   "author": "skill_author"
@@ -141,9 +160,13 @@ tags:
   - automation
 version: 1.0.0
 function: |
-  def execute(param):
-      return f"Result: {param}"
+  result = f"Result: {param}"
 ```
+
+The converter accepts JSON; the lightweight YAML/Markdown parser reads fenced
+code blocks, not general YAML block scalars. For full YAML handling, load it
+with `yaml.safe_load()` and pass the resulting dictionary to
+`parse_external_skill()`.
 
 ## Data Flow
 
@@ -191,9 +214,7 @@ class SkillAdapter:
     def parse_external_skill(skill_data, source="json") -> Optional[Dict]
     def convert_to_zensynora(external_skill) -> str
     def generate_wrapper(skill_name, func_code) -> str
-    def register_converted_skill(skill_code, metadata) -> bool
     def discover_external(url=None) -> List[Dict]
-    def validate_skill(skill_code) -> tuple[bool, str]
     def list_compatible() -> List[Dict]
 ```
 

@@ -6,6 +6,10 @@ root and `docs/` focused on current documentation. Nothing was deleted; each
 file starts with a note saying what it was.
 
 Current documentation starts at [docs/README.md](../README.md).
+Historical findings and release numbers remain dated records, not claims about
+the current source. Links are maintained so those records remain navigable;
+current reliability and verification are described in the
+[visual guide](../architecture_diagram.md#21-reliability-and-delivery).
 
 | File | Title | What it is |
 |---|---|---|

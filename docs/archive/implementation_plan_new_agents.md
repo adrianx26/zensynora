@@ -1,6 +1,6 @@
 # ZenSynora Implementation Plan: New Agents & Features
 
-> **Archived on 2026-10-13 (v0.7.0).** Implementation plan for new agents. Kept for history; it describes the project at the time it was written and may not match the current code. Current documentation: [docs/README.md](../../README.md).
+> **Archived on 2026-10-13 (v0.7.0).** Implementation plan for new agents. Kept for history; it describes the project at the time it was written and may not match the current code. Current documentation: [docs/README.md](../README.md).
 
 ## Overview
 

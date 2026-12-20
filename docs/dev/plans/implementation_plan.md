@@ -9,7 +9,7 @@ This document provides detailed code changes needed for the top optimizations.
 ## 1. HTTP Connection Pooling for LLM Providers
 
 ### Problem
-Currently, `httpx.AsyncClient()` is created fresh for each request in [`myclaw/provider.py`](myclaw/provider.py:470). This creates connection overhead.
+At the time of this plan, `httpx.AsyncClient()` was created fresh for each request in [`myclaw/provider.py`](https://github.com/adrianx26/zensynora/blob/main/myclaw/provider.py). This created connection overhead; the link points to the current module, not the historical line number.
 
 ### Solution
 Create a shared async HTTP client with connection pooling.

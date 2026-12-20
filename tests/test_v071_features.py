@@ -864,7 +864,12 @@ def test_stale_release_is_detected(tmp_path, monkeypatch):
     for d, v in ((old, "0.7.0"), (new, "9.9.9")):
         d.mkdir(parents=True)
         (d / "pyproject.toml").write_text(f'[project]\nname = "x"\nversion = "{v}"\n')
-    (base / "source").symlink_to(new)
+    try:
+        (base / "source").symlink_to(new, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("directory symlinks require Windows developer mode or privilege")
+        raise
     monkeypatch.setattr(paths, "install_root", lambda: old)
     monkeypatch.setattr(paths, "install_base", lambda: base)
     info = paths.stale_release()

@@ -1,6 +1,6 @@
 # Knowledge base — module and function map
 
-> **Applies to v0.8.8 · Updated 2026-12-17.**
+> **Release information:** [documentation index](README.md). **Updated 2026-12-17.**
 > Companion to the [knowledge base guide](knowledge_base_guide.md). Every box
 > names the source module and the functions it exposes, so you can jump from
 > the picture to the code. Package root: `myclaw/knowledge/`.
@@ -10,7 +10,7 @@
 1. [Full lifecycle](#1-full-lifecycle)
 2. [Assimilation URL depth](#2-assimilation-url-depth)
 3. [Module dependency layers](#3-module-dependency-layers)
-4. [Module → function reference](#4-module--function-reference)
+4. [Module → function reference](#4-module-function-reference)
 5. [Where data lives](#5-where-data-lives)
 6. [Materialized overview lifecycle](#6-materialized-overview-lifecycle)
 

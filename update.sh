@@ -16,12 +16,23 @@
 # atomically. Any failure leaves the previous version active.
 #
 # Requirements are checked first: Python 3.11.5+ with venv/pip (else: the apt /
-# dnf command to run), 1.5 GB free disk, and Node.js 20.19+ for the web UI —
+# dnf command to run), 1.5 GB free disk, and a supported Node.js for the web UI —
 # when no usable node/npm is found, Node.js 22 is downloaded from nodejs.org
 # into ~/.local/share/zensynora/node (no sudo).
 set -euo pipefail
 
-HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+[[ "$(uname -s)" == Linux* ]] || {
+    echo "The managed updater supports Linux/WSL only; on macOS update the checkout and rerun install.sh." >&2
+    exit 1
+}
+
+SOURCE="${BASH_SOURCE[0]}"
+while [[ -L "$SOURCE" ]]; do
+    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+    SOURCE="$(readlink "$SOURCE")"
+    [[ "$SOURCE" == /* ]] || SOURCE="$DIR/$SOURCE"
+done
+HERE="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 
 PYTHON=""
 for cand in "${ZENSYNORA_PYTHON:-}" python3 python3.14 python3.13 python3.12 python3.11; do

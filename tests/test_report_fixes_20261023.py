@@ -7,6 +7,7 @@
 """
 import asyncio
 import json
+import shutil
 import sys
 
 import pytest
@@ -62,6 +63,8 @@ def test_unsafe_chains_are_refused(cmd, why):
     assert why in str(e.value)
 
 
+@pytest.mark.skipif(any(shutil.which(cmd) is None for cmd in ("ls", "grep", "cat", "echo", "pwd", "wc")),
+                    reason="this execution test requires external POSIX utilities")
 def test_chains_run_without_a_shell(ws):
     from myclaw.tools import shell
 
@@ -72,6 +75,8 @@ def test_chains_run_without_a_shell(ws):
     assert str(ws) in out and out.strip().endswith("1")
 
 
+@pytest.mark.skipif(any(shutil.which(cmd) is None for cmd in ("ls", "grep")),
+                    reason="this execution test requires external POSIX utilities")
 def test_async_shell_runs_chains(ws, monkeypatch):
     from myclaw.tools import core
 

@@ -210,6 +210,7 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
   const [audit, setAudit] = useState<{ jobId: string; text: string } | null>(null);
   const aiRequest = useRef(0);
   const runsRequest = useRef(0);
+  const runsScope = useRef<{ id: string; controller: AbortController } | null>(null);
 
   const loadJobs = useCallback(async () => {
     try {
@@ -221,22 +222,23 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
   }, []);
 
   const loadRuns = useCallback(async (id: string) => {
+    const scope = runsScope.current;
+    if (!scope || scope.id !== id) return;
     const request = ++runsRequest.current;
     try {
       const [res, reviewData] = await Promise.all([
-        api<{ runs: JobRun[] }>(`/api/jobs/${id}/runs?limit=50`),
-        api<{ reviews: JobReview[] }>(`/api/jobs/${id}/reviews`),
+        api<{ runs: JobRun[] }>(`/api/jobs/${id}/runs?limit=50`, { signal: scope.controller.signal }),
+        api<{ reviews: JobReview[] }>(`/api/jobs/${id}/reviews`, { signal: scope.controller.signal }),
       ]);
-      if (request === runsRequest.current) {
+      if (!scope.controller.signal.aborted && request === runsRequest.current) {
         setRuns(res.runs);
         setReviews(reviewData.reviews);
       }
     } catch (e) {
-      if (request === runsRequest.current) setNotice({ kind: 'error', text: (e as Error).message });
+      if (!scope.controller.signal.aborted && request === runsRequest.current) setNotice({ kind: 'error', text: (e as Error).message });
     }
   }, []);
 
-  /* eslint-disable react-hooks/set-state-in-effect -- data loading on mount / selection */
   useEffect(() => {
     loadJobs();
     api<ModelsOverview>('/api/models').then(m => {
@@ -256,12 +258,19 @@ const JobsView: React.FC<Props> = ({ agents, channels }) => {
   }, [anyRunning, selected, loadJobs, loadRuns]);
 
   useEffect(() => {
+    const requests = runsRequest;
+    const scopes = runsScope;
+    const scope = selected ? { id: selected, controller: new AbortController() } : null;
+    scopes.current = scope;
     setRuns([]);
     setReviews([]);
     if (selected) loadRuns(selected);
-    return () => { runsRequest.current++; };
+    return () => {
+      scope?.controller.abort();
+      requests.current++;
+      if (scopes.current === scope) scopes.current = null;
+    };
   }, [selected, loadRuns]);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   const job = jobs.find(j => j.id === selected) || null;
   const listGroups: Record<JobsListTab, Job[]> = {

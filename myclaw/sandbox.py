@@ -1,13 +1,9 @@
-"""
-Enhanced Security Sandbox
+"""Legacy source checks and best-effort runner for trusted Python code.
 
-Provides comprehensive security isolation for code execution:
-- Process isolation with resource limits
-- Restricted file system access
-- Network sandboxing
-- Execution time limits
-- Sandboxed imports
-- Security audit logging
+This module does not provide an OS security boundary. Its source checks are
+heuristics and its subprocess limits are platform-dependent. Untrusted tools
+must use ``myclaw.tools.tool_sandbox``; secure execution is refused here by
+default.
 """
 
 import asyncio
@@ -38,7 +34,7 @@ SANDBOX_DIR.mkdir(parents=True, exist_ok=True)
 
 @dataclass
 class SecurityPolicy:
-    """Security policy for sandbox execution."""
+    """Legacy best-effort limits; these settings do not isolate untrusted code."""
     max_memory_mb: int = 256
     max_cpu_percent: int = 50
     max_execution_seconds: int = 30
@@ -74,15 +70,11 @@ class AuditEntry:
 
 
 class SecuritySandbox:
-    """Enhanced security sandbox for code execution.
-    
-    Features:
-    - Process-level isolation
-    - Resource limits (CPU, memory, time)
-    - File system restrictions
-    - Network access control
-    - Sandboxed imports
-    - Security audit logging
+    """Legacy validator plus an opt-in subprocess runner for trusted code.
+
+    ``validate_code`` is a source heuristic, not enforcement. ``execute_code``
+    refuses untrusted code unless a caller explicitly marks it trusted. For
+    untrusted tools, use the OS-isolated runner in ``myclaw.tools.tool_sandbox``.
     """
     
     DEFAULT_POLICY = SecurityPolicy(
@@ -138,7 +130,7 @@ class SecuritySandbox:
         logger.debug(f"Sandbox audit: {event_type} - {severity}")
     
     def validate_code(self, code: str) -> List[str]:
-        """Validate code for security issues before execution.
+        """Return heuristic warnings for suspicious source; this is not a boundary.
         
         Args:
             code: Python code to validate
@@ -186,30 +178,45 @@ class SecuritySandbox:
         self,
         code: str,
         timeout: Optional[int] = None,
-        capture_output: bool = True
+        capture_output: bool = True,
+        *,
+        trusted: bool = False,
     ) -> ExecutionResult:
-        """Execute code in a secure sandbox.
+        """Run explicitly trusted code in a best-effort child process.
         
         Args:
             code: Python code to execute
-            timeout: Execution timeout in seconds
+            timeout: Execution deadline, capped by the configured policy limit.
             capture_output: Whether to capture stdout/stderr
+            trusted: Must be true; this runner is not safe for untrusted code.
             
         Returns:
             ExecutionResult with execution details
         """
         import time
         start_time = time.time()
-        
-        violations = self.validate_code(code)
-        if violations:
-            self._log_audit("security_violation", {"violations": violations}, "WARNING")
+
+        if not trusted:
+            logger.warning("Refusing untrusted execution through the legacy SecuritySandbox")
+            try:
+                self._log_audit(
+                    "untrusted_execution_refused",
+                    {"reason": "legacy runner does not isolate untrusted code"},
+                    "WARNING",
+                )
+            except Exception:
+                logger.warning("Could not persist sandbox refusal audit event", exc_info=True)
             return ExecutionResult(
                 success=False,
-                error=f"Security violations found: {', '.join(violations)}",
-                sandbox_violations=violations
+                error=(
+                    "Legacy SecuritySandbox does not isolate untrusted code. "
+                    "Use myclaw.tools.tool_sandbox for untrusted tools."
+                ),
             )
-        
+
+        policy_timeout = max(1, min(3600, int(self._policy.max_execution_seconds)))
+        timeout = policy_timeout if timeout is None else max(1, min(int(timeout), policy_timeout))
+
         with tempfile.TemporaryDirectory(dir=SANDBOX_DIR) as tmpdir:
             script_path = Path(tmpdir) / "sandbox_script.py"
             
@@ -217,12 +224,14 @@ class SecuritySandbox:
             script_path.write_text(sandbox_wrapper, encoding="utf-8")
             
             try:
-                process = self._run_in_sandbox(script_path, timeout, tmpdir)
-                self._active_executions[str(script_path)] = process
-                
-                stdout, stderr = process.communicate()
-                
-                del self._active_executions[str(script_path)]
+                process = self._run_in_sandbox(script_path, timeout, tmpdir, capture_output)
+                execution_id = str(script_path)
+                self._active_executions[execution_id] = process
+
+                try:
+                    stdout, stderr = process.communicate(timeout=timeout)
+                finally:
+                    self._active_executions.pop(execution_id, None)
                 
                 execution_time = time.time() - start_time
                 
@@ -244,6 +253,7 @@ class SecuritySandbox:
                 )
                 
             except subprocess.TimeoutExpired:
+                self._terminate_process(process)
                 self._log_audit("execution_timeout", {"timeout": timeout}, "WARNING")
                 return ExecutionResult(
                     success=False,
@@ -264,53 +274,8 @@ class SecuritySandbox:
                     pass
     
     def _create_sandbox_wrapper(self, code: str) -> str:
-        """Create sandboxed wrapper code."""
-        blocked_repr = "{" + ", ".join(repr(m) for m in self._policy.blocked_modules) + "}"
-        return f'''"""Sandboxed execution wrapper."""
-
-import sys
-import os
-
-# Sandbox restrictions
-sys.path = []
-os.chdir("{SANDBOX_DIR}")
-
-# Block dangerous imports
-class SandboxedImporter:
-    def find_module(self, name, path=None):
-        blocked = {blocked_repr}
-        if name in blocked:
-            raise ImportError(f"Module {{name}} is blocked in sandbox")
-        return None
-
-# Install sandbox importer
-import builtins
-_original_import = builtins.__import__
-def _sandboxed_import(name, *args, **kwargs):
-    blocked = {blocked_repr}
-    if name in blocked:
-        raise ImportError(f"Module {{name}} is blocked in sandbox")
-    return _original_import(name, *args, **kwargs)
-
-# Block network operations
-import socket
-_original_socket = socket.socket
-class _RestrictedSocket:
-    def __init__(self, *args, **kwargs):
-        if not self._policy.allow_network:
-            raise OSError("Network access blocked in sandbox")
-        super().__init__(*args, **kwargs)
-
-# Apply restrictions
-builtins.__import__ = _sandboxed_import
-
-# User code execution
-try:
-{self._indent_code(code, 4)}
-except Exception as e:
-    print(f"Error: {{e}}", file=sys.stderr)
-    sys.exit(1)
-'''
+        """Return trusted source unchanged; no Python-level filter is a sandbox."""
+        return code
     
     def _indent_code(self, code: str, spaces: int) -> str:
         """Indent code by specified spaces."""
@@ -324,53 +289,75 @@ except Exception as e:
         self,
         script_path: Path,
         timeout: Optional[int],
-        tmpdir: str
+        tmpdir: str,
+        capture_output: bool = True,
     ) -> subprocess.Popen:
-        """Run script in sandbox with resource limits."""
-        timeout = timeout or self._policy.max_execution_seconds
+        """Run trusted script with best-effort platform resource limits."""
         
         env = os.environ.copy()
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         env["PYTHONPATH"] = ""
         
-        process = subprocess.Popen(
+        options: Dict[str, Any] = {}
+        if os.name == "nt":
+            options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            options["start_new_session"] = True
+            if resource is not None:
+                options["preexec_fn"] = lambda: self._set_resource_limits(timeout)
+        return subprocess.Popen(
             [sys.executable, str(script_path)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stdout=subprocess.PIPE if capture_output else subprocess.DEVNULL,
+            stderr=subprocess.PIPE if capture_output else subprocess.DEVNULL,
             cwd=tmpdir,
             env=env,
-            preexec_fn=self._set_resource_limits if (hasattr(os, "setrlimit") and resource is not None) else None
+            **options,
         )
-        
-        return process
-    
-    def _set_resource_limits(self):
-        """Set resource limits for the subprocess."""
+
+    def _set_resource_limits(self, timeout: Optional[int] = None):
+        """Apply best-effort Unix resource limits to trusted child code."""
         if resource is None:
             return
         try:
-            max_mem = self._policy.max_memory_mb * 1024 * 1024
+            max_mem = max(1, self._policy.max_memory_mb) * 1024 * 1024
             resource.setrlimit(resource.RLIMIT_AS, (max_mem, max_mem))
-            
+            cpu_seconds = max(1, int(timeout or self._policy.max_execution_seconds))
             resource.setrlimit(
                 resource.RLIMIT_CPU,
-                (self._policy.max_execution_seconds, self._policy.max_execution_seconds)
+                (cpu_seconds, cpu_seconds)
             )
-            
-            resource.setrlimit(
-                resource.RLIMIT_NPROC,
-                (self._policy.max_processes, self._policy.max_processes)
-            )
+            if hasattr(resource, "RLIMIT_NPROC"):
+                max_processes = max(1, self._policy.max_processes)
+                resource.setrlimit(resource.RLIMIT_NPROC, (max_processes, max_processes))
+            if hasattr(resource, "RLIMIT_FSIZE"):
+                max_file_size = max(1, self._policy.max_file_size_mb) * 1024 * 1024
+                resource.setrlimit(resource.RLIMIT_FSIZE, (max_file_size, max_file_size))
         except Exception as e:
             logger.warning(f"Failed to set resource limits: {e}")
+
+    @staticmethod
+    def _terminate_process(process: subprocess.Popen) -> None:
+        """Stop and reap a timed-out child, including its POSIX process group."""
+        try:
+            if process.poll() is None:
+                if os.name != "nt":
+                    os.killpg(process.pid, signal.SIGKILL)
+                else:
+                    process.kill()
+            process.communicate(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            try:
+                process.kill()
+                process.communicate(timeout=5)
+            except Exception:
+                pass
     
     def terminate_all(self) -> int:
         """Terminate all active sandboxed executions."""
         count = 0
         for path, process in list(self._active_executions.items()):
             try:
-                process.terminate()
-                process.wait(timeout=5)
+                self._terminate_process(process)
                 count += 1
             except Exception:
                 try:
@@ -417,13 +404,15 @@ except Exception as e:
 
 
 class SandboxedFunction:
-    """Decorator to run a function in sandbox.
+    """Legacy decorator retained for compatibility; invocations fail closed.
     
     Usage:
         @SandboxedFunction(max_time=5)
         def dangerous_operation(data):
-            # Run in sandbox
-            pass
+            ...
+
+    The implementation cannot transfer a function and its closure safely to
+    the child process. Use ``myclaw.tools.tool_sandbox`` for untrusted tools.
     """
     
     def __init__(
@@ -467,7 +456,7 @@ def create_sandbox(
     max_time_seconds: int = 30,
     allow_network: bool = False
 ) -> SecuritySandbox:
-    """Create a configured security sandbox.
+    """Create a configured legacy source checker and trusted-code runner.
     
     Args:
         max_memory_mb: Maximum memory in MB
@@ -475,7 +464,7 @@ def create_sandbox(
         allow_network: Whether to allow network access
         
     Returns:
-        Configured SecuritySandbox instance
+        Configured legacy runner. It is not safe for untrusted code.
     """
     policy = SecurityPolicy(
         max_memory_mb=max_memory_mb,
@@ -490,7 +479,7 @@ async def execute_in_sandbox(
     timeout: int = 30,
     **kwargs
 ) -> ExecutionResult:
-    """Async wrapper for sandbox execution.
+    """Async wrapper for the legacy runner; refuses untrusted code by default.
     
     Args:
         code: Python code to execute

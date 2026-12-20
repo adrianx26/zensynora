@@ -25,11 +25,12 @@
 </div>
 <div class="diagram-card">
   <h2 class="diagram-title">Architecture</h2>
-
+  <p class="diagram-desc">The browser loads major views on demand. Chat reconciles live events with cancelled/restarted history requests, and Costs retains its last successful results when a refresh fails. Generated tools run in a separate process; Linux Landlock pr</p>
   <div class="mermaid">flowchart LR
     ui[&quot;Web UI · terminal · Telegram · WhatsApp · MCP&quot;] --&gt; agent[&quot;Agents&lt;br/&gt;router · context · tools&quot;]
     agent --&gt; llm[&quot;LLM providers&lt;br/&gt;local or cloud&quot;]
-    agent --&gt; tools[&quot;121 tools&lt;br/&gt;sandboxed&quot;]
+    agent --&gt; tools[&quot;Built-in tools + isolated TOOLBOX process&lt;br/&gt;Landlock on Linux · audit-hook limits elsewhere&quot;]
+    agent --&gt; cache[&quot;Semantic response cache&lt;br/&gt;same model, system prompt and conversation&quot;]
     agent &lt;--&gt; state[(&quot;~/.myclaw&lt;br/&gt;memory · knowledge · config&quot;)]
     agent &lt;--&gt; agent2[&quot;other agents&lt;br/&gt;delegation · swarms&quot;]
     jobs[&quot;Jobs&lt;br/&gt;schedule · score · bench&quot;] --&gt; agent

@@ -1,6 +1,6 @@
 # ZenSynora Architecture
 
-> **Current release: v0.8.8** (2026-12-17: secure parser/network lock floors;
+> **Release information:** [documentation index](README.md). (2026-12-17: secure parser/network lock floors;
 > 2026-12-13: revisioned knowledge statistics,
 > worker graph layout and lazy Knowledge views; 2026-11-29: assimilation runs as a background
 > job that never blocks the Web UI, judges its own research and takes a batch;
@@ -19,7 +19,7 @@
 > self-update (0.7.1); test inventory recounted. **0.8.1:** Telegram bot
 > fixed and able to run inside the Web UI (`web/telegram_api.py`).
 > **Audience:** contributors and operators. For end-user docs see
-> [`README.md`](../README.md). Sprint history:
+> [project README](https://github.com/adrianx26/zensynora#readme). Sprint history:
 > [`archive/SPRINTS_SUMMARY.md`](archive/SPRINTS_SUMMARY.md).
 
 This document is a high-level map of the codebase and how the modules
@@ -139,8 +139,10 @@ updater/                     # Safe updates: side-by-side releases, backups,
                              # progress.py: structured step events; protocol 6 (CLI no-backup override)
 
 webui/src/
-├── App.tsx                  # Shell: channels + agents sidebar, navigation, live health
-├── api.ts                   # Backend helpers and shared types
+├── App.tsx                  # Lazy-loaded views, crash-reporting boundary, sidebar + health
+├── api.ts                   # Authenticated helpers, same-origin proxy URLs, shared types
+├── chatHistory.ts           # Replay buffered live events over the current history snapshot
+├── costs.ts                 # Shared authenticated cost requests with cancellation
 ├── colors.ts                # Stable colour per agent [0.7.1]
 ├── updates.ts               # Update status type, restart-and-wait helper [0.7.4]
 ├── latency.ts               # Latency levels of the model test (green/amber/red) [0.8.1]
@@ -170,7 +172,7 @@ webui/src/
     ├── CostDashboard.tsx    # Cost dashboard [Sprint 3]
     └── TypewriterText.tsx   # Token-level streaming UI [Sprint 11]
 
-tests/                       # 730 tests (pytest --collect-only, 2026-10-18)
+tests/                       # Isolated pytest suites; collect the current inventory below
 ├── fixtures/fake_telegram_api.py # Local fake Telegram Bot API server [0.8.1]
 ├── test_chat_message_actions.py # Copy/edit/delete/regenerate chat messages [0.8.1]
 ├── test_doctor_report.py    # Doctor checks, report, errors viewer, downloads [0.8.1]
@@ -328,14 +330,39 @@ one copy of a bot to receive updates.
 ### `webui/src/components/CostDashboard.tsx`
 * Self-contained React component; no external chart library.
 * Fetches `/api/v1/costs/{summary,by-provider,by-model,timeline}` (all
-  added in Sprint 3) and refreshes every 60 s.
+  added in Sprint 3) through the shared authenticated helper.
+* Schedules the next refresh 60 s after the previous batch settles; retains
+  successful data on failure and aborts owned requests on unmount/key change.
+
+### Execution, state and API consistency
+
+* Docker and WSL use shared `backends.base.run_argv`: argument-based host
+  processes, deadlines, and bounded timeout/cancellation cleanup. Transfers
+  stage to temporary files before replacing destinations.
+* `tools/tool_sandbox.py` runs reviewed TOOLBOX source in `_tool_runner.py`.
+  Linux Landlock provides OS restrictions when available; other platforms
+  have best-effort audit-hook restrictions, not an equivalent OS sandbox.
+  Legacy `sandbox.SecuritySandbox` requires explicit `trusted=True`.
+* `config_encryption.py` uses one validated key resolution order for encryption
+  and decryption: environment, keyring, key file. Accepted `base64:` prefixes
+  are normalized; malformed stored files are not silently replaced.
+* Semantic similarity requires the same model and request-context fingerprint.
+  Legacy cache entries without a fingerprint are exact-match only.
+* Knowledge-space permission/missing/invalid-role failures return HTTP
+  403/404/422, and unavailable MFA returns HTTP 503 with `detail`, not a
+  serialized tuple under HTTP 200.
+* Rule approval fingerprints exact bytes, while parsing accepts LF and CRLF.
+  Backup restore rejects symlink and Windows-junction destinations before
+  modifying user data.
+* Built wheels contain both `myclaw` and `updater`; managed migrations execute
+  the updater from the newly installed release environment.
 
 ---
 
 ## 4. Optional dependency posture
 
 Install optional packages into the activated project virtual environment;
-see the [README installation guide](../README.md#quick-start). Do not run
+see the [README installation guide](https://github.com/adrianx26/zensynora#quick-start). Do not run
 these commands against Debian/Ubuntu system Python (PEP 668).
 
 Every advanced feature with an external dep degrades gracefully:
@@ -378,10 +405,10 @@ Install all extras: `python -m pip install 'zensynora[all]'`.
 
 ## 6. Test inventory
 
-**Current inventory: 2,042 tests collected** on 2026-11-29 for v0.8.6 with
-`pytest --collect-only -q -o addopts=""`. Collection does not mean all tests
-passed. The maintenance validation ran 123 targeted tests successfully;
-four known baseline/platform cases were excluded.
+Get the current inventory with `pytest --collect-only -q -o addopts=""`.
+Collection does not mean all tests passed. CI runs the portable suite on
+Linux and Windows, with separate integration checks for platform-specific
+update/rollback behavior and opt-in live provider tests.
 
 The table below is the retained historical suite snapshot, not the current
 total.

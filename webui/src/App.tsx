@@ -8,24 +8,38 @@ import React, { useCallback, useEffect, useState } from 'react';
 import './index.css';
 import ChatView from './components/ChatView';
 import { agentColor } from './colors';
-import SettingsView from './components/SettingsView';
-import ToolsView from './components/ToolsView';
-import DoctorView from './components/DoctorView';
-import CostDashboard from './components/CostDashboard';
-import ModelsView from './components/ModelsView';
-import JobsView from './components/JobsView';
-import BackupsView from './components/BackupsView';
-import ChannelsView from './components/ChannelsView';
-import UpdatesView from './components/UpdatesView';
-import SkillsView from './components/SkillsView';
-import RulesView from './components/RulesView';
-import EvolveView from './components/EvolveView';
-import CustomizeView from './components/CustomizeView';
 import { restartServer } from './updates';
-import { ADMIN_KEY_EVENT, api, getAdminKey, getApiBase, type AgentInfo, type Channel, type SystemHealth } from './api';
+import { ADMIN_KEY_EVENT, api, type AgentInfo, type Channel, type SystemHealth } from './api';
 import { restartApp } from './updates';
+import { reportCrash } from './crashReport';
 
 const KnowledgeView = React.lazy(() => import('./components/KnowledgeView'));
+const SettingsView = React.lazy(() => import('./components/SettingsView'));
+const ToolsView = React.lazy(() => import('./components/ToolsView'));
+const DoctorView = React.lazy(() => import('./components/DoctorView'));
+const CostDashboard = React.lazy(() => import('./components/CostDashboard'));
+const ModelsView = React.lazy(() => import('./components/ModelsView'));
+const JobsView = React.lazy(() => import('./components/JobsView'));
+const BackupsView = React.lazy(() => import('./components/BackupsView'));
+const ChannelsView = React.lazy(() => import('./components/ChannelsView'));
+const UpdatesView = React.lazy(() => import('./components/UpdatesView'));
+const SkillsView = React.lazy(() => import('./components/SkillsView'));
+const RulesView = React.lazy(() => import('./components/RulesView'));
+const EvolveView = React.lazy(() => import('./components/EvolveView'));
+const CustomizeView = React.lazy(() => import('./components/CustomizeView'));
+
+export class ViewErrorBoundary extends React.Component<React.PropsWithChildren, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    reportCrash(error, info.componentStack || '');
+  }
+  render() {
+    return this.state.failed
+      ? <div role="alert" className="notice error">Unable to load this view. Try reloading the page.</div>
+      : this.props.children;
+  }
+}
 
 type View = 'chat' | 'channels' | 'models' | 'jobs' | 'skills' | 'rules' | 'knowledge' | 'evolve' | 'customize' | 'backups' | 'updates' | 'settings' | 'costs' | 'tools' | 'doctor';
 const VIEWS: View[] = ['chat', 'channels', 'models', 'jobs', 'skills', 'rules', 'knowledge', 'evolve', 'customize', 'backups', 'updates', 'settings', 'costs', 'tools', 'doctor'];
@@ -357,6 +371,8 @@ function App() {
           )}
           {error && <div className="notice error">{error} <button className="ghost-btn" onClick={() => setError(null)}>×</button></div>}
 
+          <ViewErrorBoundary key={view}>
+          <React.Suspense fallback={<div role="status" className="muted" style={{ padding: 24 }}>Loading {VIEW_TITLES[view]}…</div>}>
           {view === 'chat' && (
             <ChatView key={channelId} channelId={channelId} agents={agents} onChannelChanged={loadChannels} onOpenSettings={() => go('settings')} onAgentsChanged={loadAgents} />
           )}
@@ -366,11 +382,7 @@ function App() {
           {view === 'updates' && <UpdatesView />}
           {view === 'skills' && <SkillsView />}
           {view === 'rules' && <RulesView onChanged={loadHealth} />}
-          {view === 'knowledge' && (
-            <React.Suspense fallback={<div className="muted" style={{ padding: 24 }}>Loading Knowledge…</div>}>
-              <KnowledgeView />
-            </React.Suspense>
-          )}
+          {view === 'knowledge' && <KnowledgeView />}
           {view === 'customize' && <CustomizeView />}
           {view === 'evolve' && <EvolveView onOpenModels={() => go('models')} onOpenJobs={() => go('jobs')} onOpenUpdates={() => go('updates')} />}
           {view === 'backups' && <BackupsView onRestored={() => { loadAgents(); loadChannels(); loadHealth(); }} />}
@@ -379,9 +391,11 @@ function App() {
           {view === 'doctor' && <DoctorView />}
           {view === 'costs' && (
             <div className="settings-view"><div className="settings-body">
-              <CostDashboard apiBase={getApiBase()} apiKey={getAdminKey() || undefined} />
+              <CostDashboard />
             </div></div>
           )}
+          </React.Suspense>
+          </ViewErrorBoundary>
         </div>
       </div>
     </div>

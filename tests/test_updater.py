@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import tarfile
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -35,7 +36,62 @@ def _ctx(lay, **opts) -> Context:
     return Context(layout=lay, state=State.load(lay.state_file), opts=Options(**opts), stamp="20260101T000000")
 
 
+def test_sdist_manifest_includes_hashed_dependency_lock():
+    root = Path(__file__).resolve().parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    sdist_files = project["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]
+
+    assert "/requirements-lock.txt" in sdist_files
+    assert (root / "requirements-lock.txt").is_file()
+
+
 # ── pipeline ─────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("locked", [False, True])
+def test_build_release_installs_locked_core_and_checks_dependencies(tmp_path, monkeypatch, locked):
+    ctx = _ctx(_layout(tmp_path), skip_webui=True)
+    ctx.new_dir = _release(tmp_path / "release", "1.0.0")
+    ctx.extra["build_python"] = "build-python"
+    if locked:
+        (ctx.new_dir / "requirements-lock.txt").write_text("locked requirements")
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append([str(part) for part in command])
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(steps, "sh", run)
+    monkeypatch.setattr(steps.BuildRelease, "_keep_optional_packages",
+                        lambda self, ctx, pip: calls.append(["restore-extras"]))
+    steps.BuildRelease().run(ctx)
+    if locked:
+        core = [call for call in calls if "--require-hashes" in call]
+        assert len(core) == 2
+        assert core[0] == core[1]
+        assert calls.index(core[0]) < calls.index(["restore-extras"])
+        assert calls[-2] == core[1]
+        assert any("--no-deps" in call and "-e" in call for call in calls)
+    else:
+        assert not any("--require-hashes" in call for call in calls)
+        assert any(str(ctx.new_dir / "requirements.txt") in call and "-e" in call for call in calls)
+    assert calls[-1][-1] == "check"
+
+
+def test_build_release_propagates_dependency_check_failure(tmp_path, monkeypatch):
+    ctx = _ctx(_layout(tmp_path), skip_webui=True)
+    ctx.new_dir = _release(tmp_path / "release", "1.0.0")
+    ctx.extra["build_python"] = "build-python"
+
+    def run(command, **kwargs):
+        if command[-1] == "check":
+            raise UpdateError("incompatible installed dependencies")
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(steps, "sh", run)
+    monkeypatch.setattr(steps.BuildRelease, "_keep_optional_packages", lambda *args: None)
+    with pytest.raises(UpdateError, match="incompatible installed dependencies"):
+        steps.BuildRelease().run(ctx)
+
+
 class _Rec(Step):
     def __init__(self, name, log, fail=False):
         self.name, self.log, self.fail = name, log, fail
@@ -151,7 +207,8 @@ def test_backup_and_restore_roundtrip(tmp_path):
     bdir = create_backup(lay, "t")
     manifest = json.loads((bdir / "manifest.json").read_text())
     assert "user-data.tar.gz" in manifest["files"]
-    assert oct(bdir.stat().st_mode & 0o777) == "0o700"
+    if os.name == "posix":  # Windows does not enforce POSIX permission bits.
+        assert oct(bdir.stat().st_mode & 0o777) == "0o700"
 
     (lay.data_dir / "config.json").write_text("{CORRUPT")
     restore_backup(lay, bdir, take_safety_copy=False)
@@ -245,7 +302,8 @@ def test_migrations_run_once_and_are_recorded(tmp_path):
     first = run_pending(data, "0.6.0")
     assert "0001_data_layout" in first
     assert (data / "knowledge").is_dir()
-    assert oct((data / "config.json").stat().st_mode & 0o777) == "0o600"
+    if os.name == "posix":
+        assert oct((data / "config.json").stat().st_mode & 0o777) == "0o600"
     assert run_pending(data, "0.6.0") == []
     assert pending(data) == []
     assert read_ledger(data)["applied"][0]["app_version"] == "0.6.0"
@@ -273,6 +331,7 @@ def test_fetch_from_dir_and_version_policy(tmp_path):
 
 
 # ── activation / adoption ────────────────────────────────────────────────────
+@pytest.mark.skipif(os.name != "posix", reason="managed updater activation uses POSIX symlinks")
 def test_adopts_legacy_install_and_rollback_restores_it(tmp_path):
     lay = _layout(tmp_path)
     _release(lay.source, "0.5.0")
@@ -290,6 +349,7 @@ def test_adopts_legacy_install_and_rollback_restores_it(tmp_path):
     assert not lay.source.is_symlink() and (lay.source / ".env").read_text() == "X=1"
 
 
+@pytest.mark.skipif(os.name != "posix", reason="managed updater activation uses POSIX symlinks")
 def test_switch_between_releases_is_atomic_symlink(tmp_path):
     lay = _layout(tmp_path)
     a = _release(lay.releases / "a", "1.0.0")
@@ -300,6 +360,7 @@ def test_switch_between_releases_is_atomic_symlink(tmp_path):
 
 
 # ── pruning ──────────────────────────────────────────────────────────────────
+@pytest.mark.skipif(os.name != "posix", reason="managed updater activation uses POSIX symlinks")
 def test_prune_keeps_current_and_rollback_target(tmp_path):
     lay = _layout(tmp_path)
     rels = []

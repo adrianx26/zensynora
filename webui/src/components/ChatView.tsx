@@ -8,7 +8,7 @@
 //   answer streams into its own bubble.
 // * role "event" messages are agent-to-agent activity. They are shown inline
 //   as compact cards and, filtered, in the Activity panel on the right.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import TypewriterText from './TypewriterText';
 import AgentModelMenu from './AgentModelMenu';
 import { MessageActions, MessageBody, MessageEditor } from './MessageActions';
@@ -16,6 +16,7 @@ import { copyText } from '../clipboard';
 import { api, authHeaders, getApiBase, websocketUrl, type AgentInfo, type Channel, type ChatMsg } from '../api';
 import { agentColor } from '../colors';
 import { ACTIVITY_MODES, groupMessages, loadActivityMode, saveActivityMode, summarizeEvents, type ActivityMode } from '../chatEvents';
+import { applyHistoryEvent, reconcileHistory, type HistoryEvent } from '../chatHistory';
 
 interface Props {
   channelId: string;
@@ -24,6 +25,19 @@ interface Props {
   onOpenSettings: () => void;
   onAgentsChanged?: () => void;
 }
+
+type ActivityEvent = {
+  type: 'tool_start' | 'tool_end' | 'delegation_start' | 'delegation_end' | 'job_run' | 'agent_created';
+  channel?: string; tool?: string; agent?: string; from?: string; message_id?: number; ts: number;
+  [key: string]: unknown;
+};
+type SocketEvent = HistoryEvent
+  | { type: 'hello'; channel: Channel; busy: boolean; mfa_required: boolean }
+  | { type: 'channel'; channel: Channel }
+  | { type: 'mfa_ok' | 'turn_end' }
+  | { type: 'turn_start'; agents: string[] }
+  | { type: 'error'; error: string }
+  | ActivityEvent;
 
 const REPLY_MODES: { id: Channel['reply_mode']; label: string; help: string }[] = [
   { id: 'lead', label: 'Lead answers', help: 'The first member answers; others only when @mentioned.' },
@@ -99,7 +113,7 @@ function EventGroup({ events }: { events: ChatMsg[] }) {
 const ChatView: React.FC<Props> = ({ channelId, agents, onChannelChanged, onOpenSettings, onAgentsChanged }) => {
   const [channel, setChannel] = useState<Channel | null>(null);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
-  const [live, setLive] = useState<Record<string, any>[]>([]); // transient tool_start etc.
+  const [live, setLive] = useState<ActivityEvent[]>([]); // transient tool_start etc.
   const [input, setInput] = useState('');
   const [status, setStatus] = useState<'connecting' | 'open' | 'closed'>('connecting');
   const [busy, setBusy] = useState(false);
@@ -121,66 +135,95 @@ const ChatView: React.FC<Props> = ({ channelId, agents, onChannelChanged, onOpen
   const retry = useRef(0);
   const stickToBottom = useRef(true);
 
-  // ── load history ──────────────────────────────────────────────────────────
-  const loadHistory = useCallback(async () => {
-    try {
-      const res = await api<{ channel: Channel; messages: ChatMsg[] }>(`/api/channels/${encodeURIComponent(channelId)}/messages?limit=200`);
-      setChannel(res.channel);
-      setMessages(res.messages);
-      setError(null);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, [channelId]);
-
   // ── socket ────────────────────────────────────────────────────────────────
   useEffect(() => {
     let closed = false;
+    const lifetime = new AbortController();
+    let history: AbortController | null = null;
+    let buffered: HistoryEvent[] | null = null;
+    let channelRevision = 0;
     let ws: WebSocket;
     let ping: ReturnType<typeof setInterval>;
     let timer: ReturnType<typeof setTimeout>;
     setMessages([]);
     setLive([]);
     setWorking([]);
-    loadHistory();
+    retry.current = 0;
+    const updateMessages = (event: HistoryEvent) => {
+      buffered?.push(event);
+      setMessages(prev => applyHistoryEvent(prev, event));
+    };
+
+    const loadHistory = async () => {
+      history?.abort();
+      const request = new AbortController();
+      history = request;
+      const events: HistoryEvent[] = [];
+      buffered = events;
+      const revision = channelRevision;
+      try {
+        const res = await api<{ channel: Channel; messages: ChatMsg[] }>(`/api/channels/${encodeURIComponent(channelId)}/messages?limit=200`, { signal: request.signal });
+        if (closed || history !== request || request.signal.aborted) return;
+        if (channelRevision === revision) setChannel(res.channel);
+        setMessages(prev => reconcileHistory(res.messages, events, prev));
+        setError(null);
+      } catch (e) {
+        if (!closed && history === request && !request.signal.aborted) setError((e as Error).message);
+      } finally {
+        if (history === request) { history = null; buffered = null; }
+      }
+    };
+
+    const reconnect = () => {
+      if (closed) return;
+      const delay = Math.min(1000 * 2 ** retry.current, 15000);
+      retry.current += 1;
+      timer = setTimeout(() => { if (!closed) void connect(); }, delay);
+    };
 
     const connect = async () => {
       setStatus('connecting');
       let url: string;
       try {
-        url = await websocketUrl(`/ws/channels/${encodeURIComponent(channelId)}`);
+        url = await websocketUrl(`/ws/channels/${encodeURIComponent(channelId)}`, lifetime.signal);
       } catch (e) {
+        if (closed) return;
         setError((e as Error).message);
         setStatus('closed');
+        reconnect();
         return;
       }
       if (closed) return;
       ws = new WebSocket(url);
       wsRef.current = ws;
       ws.onopen = () => {
+        if (closed) return;
         retry.current = 0;
         setStatus('open');
+        void loadHistory();
         ping = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send('__ping__'), 30000);
       };
       ws.onmessage = ev => {
-        let e: any;
+        if (closed) return;
+        let e: SocketEvent;
         try { e = JSON.parse(ev.data); } catch { return; }
         handleEvent(e);
       };
       ws.onclose = () => {
         clearInterval(ping);
+        if (closed) return;
+        history?.abort();
+        history = null;
+        buffered = null;
         setStatus('closed');
-        if (!closed) {
-          const delay = Math.min(1000 * 2 ** retry.current, 15000);
-          retry.current += 1;
-          timer = setTimeout(() => { if (!closed) { loadHistory(); connect(); } }, delay);
-        }
+        reconnect();
       };
     };
 
-    const handleEvent = (e: any) => {
+    const handleEvent = (e: SocketEvent) => {
       switch (e.type) {
         case 'hello':
+          channelRevision++;
           setChannel(e.channel);
           setBusy(!!e.busy);
           setMfa(m => ({ ...m, required: !!e.mfa_required }));
@@ -189,37 +232,35 @@ const ChatView: React.FC<Props> = ({ channelId, agents, onChannelChanged, onOpen
           setMfa({ required: false, code: '' });
           break;
         case 'channel':
+          channelRevision++;
           setChannel(e.channel);
           onChannelChanged();
           break;
         case 'message':
-          setMessages(prev => (prev.some(m => m.id === e.message.id) ? prev : [...prev, e.message]));
+          updateMessages({ type: 'message', message: e.message });
           break;
         case 'stream_start': {
-          const started = { ...e.message, meta: { ...e.message.meta, streaming: true } };
-          // Regenerate writes the new answer into the old bubble (same id).
-          setMessages(prev => (prev.some(m => m.id === started.id)
-            ? prev.map(m => (m.id === started.id ? started : m)) : [...prev, started]));
+          updateMessages({ type: 'stream_start', message: e.message });
           setWorking(w => Array.from(new Set([...w, e.message.sender])));
           break;
         }
         case 'message_updated':
-          setMessages(prev => prev.map(m => (m.id === e.message.id ? e.message : m)));
+          updateMessages({ type: 'message_updated', message: e.message });
           break;
         case 'messages_deleted': {
           const gone = new Set<number>(e.ids || []);
-          setMessages(prev => prev.filter(m => !gone.has(m.id)));
+          updateMessages({ type: 'messages_deleted', ids: [...gone] });
           setEditing(ed => (ed && gone.has(ed.id) ? null : ed));
           break;
         }
         case 'cleared':
-          setMessages([]);
+          updateMessages({ type: 'cleared' });
           break;
         case 'chunk':
-          setMessages(prev => prev.map(m => (m.id === e.id ? { ...m, text: m.text + e.text } : m)));
+          updateMessages({ type: 'chunk', id: e.id, text: e.text });
           break;
         case 'stream_end':
-          setMessages(prev => prev.map(m => (m.id === e.id ? { ...m, text: e.text, meta: { ...e.meta, streaming: false } } : m)));
+          updateMessages({ type: 'stream_end', id: e.id, text: e.text, meta: e.meta });
           setMessages(prev => {
             const done = prev.find(m => m.id === e.id);
             if (done) setWorking(w => w.filter(n => n !== done.sender));
@@ -248,9 +289,9 @@ const ChatView: React.FC<Props> = ({ channelId, agents, onChannelChanged, onOpen
           if (e.message_id) {
             const meta = { ...e };
             delete meta.channel;
-            setMessages(prev => (prev.some(m => m.id === e.message_id) ? prev : [...prev, {
+            updateMessages({ type: 'activity_message', message: {
               id: e.message_id, channel_id: channelId, role: 'event', sender: e.from || e.agent || '', text: '', meta, created: e.ts,
-            }]));
+            } });
           }
           break;
         case 'error':
@@ -262,9 +303,14 @@ const ChatView: React.FC<Props> = ({ channelId, agents, onChannelChanged, onOpen
       }
     };
 
+    // History remains usable while the socket or ticket endpoint is offline.
+    // Refresh again after connecting to close the gap before live events.
+    void loadHistory();
     void connect();
     return () => {
       closed = true;
+      lifetime.abort();
+      history?.abort();
       clearInterval(ping);
       clearTimeout(timer);
       if (ws) { ws.onclose = null; ws.close(); }
@@ -461,7 +507,7 @@ const ChatView: React.FC<Props> = ({ channelId, agents, onChannelChanged, onOpen
               <AgentModelMenu agent={headerAgent.name} provider={headerAgent.provider} model={headerAgent.model}
                 onSaved={onAgentsChanged} />
             )}
-            <span className={`status-dot ${status}`} title={status === 'open' ? 'Connected' : status === 'connecting' ? 'Connecting…' : 'Disconnected — retrying'} />
+            <span className={`status-dot ${status}`} role="status" aria-label={status === 'open' ? 'Connected' : status === 'connecting' ? 'Connecting' : 'Disconnected — retrying'} title={status === 'open' ? 'Connected' : status === 'connecting' ? 'Connecting…' : 'Disconnected — retrying'} />
           </div>
           {channel && !isDm && (
             <div className="channel-members">
@@ -475,7 +521,7 @@ const ChatView: React.FC<Props> = ({ channelId, agents, onChannelChanged, onOpen
                   })()}
                 </span>
               ))}
-              <button className="icon-btn" onClick={() => setEditMembers(v => !v)} title="Members and reply mode">⚙</button>
+              <button className="icon-btn" onClick={() => setEditMembers(v => !v)} aria-expanded={editMembers} aria-label="Members and reply mode" title="Members and reply mode">⚙</button>
             </div>
           )}
           <div className="channel-actions">
@@ -484,7 +530,7 @@ const ChatView: React.FC<Props> = ({ channelId, agents, onChannelChanged, onOpen
               onChange={e => { const v = e.target.value as ActivityMode; setActivityMode(v); saveActivityMode(v); }}>
               {ACTIVITY_MODES.map(a => <option key={a.id} value={a.id} title={a.help}>{a.label}</option>)}
             </select>
-            <button className={`ghost-btn ${showActivity ? 'active' : ''}`} onClick={() => setShowActivity(v => !v)}>
+            <button className={`ghost-btn ${showActivity ? 'active' : ''}`} aria-pressed={showActivity} onClick={() => setShowActivity(v => !v)}>
               Activity{events.length ? ` (${events.length})` : ''}
             </button>
             <div className="export-wrap">
@@ -497,7 +543,7 @@ const ChatView: React.FC<Props> = ({ channelId, agents, onChannelChanged, onOpen
                 </div>
               )}
             </div>
-            <button className="ghost-btn" onClick={clearChannel} title="Clear this channel">🗑</button>
+            <button className="ghost-btn" onClick={clearChannel} aria-label="Clear this channel" title="Clear this channel">🗑</button>
           </div>
           {exportNote && <span className="muted small" role="status">{exportNote}</span>}
         </div>
@@ -529,7 +575,7 @@ const ChatView: React.FC<Props> = ({ channelId, agents, onChannelChanged, onOpen
           </div>
         )}
 
-        {error && <div className="notice error">{error} <button className="ghost-btn" onClick={() => setError(null)}>×</button></div>}
+        {error && <div className="notice error" role="alert">{error} <button className="ghost-btn" aria-label="Dismiss error" onClick={() => setError(null)}>×</button></div>}
         {status === 'closed' && <div className="connection-banner"><span>Disconnected — reconnecting… Is <code>zensynora webui</code> running?</span></div>}
 
         <div className="chat-window" ref={scrollRef} onScroll={onScroll}>
@@ -610,7 +656,7 @@ const ChatView: React.FC<Props> = ({ channelId, agents, onChannelChanged, onOpen
         {mfa.required ? (
           <form className="chat-form mfa-form" onSubmit={sendMfa}>
             <span>Two-factor code:</span>
-            <input className="field-input narrow" value={mfa.code} onChange={e => setMfa(m => ({ ...m, code: e.target.value }))} placeholder="123456" autoFocus />
+            <input aria-label="Two-factor code" className="field-input narrow" value={mfa.code} onChange={e => setMfa(m => ({ ...m, code: e.target.value }))} placeholder="123456" autoFocus />
             <button className="primary-btn" type="submit">Unlock chat</button>
             {mfa.error && <span className="probe-err">{mfa.error}</span>}
           </form>
@@ -629,6 +675,7 @@ const ChatView: React.FC<Props> = ({ channelId, agents, onChannelChanged, onOpen
             <form onSubmit={send} className="chat-form">
               <textarea
                 ref={inputRef}
+                aria-label="Message"
                 className="chat-input"
                 rows={Math.min(6, Math.max(1, input.split('\n').length))}
                 placeholder={status !== 'open' ? 'Waiting for connection…' : isDm ? `Message @${channel?.members[0] ?? ''}… (Shift+Enter = new line)` : `Message #${channel?.name ?? ''} — type @ to address an agent`}

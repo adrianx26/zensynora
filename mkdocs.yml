@@ -8,6 +8,7 @@ nav:
   - Using ZenSynora:
       - Web UI guide: webui_guide.md
       - Rules: rules_guide.md
+      - Customize: customize_guide.md
       - Knowledge base: knowledge_base_guide.md
       - Knowledge base map: knowledge_base_diagram.md
       - Telegram: telegram_guide.md
@@ -25,6 +26,7 @@ nav:
   - How it works:
       - Visual guide: architecture_diagram.md
       - Reference: ARCHITECTURE.md
+      - Runtime loops: runtime_loops.md
       - Medic change management: MEDIC_CHANGE_MGMT.md
       - Incidents & lessons: incidents_and_lessons.md
   - History:

@@ -1,112 +1,119 @@
-"""WSL2 backend - Execute commands in WSL2 Linux environment."""
+"""WSL2 backend - Execute commands in a WSL2 Linux environment."""
 
-import asyncio
 import logging
+import os
+import re
 import subprocess
-from pathlib import Path, PureWindowsPath
+import tempfile
+import uuid
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Tuple
 
-from .base import AbstractBackend
+from .base import AbstractBackend, run_argv
 
 logger = logging.getLogger(__name__)
 
-
+TRANSFER_TIMEOUT_SECONDS = 30
+CLEANUP_TIMEOUT_SECONDS = 5
 class WSL2Backend(AbstractBackend):
     """WSL2 (Windows Subsystem for Linux) execution backend."""
 
     def __init__(self, config: dict = None):
         super().__init__(config)
         self.distro = config.get("distro", "Ubuntu") if config else "Ubuntu"
-        self.wsl_cmd = f"wsl -d {self.distro}"
+
+    def _wsl(self, *args: str) -> list[str]:
+        return ["wsl", "--distribution", self.distro, "--exec", *args]
 
     async def execute(self, command: str, timeout: int = 30) -> Tuple[str, int]:
-        """Execute command in WSL2.
-        
-        Args:
-            command: Shell command to execute
-            timeout: Timeout in seconds
-            
-        Returns:
-            Tuple of (output, exit_code)
-        """
+        """Execute a shell command in WSL; command text is passed as one argv item."""
         try:
-            wsl_full_cmd = f"{self.wsl_cmd} sh -c {repr(command)}"
-            
-            process = await asyncio.create_subprocess_shell(
-                wsl_full_cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
-            
-            try:
-                stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
-                output = stdout.decode() + stderr.decode()
-                return output.strip(), process.returncode
-            except asyncio.TimeoutError:
-                process.kill()
-                await process.wait()
-                return f"Error: WSL command timed out after {timeout} seconds", -1
-                
+            return await run_argv(self._wsl("sh", "-lc", command), timeout, "WSL")
         except Exception as e:
-            logger.error(f"WSL2 execution error: {e}")
+            logger.error("WSL2 execution error: %s", e)
             return f"Error: {e}", -1
 
-    async def upload(self, local_path: str, remote_path: str) -> bool:
-        """Upload file to WSL2.
-        
-        Args:
-            local_path: Source path (Windows path)
-            remote_path: Destination path in WSL
-            
-        Returns:
-            True if successful
-        """
-        try:
-            wsl_path = self._convert_to_wsl_path(remote_path)
-            await self.execute(f"mkdir -p {Path(wsl_path).parent}", timeout=10)
-            
-            wsl_cp = f"wsl -d {self.distro} cp {local_path.replace(chr(92), '/')} {wsl_path}"
-            proc = await asyncio.create_subprocess_shell(
-                wsl_cp,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+    async def _remote(self, *args: str, timeout: float = TRANSFER_TIMEOUT_SECONDS) -> bool:
+        output, code = await run_argv(self._wsl(*args), timeout, "WSL")
+        if code != 0:
+            logger.warning(
+                "WSL2 file operation failed (exit code %d): %s",
+                code,
+                output or "(no output)",
             )
-            await proc.communicate()
-            return proc.returncode == 0
-            
+        return code == 0
+
+    async def upload(self, local_path: str, remote_path: str) -> bool:
+        """Upload a host file to WSL, committing the remote file atomically."""
+        temporary = None
+        try:
+            remote = self._convert_to_wsl_path(remote_path)
+            parent = str(PurePosixPath(remote).parent)
+            temporary = f"{remote}.zensynora-{uuid.uuid4().hex}.tmp"
+            local = Path(local_path).resolve()
+            source = self._convert_to_wsl_path(str(local))
+            if not await self._remote("mkdir", "-p", "--", parent, timeout=10):
+                return False
+            copied = await self._remote(
+                "cp", "--", source, temporary, timeout=TRANSFER_TIMEOUT_SECONDS
+            )
+            if not copied:
+                return False
+            moved = await self._remote("mv", "--", temporary, remote, timeout=10)
+            return moved
         except Exception as e:
-            logger.error(f"WSL2 upload error: {e}")
+            logger.error("WSL2 upload error: %s", e)
             return False
+        finally:
+            if temporary:
+                try:
+                    await self._remote(
+                        "rm", "-f", "--", temporary, timeout=CLEANUP_TIMEOUT_SECONDS
+                    )
+                except Exception:
+                    logger.debug("WSL upload temporary-file cleanup failed", exc_info=True)
 
     async def download(self, remote_path: str, local_path: str) -> bool:
-        """Download file from WSL2.
-        
-        Args:
-            remote_path: Source path in WSL
-            local_path: Destination path (Windows path)
-            
-        Returns:
-            True if successful
-        """
+        """Download a WSL file to a sibling temporary file and replace on success."""
+        temporary = None
         try:
-            wsl_path = self._convert_to_wsl_path(remote_path)
-            wsl_cp = f"wsl -d {self.distro} cp {wsl_path} {local_path.replace(chr(92), '/')}"
-            proc = await asyncio.create_subprocess_shell(
-                wsl_cp,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+            remote = self._convert_to_wsl_path(remote_path)
+            destination = Path(local_path)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            fd, temporary = tempfile.mkstemp(
+                prefix=f".{destination.name}.", suffix=".part", dir=destination.parent
             )
-            await proc.communicate()
-            return proc.returncode == 0
-            
+            os.close(fd)
+            os.unlink(temporary)
+            target = self._convert_to_wsl_path(str(Path(temporary).resolve()))
+            copied = await self._remote(
+                "cp", "--", remote, target, timeout=TRANSFER_TIMEOUT_SECONDS
+            )
+            if copied:
+                os.replace(temporary, destination)
+                temporary = None
+            return copied
         except Exception as e:
-            logger.error(f"WSL2 download error: {e}")
+            logger.error("WSL2 download error: %s", e)
             return False
+        finally:
+            if temporary:
+                Path(temporary).unlink(missing_ok=True)
 
-    def _convert_to_wsl_path(self, windows_path: str) -> str:
-        """Convert Windows path to WSL path."""
-        p = Path(windows_path)
-        return f"/mnt/{p.drive[0].lower()}/{str(p).replace(str(p.drive), '').replace(chr(92), '/').lstrip('/')}"
+    @staticmethod
+    def _convert_to_wsl_path(path: str) -> str:
+        """Map rooted Windows drive paths to /mnt/<drive>; preserve Linux paths."""
+        if path.startswith("\\\\"):
+            raise ValueError("UNC paths cannot be converted to WSL drive paths")
+        windows_path = PureWindowsPath(path)
+        if windows_path.drive:
+            if not windows_path.root or not re.fullmatch(r"[A-Za-z]:", windows_path.drive):
+                raise ValueError(f"Unsupported Windows path: {path}")
+            suffix = "/".join(windows_path.parts[1:])
+            return f"/mnt/{windows_path.drive[0].lower()}/{suffix}".rstrip("/") or (
+                f"/mnt/{windows_path.drive[0].lower()}"
+            )
+        return path.replace("\\", "/")
 
     def get_type(self) -> str:
         """Get backend type."""

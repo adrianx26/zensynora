@@ -61,9 +61,19 @@ Always install into this virtual environment; do not use system pip or
 
 `pyproject.toml` is the source of truth for Python dependency metadata.
 `requirements.txt` mirrors the core dependencies for installers and Docker;
-`requirements-lock.txt` is the known-good pinned core set. When a core
-dependency changes, update all three files in the same pull request and test a
-fresh installation.
+`uv.lock` locks transitive dependencies; `requirements-lock.txt` is its
+generated core export with hashes. When a core dependency changes, update
+the manifests, run `uv lock`, then regenerate the export:
+
+```bash
+uv export --locked --no-dev --no-emit-project --output-file requirements-lock.txt
+python -m pip install --require-hashes -r requirements-lock.txt
+python -m pip install --no-deps -e .
+python -m pip check
+```
+
+CI checks that the export matches the lock and tests both locked and
+range-based installations. Docker uses the hashed export.
 
 The `install.sh` setup routine checks Python's venv support and offers to
 install `python3-venv` on Debian/Ubuntu when needed. It also validates an
@@ -256,6 +266,18 @@ fake Telegram server below). Tests that need an optional package start with
 `pytest.importorskip("package")`, so they are skipped where it is not
 installed — CI installs only the core dependencies plus `.[test]`.
 
+Shared pytest fixtures isolate application state in disposable homes during
+collection and each test, including Windows `USERPROFILE`. External network
+access is denied; local fake servers remain available. Mark genuine live tests
+with `pytest.mark.integration` and run them explicitly with
+`python -m pytest --run-integration`. Never point tests at your real `.myclaw`
+directory.
+
+The locked CI job builds a wheel for the disposable installed-updater smoke.
+To exercise it locally, build a wheel with `uv build --wheel`, set
+`ZENSYNORA_TEST_WHEEL_DIR` to the resulting `dist` directory, then run
+`python -m pytest tests/test_updater_install_smoke.py -q`.
+
 ### Test Categories
 - **Unit tests** (`tests/test_*.py`): Test individual functions in isolation
 - **Integration tests**: Test gateway ↔ agent ↔ provider flow
@@ -289,8 +311,9 @@ be reproduced locally with the commands below (inside your `.venv`).
 |-----|----------------|----------------|
 | `lint` | ruff, only rules for real bugs: syntax errors, undefined names (`E9,F63,F7,F82`, see `[tool.ruff.lint]`) | `pip install ruff` then `ruff check .` |
 | `typecheck` | mypy on `myclaw/` and `updater/`; noisy error codes are disabled in `[tool.mypy]`, so it catches undefined names and broken imports | `pip install mypy types-requests types-PyYAML types-paramiko` then `mypy myclaw/ updater/` |
-| `test (3.11)`, `test (3.12)` | the pytest suite with the core dependencies (`pip install -e ".[test]"`) | `python -m pytest -q -p no:cacheprovider` |
-| `webui` | `npm ci` and `npm run build` (`tsc -b && vite build`) with Node 22 | `cd webui && npm ci && npm run build` |
+| `test` | Python 3.11/3.12 on Linux and 3.11 on Windows, using range-compatible dependencies | `pip install -e ".[test]"`, then `python -m pytest -q -p no:cacheprovider` |
+| `locked` | lock/export agreement, hashed core installation, full suite and disposable Linux installed-updater smoke | `uv lock --check`; export/install the lock as above; build the smoke wheel and run pytest |
+| `webui` | Node 22: unit tests, lint, type-check/build and Chromium workflow smoke | `cd webui && npm ci && npm test && npm run lint && npm run build && npx playwright install chromium && npm run test:e2e` |
 | `docker` | builds the `runtime` image, runs `zensynora --help` and waits for `GET /health` | `docker build --target runtime -t zensynora:test .` then `docker run --rm -p 8000:8000 zensynora:test` |
 
 **`.github/workflows/docs.yml`**
@@ -314,11 +337,11 @@ HTML pages are generated from those blocks and verified by Docs CI:
 flowchart LR
     change["Code or documentation change"]
     deps{"Core dependency changed?"}
-    manifests["Update pyproject.toml<br/>requirements.txt<br/>requirements-lock.txt"]
+    manifests["Update pyproject.toml + requirements.txt<br/>uv lock + hash-verified export"]
     docs["Update active README / docs / changelog"]
     mermaid{"Mermaid block changed?"}
     generate["Run python diagrams/generate.py"]
-    checks["Run focused tests, lint, type checks, and Web UI build as applicable"]
+    checks["Isolated Python tests + lint/types<br/>UI tests/lint/build + Chromium smoke as applicable"]
     diagrams["Commit updated diagrams/*.html"]
     pr["Open pull request"]
 
@@ -342,10 +365,14 @@ For a patch release (for example 0.8.4 → 0.8.5), keep the version in
 `pyproject.toml`, `myclaw/__init__.py`, the root project entry in `uv.lock`,
 and `webui/package.json` / `webui/package-lock.json` synchronized. Use
 `npm version VERSION --no-git-tag-version` in `webui/` for its metadata.
-Update the README badge, release notes and current guide headers; retain
+Update the README badge and release notes; current guides link to the central
+release information rather than duplicating a version number. Retain
 historical version examples, archive dates and agent/profile Markdown.
 
 Regenerate every HTML diagram page with `python diagrams/generate.py`.
+The collector excludes virtual environments, dependency trees, caches and
+generated output rather than treating installed-package documentation as app
+documentation. Historical archived diagrams stay in their Markdown records.
 The featured architecture SVG comes from
 `diagrams/assets/readme-architecture.mmd`, rendered with Mermaid CLI and
 `diagrams/assets/mermaid-config.json`. Rendering is optional developer
@@ -362,6 +389,12 @@ it, `graphify-out/` is generated, ignored, and must not be committed.
    ```bash
    ruff check . && mypy myclaw/ updater/ && python -m pytest -q -p no:cacheprovider
    ```
+
+   From `webui/`, run `npm test`, `npm run lint`, and `npm run build`.
+   Tests use disposable application homes; never point a test runner at an
+   existing `~/.myclaw` installation. Live provider/model tests must be
+   explicitly enabled. Linux-only upgrade integration checks are separate
+   from portable Windows application checks.
 
 2. **Update documentation** if your change affects user-facing behavior
 

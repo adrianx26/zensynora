@@ -414,7 +414,7 @@ def build_parser() -> argparse.ArgumentParser:
     pr.set_defaults(func=cmd_prune)
 
     n = sub.add_parser("node", parents=[common],
-                       help="find Node.js 20.19+ or install Node.js 22 for the web UI (no sudo)")
+                       help="find supported Vite 8 Node.js or install Node.js 22 (no sudo)")
     n.add_argument("--check", action="store_true", help="only look, do not download")
     n.set_defaults(func=cmd_node)
 

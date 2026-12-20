@@ -51,6 +51,7 @@ import logging
 import os
 import shutil
 import sqlite3
+import stat
 import tarfile
 import tempfile
 import time
@@ -386,15 +387,29 @@ def import_backup(data: bytes, cfg: Any = None) -> dict[str, Any]:
     return _info(target)
 
 
+def _check_restore_links(base: Path, parts: list[str], rel: str) -> Path:
+    path = base
+    for part in parts:
+        path = path / part
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if (stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)):
+            raise ValueError(f"Restore path contains a link: {rel}")
+    return path
+
+
 def _restore_destination(rel: str, root: Path) -> Path:
     if rel == "install/.env":
-        return install_root() / ".env"
+        return _check_restore_links(install_root(), [".env"], rel)
     if not rel.startswith("data/") or "\\" in rel or ":" in rel:
         raise ValueError(f"Invalid restore path: {rel}")
     parts = rel.split("/")[1:]
     if not parts or any(part in {"", ".", ".."} for part in parts):
         raise ValueError(f"Invalid restore path: {rel}")
-    return root.joinpath(*parts)
+    return _check_restore_links(root, parts, rel)
 
 
 def _trash_restored_file(root: Path, rel: str, src: Path) -> None:
@@ -405,6 +420,7 @@ def _trash_restored_file(root: Path, rel: str, src: Path) -> None:
     else:
         trash = root / ".trash" / ("restore-" + uuid.uuid4().hex)
         dest = trash / rel
+    _restore_destination("data/" + dest.relative_to(root).as_posix(), root)
     dest.parent.mkdir(parents=True)
     os.replace(src, dest)
 
@@ -429,6 +445,10 @@ def _restore_selected_files(staged: Path, root: Path, wanted: set[str],
         for side in ("-wal", "-shm"):
             Path(str(dst) + side).unlink(missing_ok=True)
         tmp_dst = dst.with_name(dst.name + ".restoring")
+        if rel == "install/.env":
+            _check_restore_links(install_root(), [tmp_dst.name], rel)
+        else:
+            _restore_destination(rel + ".restoring", root)
         try:
             shutil.copy2(src, tmp_dst)
             os.replace(tmp_dst, dst)
@@ -512,6 +532,10 @@ def _restore_backup_locked(name: str, parts: list[str] | None, safety_copy: bool
     if recovering and set(chosen) != set(m.get("parts", [])):
         raise ValueError("Restore every part of the safety backup to finish recovery.")
     emit("restore-selection", "ok", "Selected parts and lifecycle dependencies are valid")
+    root = data_dir()
+    wanted = {k for k, v in m["files"].items() if v.get("part") in chosen}
+    for rel in wanted:
+        _restore_destination(rel, root)
     for part in PARTS:
         if part not in chosen:
             emit(f"restore-{part}", "skipped", f"{part}: not selected for restore")
@@ -521,8 +545,6 @@ def _restore_backup_locked(name: str, parts: list[str] | None, safety_copy: bool
             safety = _create_backup_locked(parts=list(PARTS), label="before-restore", cfg=cfg)["name"]
     else:
         emit("restore-safety-copy", "skipped", "Recovering an interrupted restore from its existing safety backup")
-    root = data_dir()
-    wanted = {k for k, v in m["files"].items() if v.get("part") in chosen}
     from .config_encryption import _atomic_write
 
     emit("restore-journal", "running", "Recording recovery journal and invalidating stale database connections")

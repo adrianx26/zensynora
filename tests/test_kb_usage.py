@@ -508,7 +508,7 @@ def test_switched_off_no_thread_and_no_file(tmp_path):
         "t = usage.begin_turn('r', 'q'); usage.record('tool', 'x'); usage.end_turn(t)\n"
         "print(usage.enabled(), [x.name for x in threading.enumerate() if 'usage' in x.name], "
         "usage.db_path().exists())\n")
-    env = {**os.environ, "HOME": str(tmp_path), "PYTHONPATH": os.getcwd()}
+    env = {**os.environ, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path), "PYTHONPATH": os.getcwd()}
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=120)
     assert out.stdout.strip().splitlines()[-1] == "False [] False", out.stderr[-2000:]
 

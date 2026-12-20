@@ -5,7 +5,7 @@
 #   docker build -t zensynora:latest .
 #
 # Run (standalone):
-#   docker run -it --rm -p 8000:8000 -v zensynora-data:/data zensynora:latest
+#   docker run -it --rm -p 127.0.0.1:8000:8000 -v zensynora-data:/data zensynora:latest
 #
 # Run (with compose):
 #   docker compose up --build
@@ -30,9 +30,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-COPY requirements.txt .
+COPY requirements-lock.txt .
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
-    pip install --no-cache-dir -r requirements.txt
+    pip install --no-cache-dir --require-hashes -r requirements-lock.txt && \
+    pip check
 
 # ── Stage 2: Frontend Builder ────────────────────────────────────────────────
 # Vite 8 needs Node >= 20.19; Node 20 is end-of-life, so build on 22 LTS.
@@ -103,7 +104,7 @@ COPY --chown=zensynora:zensynora cli.py onboard.py ./
 COPY --from=frontend-builder --chown=zensynora:zensynora /frontend/dist ./webui/dist
 
 # Install the package in editable mode (provides CLI entry points)
-RUN pip install --no-cache-dir -e .
+RUN pip install --no-cache-dir --no-deps -e . && pip check
 
 # Switch to non-root user
 USER zensynora

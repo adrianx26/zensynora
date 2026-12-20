@@ -191,7 +191,8 @@ def test_agent_think_uses_observability_span():
     from myclaw.agent import Agent
 
     src = inspect.getsource(Agent.think)
-    assert "_span(" in src and "agent.think" in src, (
+    tracked = inspect.getsource(Agent._tracked_think)
+    assert "_tracked_think(" in src and "_span(" in tracked and "agent.think" in tracked, (
         "Agent.think is missing the agent.think tracing span"
     )
 

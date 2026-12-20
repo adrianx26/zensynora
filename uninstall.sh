@@ -142,8 +142,8 @@ prompt_yes() {
         return 0
     fi
     read -rp "$1 [y/N]: " response
-    case "${response,,}" in
-        y|yes) return 0 ;;
+    case "$response" in
+        [yY]|[yY][eE][sS]) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -359,13 +359,21 @@ if [[ "$DOCKER_ONLY" == "false" ]]; then
     if [[ -d "$BASE_DIR/releases" ]]; then
         header "1.5 Managed releases & update backups"
         info "Found $BASE_DIR/releases (older versions) and $BASE_DIR/backups (settings backups)."
-        if prompt_yes "  Remove old releases, update backups (copies of your settings) and update logs?"; then
+        if [[ "$KEEP_DATA" == "false" && "$KEEP_CONFIG" == "false" ]] \
+            && confirm_data_removal "  Remove old releases and update logs (releases can contain configuration and data)?"; then
+            CURRENT_RELEASE="$(cd -P "$SCRIPT_DIR" && pwd)"
             for d in "$BASE_DIR/releases"/*; do
-                [[ "$(readlink -f "$d")" == "$(readlink -f "$SCRIPT_DIR")" ]] && continue
+                [[ -d "$d" ]] || continue
+                [[ "$(cd -P "$d" && pwd)" == "$CURRENT_RELEASE" ]] && continue
                 run rm -rf "$d"
             done
-            run rm -rf "$BASE_DIR/backups" "$BASE_DIR/logs" "$BASE_DIR/updater-state.json"
-            success "Old releases and backups removed."
+            run rm -rf "$BASE_DIR/logs" "$BASE_DIR/updater-state.json"
+            success "Old releases and update logs removed."
+        fi
+        if [[ "$KEEP_DATA" == "false" && "$KEEP_CONFIG" == "false" && -d "$BASE_DIR/backups" ]] \
+            && confirm_data_removal "  Remove update backups (copies of your settings)?"; then
+            run rm -rf "$BASE_DIR/backups"
+            success "Update backups removed."
         fi
     fi
 
@@ -450,7 +458,8 @@ if [[ "$DOCKER_ONLY" == "false" ]]; then
 
     # ── 3.5 Scheduler persistence cleanup ────────────────────────────────────
     SCHEDULER_PERSIST="$MYCLAW_DIR/scheduler_jobs.jsonl"
-    if [[ -f "$SCHEDULER_PERSIST" ]]; then
+    if [[ "$KEEP_DATA" == "false" && -f "$SCHEDULER_PERSIST" ]] \
+        && confirm_data_removal "  Remove scheduler persistence ($SCHEDULER_PERSIST)?"; then
         header "3.5 Scheduler persistence"
         run rm -f "$SCHEDULER_PERSIST"
         success "Scheduler persistence file removed."
@@ -476,7 +485,7 @@ if [[ "$DOCKER_ONLY" == "false" ]]; then
     # path. Glob explicitly so we don't miss them.
     if compgen -G "$MYCLAW_DIR/memory_*.db" > /dev/null; then
         header "3.7 Per-tenant memory shards"
-        if [[ "$KEEP_DATA" == "false" ]] && prompt_yes "  Remove all per-tenant memory_*.db shards?"; then
+        if [[ "$KEEP_DATA" == "false" ]] && confirm_data_removal "  Remove all per-tenant memory_*.db shards?"; then
             run rm -f "$MYCLAW_DIR"/memory_*.db
             success "Per-tenant memory shards removed."
         else
@@ -487,7 +496,7 @@ if [[ "$DOCKER_ONLY" == "false" ]]; then
     # ── 3.8 Cost-tracking DB (Sprint 3) ──────────────────────────────────────
     if [[ -f "$MYCLAW_DIR/cost_tracking.db" ]]; then
         header "3.8 Cost-tracking database"
-        if [[ "$KEEP_DATA" == "false" ]] && prompt_yes "  Remove cost_tracking.db (Sprint 3 dashboard data)?"; then
+        if [[ "$KEEP_DATA" == "false" ]] && confirm_data_removal "  Remove cost_tracking.db (Sprint 3 dashboard data)?"; then
             run rm -f "$MYCLAW_DIR/cost_tracking.db"
             success "Cost-tracking DB removed."
         fi
@@ -495,7 +504,8 @@ if [[ "$DOCKER_ONLY" == "false" ]]; then
 
     # ── 3.9 Vector store + prompt registry (Sprints 3, 4) ────────────────────
     for f in vectors.db prompts.jsonl knowledge_gaps.jsonl; do
-        if [[ -f "$MYCLAW_DIR/$f" ]]; then
+        if [[ "$KEEP_DATA" == "false" && -f "$MYCLAW_DIR/$f" ]] \
+            && confirm_data_removal "  Remove $MYCLAW_DIR/$f?"; then
             run rm -f "$MYCLAW_DIR/$f"
             info "Removed $f"
         fi
@@ -522,10 +532,10 @@ if [[ "$DOCKER_ONLY" == "false" ]]; then
     shopt -s nullglob
     ZS_NODE=("$ZS_BASE"/node-v*-*)
     shopt -u nullglob
-    if [[ -L "$ZS_BASE/node" || ${#ZS_NODE[@]} -gt 0 ]]; then
-        info "Found ZenSynora's own Node.js in $ZS_BASE (${ZS_NODE[*]##*/})."
+    if [[ -L "$ZS_BASE/node" || -n "${ZS_NODE[*]-}" ]]; then
+        info "Found ZenSynora's own Node.js in $ZS_BASE."
         if prompt_yes "  Remove it? (Only ZenSynora uses it; a system Node.js stays.)"; then
-            run rm -rf "$ZS_BASE/node" "${ZS_NODE[@]}"
+            run rm -rf "$ZS_BASE/node" ${ZS_NODE[@]+"${ZS_NODE[@]}"}
             success "ZenSynora's Node.js removed."
         fi
     fi
@@ -554,7 +564,7 @@ if [[ "$DOCKER_ONLY" == "false" ]]; then
     # ── 6. LOCAL DATA BIND MOUNT (if created by install.sh) ──────────────────
     if [[ -d "$SCRIPT_DIR/data" ]]; then
         header "6. Local data bind mount"
-        if prompt_yes "  Remove local data directory ($SCRIPT_DIR/data)?"; then
+        if [[ "$KEEP_DATA" == "false" ]] && confirm_data_removal "  Remove local data directory ($SCRIPT_DIR/data)?"; then
             run rm -rf "$SCRIPT_DIR/data"
             success "Local data directory removed."
         fi
@@ -571,7 +581,8 @@ if [[ "$DOCKER_ONLY" == "false" && "$DRY_RUN" == "false" ]]; then
     [[ "$(basename "$MANAGED_BASE")" == "releases" ]] && MANAGED_BASE="$(dirname "$MANAGED_BASE")"
     if [[ -d "$MANAGED_BASE/releases" || -L "$MANAGED_BASE/source" ]]; then
         header "Program files"
-        if confirm_data_removal "  Delete the ZenSynora program folder $MANAGED_BASE (code, venvs, update backups)?"; then
+        if [[ "$KEEP_DATA" == "false" && "$KEEP_CONFIG" == "false" ]] \
+            && confirm_data_removal "  Delete the ZenSynora program folder $MANAGED_BASE (code, venvs, update backups)?"; then
             cd /
             rm -rf -- "$MANAGED_BASE"
             success "Removed $MANAGED_BASE"

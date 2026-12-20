@@ -1,9 +1,9 @@
-"""2026-10-28 (rules re-review): agent-made tools run in a separate, locked-down process.
+"""Agent-made tools run in a restricted child process.
 
 Real child processes in a temporary HOME: normal tools keep working (text, JSON,
-async, logging, tempfile, printing), and code that slipped past the source check
-still cannot write outside the workspace, read ~/.myclaw, start programs, use
-ctypes, signal ZenSynora or connect to this computer / the local network.
+async, logging, tempfile, printing). Landlock provides kernel isolation on
+supported Linux systems. Elsewhere, the audit hook is defense-in-depth only and
+is not an OS security boundary.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ def sandbox(tmp_path, monkeypatch):
     from myclaw.tools import toolbox
 
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     data = tmp_path / ".myclaw"
     work = data / "workspace"
     work.mkdir(parents=True)
@@ -75,6 +76,37 @@ def test_tempfile_and_home_are_inside_the_workspace(sandbox):
     name, home = run(code)
     work = sandbox / ".myclaw" / "workspace"
     assert Path(name).is_relative_to(work) and Path(home) == work / ".tool-home"
+
+
+def test_async_tool_can_use_tempfile_after_runner_preinitialization(sandbox):
+    code = (
+        "import asyncio, os, tempfile\n"
+        "async def t():\n"
+        "    await asyncio.sleep(0)\n"
+        "    with tempfile.NamedTemporaryFile('w', delete=False) as f:\n"
+        "        f.write('ok')\n"
+        "    return f.name, os.path.expanduser('~')\n"
+    )
+    name, home = run(code)
+
+    work = sandbox / ".myclaw" / "workspace"
+    assert Path(name).is_relative_to(work)
+    assert Path(name).read_text(encoding="utf-8") == "ok"
+    assert Path(home) == work / ".tool-home"
+
+
+def test_runner_path_comparison_is_platform_aware(tmp_path):
+    from myclaw.tools._tool_runner import _within
+
+    private = tmp_path / "private"
+    child = private / "secret.txt"
+    sibling = tmp_path / "private-copy" / "secret.txt"
+    assert _within(str(child), str(private))
+    assert not _within(str(sibling), str(private))
+
+    if os.name == "nt":
+        assert _within(str(child).swapcase(), str(private).swapcase())
+        assert not _within(r"D:\private\secret.txt", r"C:\private")
 
 
 def test_arguments_and_signature(sandbox):

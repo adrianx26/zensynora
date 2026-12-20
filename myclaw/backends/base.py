@@ -1,10 +1,54 @@
 """Abstract base class for backend execution environments."""
 
+import asyncio
 import logging
 from abc import ABC, abstractmethod
-from typing import Optional, Tuple, List
+from typing import List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
+
+_PROCESS_CLEANUP_TIMEOUT_SECONDS = 5
+
+
+async def run_argv(command: Sequence[str], timeout: float, backend_label: str) -> Tuple[str, int]:
+    """Run an argv command with a deadline and reap it on timeout/cancellation."""
+    process = await asyncio.create_subprocess_exec(
+        *command,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=max(0.1, timeout))
+    except asyncio.TimeoutError:
+        process.kill()
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                process.communicate(), timeout=_PROCESS_CLEANUP_TIMEOUT_SECONDS
+            )
+        except asyncio.TimeoutError:
+            await asyncio.wait_for(process.wait(), timeout=_PROCESS_CLEANUP_TIMEOUT_SECONDS)
+            stdout, stderr = b"", b""
+        output = (stdout or b"").decode(errors="replace") + (stderr or b"").decode(errors="replace")
+        return (
+            output.strip() or f"Error: {backend_label} command timed out after {timeout} seconds",
+            -1,
+        )
+    except BaseException:
+        if process.returncode is None:
+            process.kill()
+        try:
+            try:
+                await asyncio.wait_for(
+                    process.communicate(), timeout=_PROCESS_CLEANUP_TIMEOUT_SECONDS
+                )
+            except asyncio.TimeoutError:
+                await asyncio.wait_for(process.wait(), timeout=_PROCESS_CLEANUP_TIMEOUT_SECONDS)
+        except Exception:
+            logger.debug("%s process cleanup did not complete", backend_label, exc_info=True)
+        raise
+
+    output = (stdout or b"").decode(errors="replace") + (stderr or b"").decode(errors="replace")
+    return output.strip(), process.returncode if process.returncode is not None else -1
 
 
 class AbstractBackend(ABC):

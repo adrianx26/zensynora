@@ -50,16 +50,16 @@ flowchart TD
 
 | File | Purpose |
 |------|---------|
-| [`myclaw/channels/whatsapp.py`](myclaw/channels/whatsapp.py) | WhatsApp channel implementation with webhook server, message handling, agent routing, and all commands |
+| [`myclaw/channels/whatsapp.py`](https://github.com/adrianx26/zensynora/blob/main/myclaw/channels/whatsapp.py) | WhatsApp channel implementation with webhook server, message handling, agent routing, and all commands |
 
 ### Modified
 
 | File | Changes |
 |------|---------|
-| [`myclaw/config.py`](myclaw/config.py) | Added `WhatsAppConfig` model, added `whatsapp` to `ChannelsConfig`, added env var overrides for WhatsApp credentials |
-| [`myclaw/gateway.py`](myclaw/gateway.py) | Added WhatsApp channel import and startup logic |
-| [`myclaw/tools/`](myclaw/tools/) | Added `set_notification_callback()` for channel-agnostic scheduled job notifications; updated `_create_job_internal` to use callback when available |
-| [`requirements.txt`](requirements.txt) | Added `fastapi>=0.100.0` and `uvicorn>=0.23.0` |
+| [`myclaw/config.py`](https://github.com/adrianx26/zensynora/blob/main/myclaw/config.py) | Added `WhatsAppConfig` model, added `whatsapp` to `ChannelsConfig`, added env var overrides for WhatsApp credentials |
+| [`myclaw/gateway.py`](https://github.com/adrianx26/zensynora/blob/main/myclaw/gateway.py) | Added WhatsApp channel import and startup logic |
+| [`myclaw/tools/`](https://github.com/adrianx26/zensynora/tree/main/myclaw/tools) | Added `set_notification_callback()` for channel-agnostic scheduled job notifications; updated `_create_job_internal` to use callback when available |
+| [`requirements.txt`](https://github.com/adrianx26/zensynora/blob/main/requirements.txt) | Added `fastapi>=0.100.0` and `uvicorn>=0.23.0` |
 
 ## Configuration
 
@@ -133,7 +133,7 @@ ngrok http 8000
 
 ### WhatsAppChannel Class
 
-The [`WhatsAppChannel`](myclaw/channels/whatsapp.py:33) class mirrors the [`TelegramChannel`](myclaw/channels/telegram.py:33) structure:
+The [`WhatsAppChannel`](https://github.com/adrianx26/zensynora/blob/main/myclaw/channels/whatsapp.py) class mirrors the [`TelegramChannel`](https://github.com/adrianx26/zensynora/blob/main/myclaw/channels/telegram.py) structure:
 
 ```mermaid
 classDiagram
@@ -212,10 +212,10 @@ Same as Telegram — prefix messages with `@agentname`:
 
 ### Notification System
 
-The implementation adds a channel-agnostic notification callback to [`tools.py`](myclaw/tools/):
+The implementation adds a channel-agnostic notification callback to [`tools.py` (now a package)](https://github.com/adrianx26/zensynora/tree/main/myclaw/tools):
 
-- [`set_notification_callback(callback)`](myclaw/tools/:66) — registers an async callback function
-- [`_create_job_internal()`](myclaw/tools/:564) — updated to try the callback first, then fall back to Telegram's `context.bot.send_message`
+- [`set_notification_callback(callback)`](https://github.com/adrianx26/zensynora/tree/main/myclaw/tools) — registers an async callback function
+- [`_create_job_internal()`](https://github.com/adrianx26/zensynora/tree/main/myclaw/tools) — updated to try the callback first, then fall back to Telegram's `context.bot.send_message`
 
 This ensures scheduled jobs can send results back to WhatsApp users without depending on Telegram's bot object.
 
@@ -232,14 +232,14 @@ This ensures scheduled jobs can send results back to WhatsApp users without depe
 
 - [x] Add rate limiting (`_RateLimiter` token-bucket per user, 10 tokens, 0.5/s refill)
 - [x] Add health check endpoint (`GET /health`)
-- [x] Support WhatsApp interactive messages (buttons, lists) — [`_send_interactive_buttons()`](myclaw/channels/whatsapp.py:433), [`_send_interactive_list()`](myclaw/channels/whatsapp.py:471)
-- [x] Support WhatsApp message templates for proactive messaging — [`send_template_message()`](myclaw/channels/whatsapp.py:518)
+- [x] Support WhatsApp interactive messages (buttons, lists) — [`_send_interactive_buttons()`](https://github.com/adrianx26/zensynora/blob/main/myclaw/channels/whatsapp.py), [`_send_interactive_list()`](https://github.com/adrianx26/zensynora/blob/main/myclaw/channels/whatsapp.py)
+- [x] Support WhatsApp message templates for proactive messaging — [`send_template_message()`](https://github.com/adrianx26/zensynora/blob/main/myclaw/channels/whatsapp.py)
 
 ### Low Priority
 
-- [x] Add message read receipts — [`_mark_as_read()`](myclaw/channels/whatsapp.py:348)
-- [x] Add metrics/monitoring for message throughput — [`_Metrics`](myclaw/channels/whatsapp.py:92) class, available at `GET /health`
-- [x] Support WhatsApp Business Profile management — [`get_business_profile()`](myclaw/channels/whatsapp.py:573) (placeholder, Meta API limited)
+- [x] Add message read receipts — [`_mark_as_read()`](https://github.com/adrianx26/zensynora/blob/main/myclaw/channels/whatsapp.py)
+- [x] Add metrics/monitoring for message throughput — [`_Metrics`](https://github.com/adrianx26/zensynora/blob/main/myclaw/channels/whatsapp.py) class, available at `GET /health`
+- [x] Support WhatsApp Business Profile management — [`get_business_profile()`](https://github.com/adrianx26/zensynora/blob/main/myclaw/channels/whatsapp.py) (placeholder, Meta API limited)
 - [ ] WhatsApp Flows for structured interactions — requires Meta Business Manager setup, not purely code
 
 ## Testing

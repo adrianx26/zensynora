@@ -29,11 +29,11 @@
   <div class="mermaid">flowchart LR
     change[&quot;Code or documentation change&quot;]
     deps{&quot;Core dependency changed?&quot;}
-    manifests[&quot;Update pyproject.toml&lt;br/&gt;requirements.txt&lt;br/&gt;requirements-lock.txt&quot;]
+    manifests[&quot;Update pyproject.toml + requirements.txt&lt;br/&gt;uv lock + hash-verified export&quot;]
     docs[&quot;Update active README / docs / changelog&quot;]
     mermaid{&quot;Mermaid block changed?&quot;}
     generate[&quot;Run python diagrams/generate.py&quot;]
-    checks[&quot;Run focused tests, lint, type checks, and Web UI build as applicable&quot;]
+    checks[&quot;Isolated Python tests + lint/types&lt;br/&gt;UI tests/lint/build + Chromium smoke as applicable&quot;]
     diagrams[&quot;Commit updated diagrams/*.html&quot;]
     pr[&quot;Open pull request&quot;]
 

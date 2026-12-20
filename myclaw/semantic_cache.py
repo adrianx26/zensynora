@@ -50,6 +50,7 @@ class CacheEntry:
     access_count: int = 0
     query_hash: str = ""
     model: str = ""  # v0.7.3: similarity matches only within the same model
+    context_hash: str = ""
 
 
 class SemanticCache:
@@ -125,6 +126,7 @@ class SemanticCache:
                     access_count=entry_data.get("access_count", 0),
                     query_hash=entry_data.get("query_hash", ""),
                     model=entry_data.get("model", ""),
+                    context_hash=entry_data.get("context_hash", ""),
                 )
                 self._cache[key] = entry
 
@@ -145,6 +147,7 @@ class SemanticCache:
                     "access_count": entry.access_count,
                     "query_hash": entry.query_hash,
                     "model": entry.model,
+                    "context_hash": entry.context_hash,
                 }
 
             with open(self.cache_file, "w", encoding="utf-8") as f:
@@ -280,6 +283,15 @@ class SemanticCache:
         content = json.dumps({"model": model or "", "messages": normalized}, sort_keys=True)
         return hashlib.sha256(content.encode()).hexdigest()[:32]
 
+    def _context_hash(self, messages: List[Dict], model: str) -> str:
+        """Only the latest question may vary during a similarity lookup."""
+        scoped = list(messages)
+        for index in range(len(scoped) - 1, -1, -1):
+            if scoped[index].get("role") == "user":
+                scoped[index] = {**scoped[index], "content": ""}
+                break
+        return self._compute_hash(scoped, model)
+
     def _compute_similarity(self, emb1: np.ndarray, emb2: np.ndarray) -> float:
         """Compute cosine similarity between two embeddings."""
         dot_product = np.dot(emb1, emb2)
@@ -333,6 +345,7 @@ class SemanticCache:
             query_embedding = self._get_embedding(query_text)
 
             if query_embedding is not None:
+                context_hash = self._context_hash(messages, model)
                 best_match = None
                 best_similarity = 0.0
 
@@ -357,6 +370,8 @@ class SemanticCache:
                         entries_to_remove.append(key)
                         continue
                     if entry.model != (model or ""):
+                        continue
+                    if entry.context_hash != context_hash:
                         continue
                     # 2026-10-31: entries made with another embedding model have
                     # another size — skip them instead of failing the whole scan
@@ -461,6 +476,7 @@ class SemanticCache:
             timestamp=time.time(),
             query_hash=query_hash,
             model=model or "",
+            context_hash=self._context_hash(messages, model),
         )
 
         # Evict oldest if at capacity

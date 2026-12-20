@@ -5,6 +5,7 @@ import asyncio
 import json
 import subprocess
 import time
+import os
 from pathlib import Path
 
 import pytest
@@ -121,6 +122,7 @@ def _wait_done(c, timeout=10):
     raise AssertionError("update did not finish")
 
 
+@pytest.mark.skipif(os.name != "posix", reason="managed update executes the POSIX update.sh")
 def test_update_runs_in_the_background_and_reports_progress(upd):
     c, base, _ = upd
     s = c.get("/api/update/status").json()
@@ -153,6 +155,7 @@ def test_bad_ref_and_unmanaged_install_are_refused(upd, monkeypatch):
     assert c.post("/api/update/start", json={}).status_code == 400
 
 
+@pytest.mark.skipif(os.name != "posix", reason="managed update executes the POSIX update.sh")
 def test_failed_update_is_reported(upd):
     c, base, update_api = upd
     (update_api.install_root() / "update.sh").write_text('echo "[1/14] download"; echo "network down"; exit 3\n')
@@ -175,6 +178,7 @@ def test_check_reads_the_updater_json(upd, monkeypatch):
     assert "no network" in c.get("/api/update/status?check=true").json()["check_error"]
 
 
+@pytest.mark.skipif(os.name != "posix", reason="managed update executes the POSIX update.sh")
 def test_interactive_update_passes_only_optional_controls_to_updater(upd):
     c, base, update_api = upd
     assert c.post("/api/update/start", json={"app_backup": "unsafe"}).status_code == 422
@@ -189,6 +193,7 @@ def test_interactive_update_passes_only_optional_controls_to_updater(upd):
     assert "--skip-data" not in done["tail"]
 
 
+@pytest.mark.skipif(os.name != "posix", reason="this case starts the POSIX update.sh")
 def test_restart_is_refused_outside_webui_and_during_an_update(upd, monkeypatch):
     c, _, update_api = upd
     execs = []
@@ -285,7 +290,8 @@ def test_already_up_to_date_counts_as_success(tmp_path):
     from myclaw.web.update_api import _progress
 
     log = tmp_path / "u.log"
-    log.write_text("[1/14] Checking\n[2/14] Getting the new version\n✔ Already on 0.7.4. Use --force to reinstall it.\n")
+    log.write_text("[1/14] Checking\n[2/14] Getting the new version\n✔ Already on 0.7.4. Use --force to reinstall it.\n",
+                   encoding="utf-8")
     assert _progress(str(log))["result"] == "Already on 0.7.4"
 
 

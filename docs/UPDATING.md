@@ -7,11 +7,43 @@ changes, **your data is backed up by default**, along with the whole installed
 program folder is backed up too. Failures trigger rollback; the detailed
 log distinguishes successful recovery from a rollback that needs attention.
 
-> **Applies to v0.8.6 · Updated 2026-11-29.** Structured progress and optional
+> **Release information:** [documentation index](README.md). **Updated 2026-12-20.** Structured progress and optional
 > decisions use updater protocol 5; the explicit CLI no-backup override requires
 > protocol 6. Normal updates and Doctor keep data backup and recovery enabled.
 
 ## Everyday use
+
+The managed side-by-side updater and online bootstrap are Linux-only. On
+macOS, use the traditional source checkout: update it with `git pull`, then
+rerun `bash install.sh --no-docker`. Do not use the managed `zensynora update`
+command for a macOS installation.
+
+Windows uses the portable batch launcher: update its source and rerun
+`install_and_run_portable.bat`. It refreshes the portable environment without
+using managed-release activation and does not build the Web UI. Keep
+`data/.myclaw` when removing portable program files if you want to retain data.
+
+Current release builds install `requirements-lock.txt` with `--require-hashes`,
+then install the application with `--no-deps`. After restoring optional packages,
+the updater reasserts the locked core and runs `pip check` before verification
+and activation. Older tags without an exported lock retain their declared
+requirements installation, followed by the same dependency check.
+
+SSH deployment with `deploy.py` reports success only after the remote
+`doctor --offline --problems` check and staging cleanup succeed. A failed
+health check preserves staging for investigation and exits unsuccessfully;
+it does not claim the new installation is healthy.
+
+Built wheels include both `myclaw` and `updater`: migrations run with
+`python -m updater` from the new release's environment. The Linux locked-install
+CI smoke verifies that imports come from that environment, activates a new
+release, applies migrations and exercises rollback after a forced failure.
+This POSIX activation smoke is separate from portable Windows application tests.
+
+The updater installs core dependencies from the sdist's
+`requirements-lock.txt` using pip hash verification, installs the project
+without re-resolving dependencies, then runs `pip check`. Optional packages
+preserved from the old environment are restored separately.
 
 **From the Web UI** (v0.7.4): open **Updates** (or click the version at the
 bottom of the sidebar). *Check for updates* compares the installed version
@@ -67,7 +99,7 @@ is retained, but cannot undo migrated data and may no longer be compatible.
 This mode is not exposed in the Web UI, Doctor or agent update actions.
 
 For a fresh updater downloaded from GitHub `main`, use
-[`force-update-no-backup.sh`](../force-update-no-backup.sh):
+[`force-update-no-backup.sh`](https://github.com/adrianx26/zensynora/blob/main/force-update-no-backup.sh):
 
 ```bash
 bash force-update-no-backup.sh
@@ -169,7 +201,7 @@ flowchart TD
 ```
 
 ```
- 1 preflight        Python ≥ 3.11 that can make a venv with pip, ~1.5 GB free,
+ 1 preflight        Python ≥ 3.11.5 that can make a venv with pip, ~1.5 GB free,
                     find current version, service running?
  2 fetch            download/copy new source → releases/<version>-<time>/
  3 handoff          if the new version ships a newer updater, it takes over
@@ -177,8 +209,9 @@ flowchart TD
  5 backup program   the whole running release folder (code, venv, web UI, .env,
                     your own files) → app-folder.tar.gz + an inventory of every file
  6 carry-over       copy .env and data/ into the new release
- 7 build            new venv, requirements, `pip install -e`, your extra packages, web UI
-                    (Node.js 20.19+ — downloaded as Node 22 if missing, see below)
+ 7 build            new venv, hash-locked core, `pip install --no-deps -e`,
+                    your extra packages, reassert core lock, `pip check`, web UI
+                    (Node.js ^20.19.0, ^22.13.0 or >=24.0.0; downloads Node 22 if missing)
  8 verify           imports, load YOUR config with the new code, `zensynora --help`
  9 stop service     systemd `myclaw` (only if it was running)
 10 migrate          versioned data migrations (see below)
@@ -222,7 +255,7 @@ times faster on large knowledge bases.
 | Python 3.11.5+ | the update stops before downloading anything and says so |
 | Python `venv` with `pip` | stops at once with the command to run, e.g. `sudo apt install python3.12-venv` (Debian/Ubuntu ship it separately) |
 | ~1.5 GB free disk | stops before downloading |
-| **Node.js 20.19+ with npm** (builds the web UI) | **downloaded automatically**: the latest Node.js 22 LTS for your OS/CPU from nodejs.org, checked against its SHA-256 sums, into `~/.local/share/zensynora/node` — no sudo, nothing else on the computer changes. A new-enough system Node.js is used if there is one. |
+| **Node.js ^20.19.0, ^22.13.0 or >=24.0.0 with npm** (builds the web UI) | **downloaded automatically**: the latest Node.js 22 LTS for your OS/CPU from nodejs.org, checked against its SHA-256 sums, into `~/.local/share/zensynora/node` — no sudo, nothing else on the computer changes. A supported system Node.js is used if there is one. |
 
 Without Node.js (e.g. no access to nodejs.org) the update still finishes but
 keeps the previous web UI build and says why in the log and on the Updates

@@ -27,7 +27,7 @@
   <h2 class="diagram-title">1. Whole-application loop landscape</h2>
   <p class="diagram-desc">The Web UI is not driven by one central loop. Small, bounded loops sit around the event loop, while the knowledge subsystem owns independent workers so that filesystem, SQLite, embedding and browser work do not share one lock.</p>
   <div class="mermaid">flowchart TB
-    subgraph FE[&quot;Browser — 19 recurring loop types&quot;]
+    subgraph FE[&quot;Browser — recurring loop families&quot;]
         direction LR
         FE_H[&quot;1 · app health poll&quot;]
         FE_C[&quot;1 · chat heartbeat / reconnect&quot;]
@@ -46,7 +46,7 @@
         API_START[&quot;startup / shutdown wiring&quot;]
     end
 
-    subgraph BE[&quot;Backend — 20 recurring loop types&quot;]
+    subgraph BE[&quot;Backend — recurring loop families&quot;]
         direction LR
         BE_S[&quot;2 · async scheduler&lt;br/&gt;job runner&quot;]
         BE_W[&quot;3 · worker pool&lt;br/&gt;agent mailboxes&lt;br/&gt;semantic inference&quot;]

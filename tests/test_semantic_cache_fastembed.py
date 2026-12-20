@@ -89,3 +89,49 @@ def test_entries_from_another_model_size_are_skipped(tmp_path, fake_embedder):
                                      tool_calls=None, timestamp=9e18, model="m")
     cache.set(_msgs("tell me about routers"), "m", "new")
     assert cache.get(_msgs("tell me about routers please"), "m")[0] == "new"  # no shape error
+
+
+def test_similarity_matches_preserve_agent_and_conversation_context(tmp_path, monkeypatch):
+    from myclaw.semantic_cache import SemanticCache
+
+    monkeypatch.setattr(SemanticCache, "_load_embedding_model", lambda self: None)
+    monkeypatch.setattr(SemanticCache, "_get_embedding", lambda self, text: np.ones(3))
+    cache = _cache(tmp_path)
+    cache._backend = "fastembed"
+    messages = [
+        {"role": "system", "content": "You are a writer."},
+        {"role": "assistant", "content": "We are discussing routers."},
+        {"role": "user", "content": "Explain this."},
+    ]
+    cache.set(messages, "m", "router explanation")
+    same = [*messages[:-1], {"role": "user", "content": "Please explain this."}]
+    assert cache.get(same, "m")[0] == "router explanation"
+    other_agent = [{**messages[0], "content": "You are a coder."}, *same[1:]]
+    other_history = [same[0], {**same[1], "content": "We are discussing printers."}, same[2]]
+    assert cache.get(other_agent, "m") is None
+    assert cache.get(other_history, "m") is None
+    cache._save_cache()
+    restored = _cache(tmp_path)
+    restored._backend = "fastembed"
+    assert restored.get(same, "m")[0] == "router explanation"
+    assert restored.get(other_agent, "m") is None
+
+
+def test_legacy_persistent_cache_without_context_is_exact_only(tmp_path, monkeypatch):
+    import json
+
+    from myclaw.semantic_cache import SemanticCache
+
+    monkeypatch.setattr(SemanticCache, "_load_embedding_model", lambda self: None)
+    monkeypatch.setattr(SemanticCache, "_get_embedding", lambda self, text: np.ones(3))
+    cache = _cache(tmp_path)
+    cache.set(_msgs("hello"), "m", "hi")
+    cache._save_cache()
+    raw = json.loads(cache.cache_file.read_text())
+    for entry in raw.values():
+        entry.pop("context_hash")
+    cache.cache_file.write_text(json.dumps(raw))
+    restored = _cache(tmp_path)
+    restored._backend = "fastembed"
+    assert restored.get(_msgs("hello"), "m")[0] == "hi"
+    assert restored.get(_msgs("hello please"), "m") is None

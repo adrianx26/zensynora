@@ -2,17 +2,15 @@
 import { recordPerformance } from './performance';
 
 export function getApiBase(): string {
-  const { protocol, hostname, port } = window.location;
-  // Vite dev server (5173) → backend on 8000; otherwise same origin.
-  const apiPort = port === '5173' || port === '' ? '8000' : port;
-  return `${protocol}//${hostname}:${apiPort}`;
+  const { protocol, hostname, port, origin } = window.location;
+  // Only the Vite dev server talks directly to the backend.
+  return port === '5173' ? `${protocol}//${hostname}:8000` : origin;
 }
 
 export function getWsBase(): string {
-  const { protocol, hostname, port } = window.location;
+  const { protocol, hostname, port, host } = window.location;
   const wsProtocol = protocol === 'https:' ? 'wss:' : 'ws:';
-  const apiPort = port === '5173' || port === '' ? '8000' : port;
-  return `${wsProtocol}//${hostname}:${apiPort}`;
+  return `${wsProtocol}//${port === '5173' ? `${hostname}:8000` : host}`;
 }
 
 const ADMIN_KEY = 'zensynora_admin_key';
@@ -39,8 +37,8 @@ export function authHeaders(contentType = false): Record<string, string> {
   return headers;
 }
 
-export async function websocketUrl(path: string): Promise<string> {
-  const { ticket } = await api<{ ticket: string }>('/api/ws-ticket', { method: 'POST' });
+export async function websocketUrl(path: string, signal?: AbortSignal): Promise<string> {
+  const { ticket } = await api<{ ticket: string }>('/api/ws-ticket', { method: 'POST', signal });
   const separator = path.includes('?') ? '&' : '?';
   return `${getWsBase()}${path}${separator}ticket=${encodeURIComponent(ticket)}`;
 }

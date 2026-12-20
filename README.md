@@ -5,13 +5,12 @@
 **A private, self-hosted AI agent that runs on your own models.**
 
 Chat in the browser, the terminal, Telegram or WhatsApp. ZenSynora remembers
-your conversations, builds a personal knowledge base, uses 121 tools, and can
+your conversations, builds a personal knowledge base, uses built-in tools, and can
 split work across teams of agents — with a local model like llama.cpp or
 Ollama, or any major cloud provider.
 
-[![Version](https://img.shields.io/badge/version-0.8.8-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.8.9-blue.svg)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.11%E2%80%933.14-blue.svg)](#requirements)
-[![Tests](https://img.shields.io/badge/tests-1937-brightgreen.svg)](#development)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
 
 [Quick start](#quick-start) · [Using it](#using-zensynora) · [Updating](#updating-and-health) ·
@@ -31,7 +30,7 @@ Ollama, or any major cloud provider.
   the Web UI, search by words or (optionally) by meaning, flags for
   contradicting facts, and imports of web pages, GitHub repos, documents and
   ChatGPT/Claude/Obsidian exports. [More below](#knowledge-base).
-- **Does things.** 128 tools: files, sandboxed shell, web and headless browser,
+- **Does things.** Tools for files, sandboxed shell, web and headless browser,
   scheduling, knowledge, delegation, and tools the agent writes for itself.
 - **Works in teams.** Chat channels with several agents at once — see who
   delegates what to whom. 137 ready-made agent profiles and swarms
@@ -54,12 +53,16 @@ Ollama, or any major cloud provider.
 
 ### Requirements
 
-- Linux (or WSL2) or macOS · Python **3.11+** (3.14 tested) · ~2 GB free disk
+- Linux (or WSL2), macOS, or Windows portable · Python **3.11.5+** (3.14 tested) · ~2 GB free disk
 - A model: a local server (llama.cpp, Ollama, LM Studio) **or** a cloud API key
-- Node.js 20.19+ to build the web UI — installed automatically (Node.js 22,
-  no sudo) by the installer and updater when it is missing
+- Node.js `^20.19.0`, `^22.13.0`, or `>=24.0.0` to build the web UI — installed
+  automatically (Node.js 22, no sudo) when it is missing
 
 ### Install
+
+The online bootstrap and managed side-by-side updater are Linux-only. On
+macOS, use the traditional source checkout below; update it with `git pull`
+followed by `bash install.sh --no-docker`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/adrianx26/zensynora/main/install-online.sh | bash
@@ -129,6 +132,13 @@ then `sudo systemctl start myclaw` and `journalctl -u myclaw -f`.
 **Uninstall:** `bash ~/.local/share/zensynora/source/uninstall.sh` asks before
 removing anything. Your data in `~/.myclaw` is only deleted when you confirm it
 (or pass `--purge` together with `--yes`); `--dry-run` shows what would happen.
+
+**Portable Windows:** run `install_and_run_portable.bat` from the portable
+folder. It keeps its environment and user data on the drive and launches the
+terminal app; it does not build the Web UI. Update the source and rerun the
+launcher to refresh dependencies. Managed updates and systemd installation
+are not supported on Windows. When removing a portable copy, retain
+`data/.myclaw` if you want to keep its settings and conversations.
 
 ## Knowledge base
 
@@ -266,11 +276,18 @@ Model advice per hardware: [docs/llm_recommendations.md](docs/llm_recommendation
 
 ## Architecture
 
+The browser loads major views on demand. Chat reconciles live events with
+cancelled/restarted history requests, and Costs retains its last successful
+results when a refresh fails. Generated tools run in a separate process;
+Linux Landlock provides OS restrictions when available. The legacy Python
+`SecuritySandbox` is trusted-code only, not an isolation boundary.
+
 ```mermaid
 flowchart LR
     ui["Web UI · terminal · Telegram · WhatsApp · MCP"] --> agent["Agents<br/>router · context · tools"]
     agent --> llm["LLM providers<br/>local or cloud"]
-    agent --> tools["121 tools<br/>sandboxed"]
+    agent --> tools["Built-in tools + isolated TOOLBOX process<br/>Landlock on Linux · audit-hook limits elsewhere"]
+    agent --> cache["Semantic response cache<br/>same model, system prompt and conversation"]
     agent <--> state[("~/.myclaw<br/>memory · knowledge · config")]
     agent <--> agent2["other agents<br/>delegation · swarms"]
     jobs["Jobs<br/>schedule · score · bench"] --> agent
@@ -307,10 +324,14 @@ module reference: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 - **Docker:** `bash install.sh --docker` (Compose profiles: `default`, `full`, `redis`, `ollama`).
   Data lives in `./data`; the image is built with your user ID so it stays writable.
+  Published ports bind to loopback by default; configure a bind address explicitly
+  for remote access. Docker installs the hash-verified dependency export.
 - **Portable (USB drive):** `install_and_run_portable.sh` / `.bat` keep code
   (in `app/` or next to the script), venv and data (`data/.myclaw`) together on the drive.
-- **Manual venv:** `python3 -m venv venv && venv/bin/pip install -r requirements.txt -e .`
-  (add `-e '.[semantic,ingest,watch]'` for the optional knowledge-base features)
+- **Manual venv:** create it with `python3 -m venv venv`, then install with
+  `venv/bin/python -m pip install --require-hashes -r requirements-lock.txt`,
+  `venv/bin/python -m pip install --no-deps -e .`, and `venv/bin/python -m pip check`.
+  Install optional knowledge-base extras separately with `-e '.[semantic,ingest,watch]'`.
 
 ## Development
 
@@ -318,12 +339,17 @@ module reference: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 git clone https://github.com/adrianx26/zensynora.git && cd zensynora
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest -q -o addopts=""
+python -m pytest -q -p no:cacheprovider
 ruff check .
 ```
 
-Core dependency metadata is maintained in `pyproject.toml`, mirrored in
-`requirements.txt`, and pinned in `requirements-lock.txt`. Graphify is optional
+Core dependency metadata is maintained in `pyproject.toml` and mirrored in
+`requirements.txt`. `uv.lock` is the transitive lock; `requirements-lock.txt`
+is its generated, hash-verified core export, used by installers, managed updates,
+Docker and locked CI.
+For a reproducible manual install, run `pip install --require-hashes -r
+requirements-lock.txt`, then `pip install --no-deps -e .` and `pip check`.
+Graphify is optional
 local developer tooling; its generated `graphify-out/` directory is ignored and
 is not required by the app, installer, CI, updater, or Docker image.
 
@@ -331,8 +357,12 @@ Where to add a tool, a health check, a data migration or a web page:
 [CONTRIBUTING.md](CONTRIBUTING.md). Release notes: [CHANGELOG.md](CHANGELOG.md).
 All documentation: [docs/README.md](docs/README.md).
 
-The current test inventory contains **1,937 collected cases**
-(`pytest --collect-only -q -o addopts=""`); collection is not a full test run.
+Use `pytest --collect-only -q -o addopts=""` for the current test inventory;
+collection is not a full test run. Web UI checks run from `webui/` with
+`npm test`, `npm run lint`, and `npm run build`. For the browser workflow smoke,
+run `npx playwright install chromium` followed by `npm run test:e2e`.
+Python tests isolate user state during collection and each test; live integrations
+require an explicit `--run-integration`.
 
 ## License
 

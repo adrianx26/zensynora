@@ -1,6 +1,6 @@
 # Telegram Guide — chat with your agents from your phone
 
-> **Current release:** v0.8.6 · **Originally added:** 2026-10-16 — the
+> **Release information:** [documentation index](README.md). **Originally added:** 2026-10-16 — the
 > Telegram bot was reviewed and fixed, and it now runs inside the Web UI.
 
 The Telegram bot lets you talk to your ZenSynora agents from the Telegram app
@@ -15,7 +15,7 @@ What it can do:
 * answer several people at the same time, while keeping each chat in order.
 
 Settings, buttons and status are in the Web UI under **Settings → Channels**
-(see the [Web UI guide](webui_guide.md#telegram-bot-settings--channels)).
+(see the [Web UI guide](webui_guide.md#telegram-bot-settings-channels)).
 
 ## Set it up
 

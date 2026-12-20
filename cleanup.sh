@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # ZenSynora — remove temporary and cache files from the project folder.
 #
-# Fixed 2026-10-13 (v0.7.0): the old version deleted test_*.py, *.zip and
-# *.tmp from the CURRENT directory, so running it from ~ could delete your own
-# files. It now only touches the folder this script lives in, never the
-# tests/ suite, and shows what it removes (--dry-run to preview).
+# Only remove known cache directories under this script's project folder.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,10 +17,6 @@ remove() {
 }
 
 echo "Cleaning temporary files in $ROOT"
-
-# Scratch test scripts in the project root only (the real suite is tests/).
-shopt -s nullglob
-remove "$ROOT"/test_*.py "$ROOT"/*.tmp "$ROOT"/out*.txt "$ROOT"/putty
 
 # Caches anywhere in the project, except inside virtual environments.
 while IFS= read -r -d '' dir; do remove "$dir"; done < <(

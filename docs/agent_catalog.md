@@ -1,6 +1,6 @@
 # ZenSynora Agent System Documentation
 
-> **Current release:** v0.8.6 · **Original review:** 2026-10-13. Commands use the installed `zensynora` CLI (`python cli.py …` from the source folder is equivalent). The registry contains 137 agents loaded from `myclaw/agents/data/agents.yaml`.
+> **Release information:** [documentation index](README.md). **Original review:** 2026-10-13. Commands use the installed `zensynora` CLI (`python cli.py …` from the source folder is equivalent). The registry is loaded from `myclaw/agents/data/agents.yaml`.
 
 **Version:** 1.0
 **Date:** 2026-03-29
