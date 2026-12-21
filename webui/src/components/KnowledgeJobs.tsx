@@ -181,6 +181,10 @@ const KnowledgeJobs: React.FC<Props> = ({ base, jobs, setJobs, onDone }) => {
               {j.status === 'running' && (
                 <button type="button" className="ghost-btn small" onClick={() => cancel(j.id)} title="Stop this job; notes saved so far are kept">Stop</button>
               )}
+              {j.status !== 'running' && (
+                <button type="button" className="ghost-btn small" onClick={() => void cancel(j.id)}
+                  title="Dismiss this completed job from the panel">Dismiss</button>
+              )}
             </div>
           )}
         />

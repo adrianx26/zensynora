@@ -34,6 +34,7 @@ interface GraphData {
   tags: Count[];
   categories: Count[];
   relation_types: Count[];
+  facets_partial?: boolean;
   page?: { cursor: number; next_cursor: number; limit: number; total_nodes: number; truncated: boolean };
 }
 interface NoteDetail {
@@ -646,7 +647,13 @@ const KnowledgeView: React.FC = () => {
       )}
       <KnowledgeHealth base={base} reloadKey={data} onReindexed={() => { void refreshVisibleGraphData(); }} />
       {notice && <div className={`notice ${notice.ok ? '' : 'error'}`} onClick={() => setNotice(null)}>{notice.text}</div>}
-      {error && <div className="notice error">Could not load the knowledge base: {error} <button className="ghost-btn" onClick={load}>Retry</button></div>}
+      {error && (tab === 'graph' || tab === 'notes' || tab === 'tags') && (
+        <div className="notice error">
+          Could not load the knowledge browser: {error}
+          {' '}<button className="ghost-btn" onClick={load}>Retry</button>
+          {' '}The Overview and other knowledge tools remain available.
+        </div>
+      )}
 
       <React.Suspense fallback={<div className="kb-empty muted">Loading this Knowledge view…</div>}>
       <div className={`kb-main ${selected || creating || side ? 'with-panel' : ''}`}>
@@ -723,6 +730,7 @@ const KnowledgeView: React.FC = () => {
               {data?.page?.truncated && (
                 <div className="notice kb-graph-limit">
                   Loaded {data.nodes.length.toLocaleString()} of {data.page.total_nodes.toLocaleString()} graph nodes.
+                  {data.facets_partial && ' Filters and type totals cover the loaded page.'}
                   {' '}<button type="button" className="ghost-btn" disabled={loadingMore} onClick={() => void loadMore()}>
                     {loadingMore ? 'Loading…' : `Load next ${Math.min(GRAPH_PAGE_SIZE, data.page.total_nodes - data.nodes.length).toLocaleString()}`}
                   </button>

@@ -262,9 +262,9 @@ async def deep_assimilation(body: DeepAssimilateIn) -> Dict[str, Any]:
     if not items:
         raise HTTPException(status_code=400, detail="Give a topic, a question, a web address "
                                                     "or a file to assimilate.")
-    questions = 1_000_000
-    pages = 0
-    rounds = 1_000_000
+    questions = max(1, min(int(body.max_questions), 50))
+    pages = max(1, min(int(body.max_pages), 100))
+    rounds = max(1, min(int(body.rounds), 4))
     depth = max(0, min(int(body.crawl_depth), 3))
     if body.unlimited and body.duration_seconds is not None:
         raise HTTPException(status_code=400, detail="Choose a duration or unlimited, not both.")
@@ -313,7 +313,10 @@ async def deep_assimilation(body: DeepAssimilateIn) -> Dict[str, Any]:
             return results[0]
         return _BatchResult(results)
 
-    _start(job_id, work, max_notes=pages * 8 * len(items), seconds=limit)
+    # A long or unlimited duration controls how long a job may run, not how
+    # much data it may create. Keep the UI's page limit finite so a repository
+    # crawl cannot expand into an unbounded graph and starve normal KB reads.
+    _start(job_id, work, max_notes=max(40, pages * 40) * len(items), seconds=limit)
     return {"job_id": job_id, "items": len(items)}
 
 
@@ -589,4 +592,7 @@ async def import_cancel(job_id: str) -> Dict[str, Any]:
     budget = _budgets.get(job_id)
     if budget is not None:
         budget.cancel.set()
+    elif job["status"] != "running":
+        with _lock:
+            _jobs.pop(job_id, None)
     return {"ok": True, "status": job["status"]}

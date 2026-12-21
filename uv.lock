@@ -6154,6 +6154,7 @@ dependencies = [
     { name = "urllib3" },
     { name = "uvicorn", extra = ["standard"] },
     { name = "watchdog" },
+    { name = "watchfiles" },
 ]
 
 [package.optional-dependencies]
@@ -6391,6 +6392,7 @@ requires-dist = [
     { name = "vosk", marker = "extra == 'all'", specifier = ">=0.3.45" },
     { name = "vosk", marker = "extra == 'voice'", specifier = ">=0.3.45" },
     { name = "watchdog", specifier = ">=4.0,<5.0" },
+    { name = "watchfiles", specifier = ">=0.21,<2.0" },
     { name = "watchfiles", marker = "extra == 'all'", specifier = ">=0.21,<2.0" },
     { name = "watchfiles", marker = "extra == 'watch'", specifier = ">=0.21,<2.0" },
     { name = "youtube-transcript-api", marker = "extra == 'ingest-formats'", specifier = ">=0.6,<2.0" },

@@ -904,7 +904,7 @@ async def run(config: Any, request: str, base: str = "default", *,
         if crawl_depth > 0:
             await _crawl_direct(
                 result.pages[0], base, ingest, budget, result, crawl_depth,
-                out_of_time, report)
+                out_of_time, report, max_pages=max_pages, run_limit=run_limit)
         else:
             result.crawl_levels = [{
                 "level": 0, "count": 1,
@@ -1118,7 +1118,9 @@ async def _read_direct(source: str, base: str, ingest: Any, budget: Any,
 
 async def _crawl_direct(root: Dict[str, Any], base: str, ingest: Any,
                         budget: Any, result: AssimilationResult, depth: int,
-                        out_of_time: Any, report: Any) -> None:
+                        out_of_time: Any, report: Any, *,
+                        max_pages: Optional[int] = None,
+                        run_limit: Optional[int] = None) -> None:
     """Read one source's discovered URLs breadth-first, in discovery order."""
     from .ingest.safety import clean_url
     from .ingest.sources import check_url
@@ -1152,6 +1154,16 @@ async def _crawl_direct(root: Dict[str, Any], base: str, ingest: Any,
                 result.stopped = result.stopped or "time limit reached or cancelled"
                 stopped = True
                 break
+            if max_pages is not None and len(result.pages) >= max_pages:
+                result.stopped = result.stopped or "page limit reached"
+                stopped = True
+                break
+            room = budget.room()
+            written = result.created + result.updated
+            if room <= 0 or (run_limit is not None and written >= run_limit):
+                result.stopped = result.stopped or "note limit reached"
+                stopped = True
+                break
             label = f"crawling level {level} ({index}/{total} pages)"
             item: Dict[str, Any] = {
                 "url": url, "parent": parent, "status": "pending",
@@ -1162,7 +1174,9 @@ async def _crawl_direct(root: Dict[str, Any], base: str, ingest: Any,
                 check_url(url)
                 with _crawl_progress(budget, label):
                     run_result = await asyncio.to_thread(ingest, url, base,
-                                                         max(2, budget.room()), budget)
+                                                         max(1, min(room, run_limit - written))
+                                                         if run_limit is not None
+                                                         else max(1, room), budget)
                 text = _page_text(run_result)
                 page = {
                     "url": url, "title": getattr(run_result, "source", url) or url,

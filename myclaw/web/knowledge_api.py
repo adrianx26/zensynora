@@ -333,6 +333,218 @@ def _cached_graph(base: str) -> dict[str, Any]:
     return graph
 
 
+def _index_graph_page(base: str, cursor: int, limit: int) -> dict[str, Any] | None:
+    """Build one graph page from the SQLite index without reparsing the base.
+
+    Large repositories can produce tens of thousands of Markdown notes. The
+    legacy file-based graph builder still serves indexes that do not exist yet,
+    but a paginated request must not make the first page wait for every file.
+    """
+    import sqlite3
+
+    from myclaw.knowledge.health import db_path
+
+    path = db_path(base)
+    if not path.is_file():
+        return None
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=3)
+        con.row_factory = sqlite3.Row
+        try:
+            tables = {row[0] for row in con.execute(
+                "SELECT name FROM sqlite_master WHERE type IN ('table','view')"
+            )}
+            if not {"entities", "relations", "pending_relations"} <= tables:
+                return None
+            page_rows = con.execute(
+                """
+                SELECT e.id, e.name, e.permalink, e.title, e.updated_at,
+                       e.size, e.entity_metadata, e.file_path,
+                       (SELECT COUNT(*) FROM observations o WHERE o.entity_id = e.id) AS observations,
+                       (SELECT COUNT(*) FROM relations r WHERE r.from_entity_id = e.id) AS outgoing,
+                       (SELECT COUNT(*) FROM relations r WHERE r.to_entity_id = e.id) AS incoming,
+                       (SELECT COUNT(*) FROM pending_relations p WHERE p.from_entity_id = e.id) AS pending,
+                       f.body AS body
+                FROM entities e
+                LEFT JOIN notes_text_fts f ON f.rowid = e.id
+                ORDER BY e.file_path, e.id
+                LIMIT ? OFFSET ?
+                """,
+                (limit, cursor),
+            ).fetchall()
+            ids = [int(row["id"]) for row in page_rows]
+            page_json = json.dumps(ids)
+            categories: dict[int, set[str]] = {entity_id: set() for entity_id in ids}
+            observation_tags: Counter[tuple[int, str]] = Counter()
+            if ids:
+                for row in con.execute(
+                    """
+                    SELECT o.entity_id, o.category_norm, o.category, o.tags
+                    FROM observations o
+                    JOIN json_each(?) page ON page.value = o.entity_id
+                    """,
+                    (page_json,),
+                ):
+                    category = str(row["category_norm"] or row["category"] or "").strip()
+                    if category:
+                        categories[int(row["entity_id"])].add(category)
+                    try:
+                        tags = json.loads(row["tags"] or "[]")
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        tags = []
+                    for tag in tags if isinstance(tags, list) else []:
+                        clean = str(tag).strip()
+                        if clean:
+                            observation_tags[(int(row["entity_id"]), clean)] += 1
+
+            conflict_counts: dict[int, int] = {}
+            if ids and "conflicts" in tables:
+                try:
+                    for row in con.execute(
+                        """
+                        SELECT e.id, COUNT(*) AS n
+                        FROM conflicts c
+                        JOIN entities e ON e.permalink = c.permalink
+                        JOIN json_each(?) page ON page.value = e.id
+                        WHERE c.status = 'open'
+                        GROUP BY e.id
+                        """,
+                        (page_json,),
+                    ):
+                        conflict_counts[int(row["id"])] = int(row["n"])
+                except sqlite3.Error:
+                    pass
+
+            edge_rows = []
+            if ids:
+                edge_rows = con.execute(
+                    """
+                    SELECT f.permalink AS source, t.permalink AS target,
+                           r.relation_type AS type
+                    FROM relations r
+                    JOIN entities f ON f.id = r.from_entity_id
+                    JOIN entities t ON t.id = r.to_entity_id
+                    WHERE r.from_entity_id IN (SELECT value FROM json_each(?))
+                       OR r.to_entity_id IN (SELECT value FROM json_each(?))
+                    """,
+                    (page_json, page_json),
+                ).fetchall()
+            edges = [
+                {"source": str(row["source"]), "target": str(row["target"]),
+                 "type": str(row["type"])}
+                for row in edge_rows
+            ]
+
+            tag_counts: Counter[str] = Counter()
+            relation_counts: Counter[str] = Counter()
+            category_counts: Counter[str] = Counter()
+            for (_entity_id, tag), count in observation_tags.items():
+                tag_counts[tag] += count
+            nodes = []
+            for row in page_rows:
+                entity_id = int(row["id"])
+                try:
+                    metadata = json.loads(row["entity_metadata"] or "{}")
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    metadata = {}
+                raw_tags = metadata.get("tags", []) if isinstance(metadata, dict) else []
+                tags = [str(tag).strip() for tag in raw_tags if str(tag).strip()]
+                tag_counts.update(tags)
+                cats = sorted(categories.get(entity_id, set()))
+                category_counts.update(cats)
+                preview = str(row["body"] or "")[:240]
+                degree = int(row["outgoing"] or 0) + int(row["incoming"] or 0) + int(row["pending"] or 0)
+                nodes.append({
+                    "id": str(row["permalink"]),
+                    "title": str(row["title"] or row["name"] or row["permalink"]),
+                    "tags": tags,
+                    "observations": int(row["observations"] or 0),
+                    "relations": int(row["outgoing"] or 0) + int(row["pending"] or 0),
+                    "updated": str(row["updated_at"]) if row["updated_at"] else None,
+                    "size": int(row["size"] or 0),
+                    "missing": False,
+                    "degree": degree,
+                    "preview": preview,
+                    "categories": cats,
+                    "conflicts": conflict_counts.get(entity_id, 0),
+                })
+            relation_counts.update(str(edge["type"]) for edge in edges)
+
+            notes = int(con.execute("SELECT COUNT(*) FROM entities").fetchone()[0])
+            if notes == 0 and _note_files(base):
+                return None
+            observations = int(con.execute("SELECT COUNT(*) FROM observations").fetchone()[0])
+            relations = int(con.execute("SELECT COUNT(*) FROM relations").fetchone()[0])
+            pending = int(con.execute("SELECT COUNT(*) FROM pending_relations").fetchone()[0])
+            orphans = int(con.execute(
+                """
+                SELECT COUNT(*)
+                FROM entities e
+                WHERE NOT EXISTS (SELECT 1 FROM relations r
+                                  WHERE r.from_entity_id = e.id OR r.to_entity_id = e.id)
+                  AND NOT EXISTS (SELECT 1 FROM pending_relations p
+                                  WHERE p.from_entity_id = e.id)
+                """
+            ).fetchone()[0])
+            snapshot_tags = 0
+            try:
+                from myclaw.knowledge.overview_cache import _read_snapshot
+
+                snapshot = _read_snapshot(base)
+                if snapshot:
+                    snapshot_tags = int(snapshot.get("totals", {}).get("tags") or 0)
+            except Exception:
+                snapshot_tags = 0
+            index_revision = 0
+            if "knowledge_overview_state" in tables:
+                revision_row = con.execute(
+                    "SELECT revision FROM knowledge_overview_state WHERE base = ?",
+                    (base,),
+                ).fetchone()
+                if revision_row:
+                    index_revision = int(revision_row["revision"] or 0)
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Knowledge graph index is unavailable ({type(exc).__name__}). "
+                   "Use Re-index, then try again.",
+        ) from exc
+
+    revision = hashlib.sha256(
+        f"{index_revision}:{notes}:{observations}:{relations}:{pending}".encode("ascii")
+    ).hexdigest()
+    next_cursor = cursor + len(page_rows)
+    return {
+        "base": base,
+        "revision": revision,
+        "nodes": nodes,
+        "edges": edges,
+        "stats": {
+            "notes": notes,
+            "observations": observations,
+            "relations": relations + pending,
+            "missing": pending,
+            "orphans": orphans,
+            "tags": snapshot_tags or len(tag_counts),
+        },
+        "tags": [{"name": name, "count": count} for name, count in tag_counts.most_common()],
+        "categories": [{"name": name, "count": count}
+                       for name, count in category_counts.most_common()],
+        "relation_types": [{"name": name, "count": count}
+                           for name, count in relation_counts.most_common()],
+        "facets_partial": True,
+        "page": {
+            "cursor": cursor,
+            "next_cursor": next_cursor,
+            "limit": limit,
+            "total_nodes": notes,
+            "truncated": next_cursor < notes,
+        },
+    }
+
+
 async def _graph_job(b: str) -> dict[str, Any]:
     try:
         return await asyncio.to_thread(_cached_graph, b)
@@ -349,6 +561,10 @@ async def graph(
     limit: int | None = Query(None, ge=100, le=5000),
 ):
     b = _base(base)
+    if limit is not None:
+        indexed = await asyncio.to_thread(_index_graph_page, b, cursor, limit)
+        if indexed is not None:
+            return indexed
     async with _graph_flights_lock:
         task = _graph_flights.get(b)
         if task is None:

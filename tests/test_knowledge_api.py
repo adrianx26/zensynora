@@ -241,3 +241,20 @@ def test_graph_pagination_preserves_full_stats_and_cross_page_edges(client):
     assert second["nodes"] and second["page"]["next_cursor"] > 100
     assert len({node["id"] for node in first["nodes"] + second["nodes"]}) == len(first["nodes"]) + len(second["nodes"])
     assert any(edge["target"] in {"python", "pip", "lonely", "page-0"} for edge in first["edges"] + second["edges"])
+
+
+def test_paginated_graph_uses_index_without_reparsing_markdown(client, monkeypatch):
+    c, _ = client
+    assert c.post("/api/knowledge/sync").json()["ok"] is True
+    monkeypatch.setattr(
+        "myclaw.web.knowledge_api._cached_graph",
+        lambda _base: (_ for _ in ()).throw(AssertionError("file graph should not be rebuilt")),
+    )
+
+    first = c.get("/api/knowledge/graph", params={"limit": 100, "cursor": 0})
+
+    assert first.status_code == 200, first.text
+    data = first.json()
+    assert {node["id"] for node in data["nodes"]} >= {"python", "pip", "lonely"}
+    assert data["stats"]["notes"] == 3
+    assert data["facets_partial"] is True

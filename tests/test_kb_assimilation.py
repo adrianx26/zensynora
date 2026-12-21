@@ -369,6 +369,34 @@ def test_direct_crawl_has_no_page_cap_per_level(home, monkeypatch):
     assert "crawling level 1: 205 page(s) found" in events
 
 
+def test_direct_crawl_honours_the_run_page_and_note_limits(home, monkeypatch):
+    from myclaw.knowledge.assimilation import AssimilationResult, _crawl_direct
+    from myclaw.knowledge.ingest import IngestResult
+    from myclaw.knowledge.ingest import sources
+    from myclaw.knowledge.ingest.model import Budget
+
+    urls = [f"https://example.com/page-{index}" for index in range(20)]
+    monkeypatch.setattr(sources, "check_url", lambda url: ["203.0.113.10"])
+    calls = []
+
+    def ingest(url, base, max_notes, budget):
+        calls.append((url, max_notes))
+        return IngestResult(base=base, source=url, kind="web")
+
+    result = AssimilationResult(base="default", request="https://example.com/root")
+    result.pages.append({"url": "https://example.com/root"})
+    asyncio.run(_crawl_direct(
+        {"url": "https://example.com/root", "discovered_urls": urls},
+        "default", ingest, Budget(max_notes=3, seconds=30),
+        result, 1, lambda: False, lambda _text: None,
+        max_pages=3, run_limit=3,
+    ))
+
+    assert len(calls) == 2
+    assert result.stopped == "page limit reached"
+    assert len(result.pages) == 3
+
+
 # ── 2026-12-01: a topic is resolved by the model before the web is searched ──
 def test_a_topic_is_named_by_the_model_before_the_web_is_searched(home, monkeypatch):  # noqa: F811
     """2026-12-01: "human body" is not a file or a URL — the model names it first."""
@@ -624,9 +652,12 @@ def test_assimilation_route_runs_as_a_job(home, monkeypatch):  # noqa: F811
 
     from myclaw.web import knowledge_import_api
 
+    seen = []
+
     async def fake_run(config, request, base, **kw):
         from myclaw.knowledge.assimilation import AssimilationResult
 
+        seen.append(kw)
         return AssimilationResult(base=base, request=request, created=1, overview="assimilation-x")
 
     monkeypatch.setattr("myclaw.knowledge.assimilation.run", fake_run)
@@ -645,6 +676,11 @@ def test_assimilation_route_runs_as_a_job(home, monkeypatch):  # noqa: F811
         time.sleep(0.05)
     assert job["status"] == "done", job
     assert job["result"]["overview"] == "assimilation-x"
+    assert seen[0]["max_questions"] == 6
+    assert seen[0]["max_pages"] == 12
+    assert seen[0]["rounds"] == 2
+    assert seen[0]["max_notes"] == 480
+    assert seen[0]["seconds"] == 1800
     assert c.post("/api/knowledge/assimilation", json={"request": "  "}).status_code == 400
 
 
