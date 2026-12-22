@@ -1368,12 +1368,12 @@ ZenSynora (branded as MyClaw) is a sophisticated personal AI agent featuring mul
 <span class="k">-</span><span class="w"> </span>Early cancellation support
 
 <span class="gu">### 3. Smart Caching Layer</span>
-```python
-<span class="gh"># Recommended cache strategy:</span>
-<span class="k">-</span><span class="w"> </span>Tool documentation lookups (Redis/SQLite)
-<span class="k">-</span><span class="w"> </span>Agent profile loading (LRU cache)
-<span class="k">-</span><span class="w"> </span>Knowledge base frequent queries (TTL: 1 hour)
-<span class="k">-</span><span class="w"> </span>LLM responses for identical prompts (semantic cache)
+<span class="sb">```python</span>
+<span class="c1"># Recommended cache strategy:</span>
+<span class="o">-</span> <span class="n">Tool</span> <span class="n">documentation</span> <span class="n">lookups</span> <span class="p">(</span><span class="n">Redis</span><span class="o">/</span><span class="n">SQLite</span><span class="p">)</span>
+<span class="o">-</span> <span class="n">Agent</span> <span class="n">profile</span> <span class="n">loading</span> <span class="p">(</span><span class="n">LRU</span> <span class="n">cache</span><span class="p">)</span>
+<span class="o">-</span> <span class="n">Knowledge</span> <span class="n">base</span> <span class="n">frequent</span> <span class="n">queries</span> <span class="p">(</span><span class="n">TTL</span><span class="p">:</span> <span class="mi">1</span> <span class="n">hour</span><span class="p">)</span>
+<span class="o">-</span> <span class="n">LLM</span> <span class="n">responses</span> <span class="k">for</span> <span class="n">identical</span> <span class="n">prompts</span> <span class="p">(</span><span class="n">semantic</span> <span class="n">cache</span><span class="p">)</span>
 </code></pre></div>
 <h3 id="4-request-batching-deduplication">4. Request Batching &amp; Deduplication<a class="headerlink" href="#4-request-batching-deduplication" title="Permanent link">&para;</a></h3>
 <ul>

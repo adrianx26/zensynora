@@ -3078,6 +3078,13 @@ rebuilt with the current format.</p>
 </table>
 <h2 id="live-sync-background-work-and-health-checks">Live sync, background work and health checks<a class="headerlink" href="#live-sync-background-work-and-health-checks" title="Permanent link">&para;</a></h2>
 <p>Added 2026-10-25 (KB phase 6).</p>
+<p>Incremental indexing groups writes into transactions of up to 100 notes,
+with a savepoint per note so a malformed note does not discard its neighbors.
+Embedding and distillation notifications are sent after each batch commits;
+unchanged notes retain the existing incremental checks. Markdown remains the
+source of truth, and WAL/NORMAL settings are unchanged. Graph path searches
+reuse next-hop lookups at converging nodes and do not expand beyond the hop
+limit. See <a href="../runtime_loops/#runtime-timing-and-reproducible-workloads">runtime measurements</a>.</p>
 <p><strong>Live sync.</strong> <em>Settings → Features → Watch note files</em> (<code>knowledge.watch_files</code>,
 default off). While the Web UI runs, a note file you create, edit, move or
 delete by hand (an editor, Obsidian, <code>git pull</code>) is re-indexed within about a

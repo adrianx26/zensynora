@@ -2448,6 +2448,7 @@ or swarm — is shown in the chat channel and its Activity panel
 <span class="w">  </span><span class="nt">"swarm"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="nt">"enabled"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
 <span class="w">    </span><span class="nt">"max_concurrent_swarms"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"max_concurrent_agents"</span><span class="p">:</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span>
 <span class="w">    </span><span class="nt">"default_strategy"</span><span class="p">:</span><span class="w"> </span><span class="s2">"parallel"</span><span class="p">,</span>
 <span class="w">    </span><span class="nt">"default_aggregation"</span><span class="p">:</span><span class="w"> </span><span class="s2">"synthesis"</span><span class="p">,</span>
 <span class="w">    </span><span class="nt">"timeout_seconds"</span><span class="p">:</span><span class="w"> </span><span class="mi">300</span><span class="p">,</span>
@@ -2473,7 +2474,12 @@ or swarm — is shown in the chat channel and its Activity panel
 <tr>
 <td><code>max_concurrent_swarms</code></td>
 <td><code>3</code></td>
-<td>Maximum parallel swarms per user</td>
+<td>Maximum active swarms per user at creation; concurrent executions per orchestrator</td>
+</tr>
+<tr>
+<td><code>max_concurrent_agents</code></td>
+<td><code>5</code></td>
+<td>Maximum running worker/coordinator turns shared across an orchestrator's swarms</td>
 </tr>
 <tr>
 <td><code>default_strategy</code></td>
@@ -2497,6 +2503,18 @@ or swarm — is shown in the chat channel and its Activity panel
 </tr>
 </tbody>
 </table>
+<p>Both concurrency limits must be positive. Direct and background execution use
+the same admission gate. Queued work waits without blocking the event loop;
+the execution timeout starts after admission, including waits for worker slots.
+Strategies constructed directly default to five concurrent agents.</p>
+<p>Swarm agents now keep separate conversation histories within the caller's
+memory scope. Legacy shared swarm history is left on disk, but is no longer
+loaded into new turns. This also prevents a swarm larger than the three-slot
+conversation connection pool from waiting forever for retained connections.
+Worker slots are released on cancellation. Tool progress events stream as
+individual parallel calls finish, rather than waiting for the slowest tool.</p>
+<p>See <a href="../runtime_loops/#runtime-timing-and-reproducible-workloads">runtime measurements</a>
+for the offline workload and timing limitations.</p>
 <hr />
 <h2 id="use-cases">Use Cases<a class="headerlink" href="#use-cases" title="Permanent link">&para;</a></h2>
 <h3 id="use-case-1-research-team-parallel">Use Case 1: Research Team (Parallel)<a class="headerlink" href="#use-case-1-research-team-parallel" title="Permanent link">&para;</a></h3>
