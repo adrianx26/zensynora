@@ -101,12 +101,15 @@ def find_paths(
         # Cache outgoing-relation lookups so we don't hit the DB twice for
         # the same node when many partial paths converge.
         rels_cache: Dict[int, list] = {}
+        targets_cache: Dict[int, dict] = {}
 
         def _outgoing(entity_id: int):
             cached = rels_cache.get(entity_id)
             if cached is not None:
                 return cached
             rows = db.get_relations_from(entity_id)
+            if relation_filter:
+                rows = [r for r in rows if r[0] in relation_filter]
             rels_cache[entity_id] = rows
             return rows
 
@@ -118,15 +121,17 @@ def find_paths(
 
             relations = _outgoing(current_id)
             # Batch fetch the next-hop entities to avoid N+1.
-            target_permalinks = [r[1] for r in relations]
-            target_entities = (
-                db.get_entities_by_permalinks(target_permalinks)
-                if target_permalinks else {}
-            )
+            can_expand = len(steps) + 1 < max_hops
+            target_entities = targets_cache.get(current_id, {})
+            if can_expand and current_id not in targets_cache:
+                target_permalinks = [r[1] for r in relations]
+                target_entities = (
+                    db.get_entities_by_permalinks(target_permalinks)
+                    if target_permalinks else {}
+                )
+                targets_cache[current_id] = target_entities
 
             for rel_type, tgt_perm, tgt_name in relations:
-                if relation_filter and rel_type not in relation_filter:
-                    continue
                 if tgt_perm in visited:
                     # No revisits — keeps paths simple (no cycles).
                     continue
@@ -143,6 +148,8 @@ def find_paths(
                         break
                     continue
 
+                if not can_expand:
+                    continue
                 tgt_entity = target_entities.get(tgt_perm)
                 if tgt_entity is None:
                     continue

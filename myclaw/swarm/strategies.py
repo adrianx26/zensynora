@@ -14,6 +14,7 @@ import time
 from abc import ABC, abstractmethod
 from typing import Dict, List, Optional, Any
 
+from ..activity import timed
 from .models import (
     SwarmTask, SwarmResult, AgentResult,
     AggregationMethod, TaskStatus, SwarmStrategy
@@ -182,7 +183,8 @@ class BaseStrategy(ABC):
         self,
         aggregator: AggregationEngine,
         agent_registry: Dict[str, Any],
-        storage=None
+        storage=None,
+        worker_semaphore: Optional[asyncio.Semaphore] = None,
     ):
         """
         Initialize strategy.
@@ -195,6 +197,9 @@ class BaseStrategy(ABC):
         self.aggregator = aggregator
         self.agent_registry = agent_registry
         self.storage = storage
+        self._worker_semaphore = (
+            worker_semaphore if worker_semaphore is not None else asyncio.Semaphore(5)
+        )
     
     @abstractmethod
     async def execute(
@@ -216,6 +221,19 @@ class BaseStrategy(ABC):
         prompt: str,
         user_id: str = "__swarm__"
     ) -> AgentResult:
+        with timed("swarm.worker.queue"):
+            await self._worker_semaphore.acquire()
+        try:
+            return await self._run_agent(agent_name, prompt, user_id)
+        finally:
+            self._worker_semaphore.release()
+
+    async def _run_agent(
+        self,
+        agent_name: str,
+        prompt: str,
+        user_id: str = "__swarm__"
+    ) -> AgentResult:
         """Execute a single agent and return result."""
         agent = self._get_agent(agent_name)
         if not agent:
@@ -225,16 +243,20 @@ class BaseStrategy(ABC):
                 error=f"Agent '{agent_name}' not found in registry"
             )
         
-        start_time = time.time()
+        start_time = time.perf_counter()
         # v0.7.1: swarm work shows up in the Web UI chat as agent-to-agent talk.
         from ..events import CURRENT_AGENT, emit, short
+        from ..agent import MEMORY_SCOPE
         sender = CURRENT_AGENT.get() or "swarm"
         emit({"type": "delegation_start", "from": sender, "to": agent_name,
               "task": short(prompt, 1500), "via": "swarm"})
         token = CURRENT_AGENT.set(agent_name)
+        parent_scope = MEMORY_SCOPE.get()
+        memory_token = MEMORY_SCOPE.set(f"{parent_scope or 'swarm'}__{agent_name}")
         try:
-            result_text = await agent.think(prompt, user_id=user_id, _depth=1)
-            execution_time = time.time() - start_time
+            with timed("swarm.worker"):
+                result_text = await agent.think(prompt, user_id=user_id, _depth=1)
+            execution_time = time.perf_counter() - start_time
             emit({"type": "delegation_end", "from": sender, "to": agent_name, "ok": True,
                   "result": short(result_text, 4000), "ms": int(execution_time * 1000), "via": "swarm"})
             
@@ -247,14 +269,15 @@ class BaseStrategy(ABC):
         except Exception as e:
             logger.error(f"Agent {agent_name} execution failed: {e}")
             emit({"type": "delegation_end", "from": sender, "to": agent_name, "ok": False,
-                  "result": short(str(e), 500), "ms": int((time.time() - start_time) * 1000), "via": "swarm"})
+                  "result": short(str(e), 500), "ms": int((time.perf_counter() - start_time) * 1000), "via": "swarm"})
             return AgentResult(
                 agent_name=agent_name,
                 success=False,
                 error=str(e),
-                execution_time_seconds=time.time() - start_time
+                execution_time_seconds=time.perf_counter() - start_time
             )
         finally:
+            MEMORY_SCOPE.reset(memory_token)
             CURRENT_AGENT.reset(token)
 
 
@@ -551,7 +574,8 @@ def get_strategy(
     strategy_type: SwarmStrategy,
     aggregator: AggregationEngine,
     agent_registry: Dict[str, Any],
-    storage=None
+    storage=None,
+    worker_semaphore: Optional[asyncio.Semaphore] = None,
 ) -> BaseStrategy:
     """
     Get strategy instance by type.
@@ -576,4 +600,4 @@ def get_strategy(
     if not strategy_class:
         raise ValueError(f"Unknown strategy type: {strategy_type}")
     
-    return strategy_class(aggregator, agent_registry, storage)
+    return strategy_class(aggregator, agent_registry, storage, worker_semaphore)

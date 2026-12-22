@@ -735,7 +735,8 @@ class SwarmConfig(BaseModel):
     """Configuration for Agent Swarm functionality."""
 
     enabled: bool = True
-    max_concurrent_swarms: int = 3
+    max_concurrent_swarms: int = Field(3, ge=1)
+    max_concurrent_agents: int = Field(5, ge=1)
     default_strategy: str = "parallel"
     default_aggregation: str = "synthesis"
     timeout_seconds: int = 300

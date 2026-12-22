@@ -1,5 +1,7 @@
 """Tests for tracing module + PII scrubber."""
 
+import asyncio
+
 import pytest
 
 from myclaw.observability import (
@@ -51,6 +53,24 @@ def test_init_tracing_idempotent():
     a = init_tracing(enabled=False)
     b = init_tracing(enabled=False)
     assert a == b
+
+
+@pytest.mark.parametrize("failure", [None, RuntimeError, asyncio.CancelledError])
+def test_phase_timing_records_success_failure_and_cancellation(monkeypatch, failure):
+    from myclaw import activity
+
+    rows = []
+    clock = iter([100.0, 100.125])
+    monkeypatch.setattr(activity.time, "perf_counter", lambda: next(clock))
+    monkeypatch.setattr(activity, "record", lambda *args: rows.append(args))
+    if failure:
+        with pytest.raises(failure), activity.timed("kb.search"):
+            raise failure()
+    else:
+        with activity.timed("kb.search"):
+            pass
+    status = "ok" if failure is None else "error" if failure is RuntimeError else "cancelled"
+    assert rows == [("performance", "kb.search", status, .125)]
 
 
 # ── PII scrubber ──────────────────────────────────────────────────────────

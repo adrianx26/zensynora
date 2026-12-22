@@ -205,6 +205,7 @@ Add to your `~/.myclaw/config.json`:
   "swarm": {
     "enabled": true,
     "max_concurrent_swarms": 3,
+    "max_concurrent_agents": 5,
     "default_strategy": "parallel",
     "default_aggregation": "synthesis",
     "timeout_seconds": 300,
@@ -218,11 +219,27 @@ Add to your `~/.myclaw/config.json`:
 | Option | Default | Description |
 |--------|---------|-------------|
 | `enabled` | `true` | Enable/disable swarm functionality |
-| `max_concurrent_swarms` | `3` | Maximum parallel swarms per user |
+| `max_concurrent_swarms` | `3` | Maximum active swarms per user at creation; concurrent executions per orchestrator |
+| `max_concurrent_agents` | `5` | Maximum running worker/coordinator turns shared across an orchestrator's swarms |
 | `default_strategy` | `"parallel"` | Default execution strategy |
 | `default_aggregation` | `"synthesis"` | Default result aggregation |
 | `timeout_seconds` | `300` | Maximum execution time |
 | `swarm_memory_limit` | `50` | Max messages stored per swarm |
+
+Both concurrency limits must be positive. Direct and background execution use
+the same admission gate. Queued work waits without blocking the event loop;
+the execution timeout starts after admission, including waits for worker slots.
+Strategies constructed directly default to five concurrent agents.
+
+Swarm agents now keep separate conversation histories within the caller's
+memory scope. Legacy shared swarm history is left on disk, but is no longer
+loaded into new turns. This also prevents a swarm larger than the three-slot
+conversation connection pool from waiting forever for retained connections.
+Worker slots are released on cancellation. Tool progress events stream as
+individual parallel calls finish, rather than waiting for the slowest tool.
+
+See [runtime measurements](runtime_loops.md#runtime-timing-and-reproducible-workloads)
+for the offline workload and timing limitations.
 
 ---
 

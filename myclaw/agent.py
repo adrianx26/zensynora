@@ -44,6 +44,7 @@ from datetime import datetime
 import time
 
 from .memory import Memory
+from .activity import timed
 from .provider import get_provider, SUPPORTED_PROVIDERS
 from .exceptions import ProviderUnavailableError
 from .tools import TOOLS, trigger_hook, _HOOKS, get_parallel_executor, is_tool_independent
@@ -1736,11 +1737,10 @@ class Agent:
         """
         loop = asyncio.get_running_loop()
         executor = _get_kb_search_executor()
-        from .observability import span as _span
         # 2026-10-27: run in a copy of this context (as asyncio.to_thread does), so
         # the usage log knows the agent, channel and job of the search
         ctx = contextvars.copy_context()
-        with _span("kb.search", user=user_id, max_results=max_results):
+        with timed("kb.search", user=user_id, max_results=max_results):
             return await loop.run_in_executor(
                 executor,
                 ctx.run,
@@ -2042,9 +2042,10 @@ class Agent:
         external callers) need no change.
         """
         from .agent_internals import execute_tools
-        return await execute_tools(
-            self, tool_calls, messages, user_message, user_id, mem, _depth, had_kb_results
-        )
+        with timed("agent.tools"):
+            return await execute_tools(
+                self, tool_calls, messages, user_message, user_id, mem, _depth, had_kb_results
+            )
 
     # ── _execute_tools body moved to agent_internals/tool_executor.py ──
 
@@ -2156,7 +2157,7 @@ class Agent:
         # 2026-10-27: the knowledge usage log records this agent and message as "for what"
         usage_token = _kb_usage.begin_turn(self.name, user_message, _depth)
         _activity.turn_started()  # 2026-11-03: idle-time work waits while agents work
-        _t0, _status = time.time(), "error"
+        _t0, _status = time.perf_counter(), "error"
         try:
             with _span("agent.think", agent=self.name, user=user_id, depth=_depth):
                 _answer = await self._think_impl(user_message, user_id, _depth)
@@ -2166,7 +2167,7 @@ class Agent:
             _activity.turn_ended()
             # 2026-11-05: Doctor → Logs
             _activity.record("agent", f"{self.name} answered" + (" (delegated)" if _depth else ""), _status,
-                             time.time() - _t0, agent=self.name, detail=str(user_message)[:160])
+                             time.perf_counter() - _t0, agent=self.name, detail=str(user_message)[:160])
             _kb_usage.end_turn(usage_token)
             KB_USER.reset(kb_token)
 
@@ -2194,7 +2195,8 @@ class Agent:
         try:
             import httpx
 
-            response, tool_calls = await self._provider_chat(messages, request_model)
+            with timed("agent.llm"):
+                response, tool_calls = await self._provider_chat(messages, request_model)
             if not tool_calls:
                 # v0.7.2: a tool call written as text ({"tool": …, "args": …}).
                 from .agent_internals.text_tools import parse_text_tool_calls
@@ -2299,18 +2301,20 @@ class Agent:
         from . import activity as _activity
         from .knowledge import usage as _kb_usage
         from .knowledge.scope import KB_USER, for_turn
+        from .observability import span as _span
 
         kb_token = KB_USER.set(for_turn(user_id))
         usage_token = _kb_usage.begin_turn(self.name, user_message, _depth)  # 2026-10-27
         _activity.turn_started()
-        _t0, _status = time.time(), "error"
+        _t0, _status = time.perf_counter(), "error"
         try:
-            async for chunk in self._stream_think_impl(user_message, user_id, _depth):
-                yield chunk
+            with _span("agent.stream_think", agent=self.name, depth=_depth):
+                async for chunk in self._stream_think_impl(user_message, user_id, _depth):
+                    yield chunk
             _status = "ok"
         finally:
             _activity.turn_ended()
-            _activity.record("agent", f"{self.name} answered", _status, time.time() - _t0,
+            _activity.record("agent", f"{self.name} answered", _status, time.perf_counter() - _t0,
                              agent=self.name, detail=str(user_message)[:160])
             _kb_usage.end_turn(usage_token)
             try:
@@ -2345,7 +2349,10 @@ class Agent:
         _full_history_for_bg_stream = history.copy() if _should_summarize_after_stream else None
 
         # Search knowledge base for relevant context
-        knowledge_context = await self._search_knowledge_context(user_message, user_id)
+        knowledge_context, system_prompt = await asyncio.gather(
+            self._search_knowledge_context(user_message, user_id),
+            self._load_system_prompt(),
+        )
         had_kb_results = bool(knowledge_context)
 
         # KB gap hint for streaming mode (2026-10-23 (KB phase 0): shared with
@@ -2353,7 +2360,6 @@ class Agent:
         kb_gap_hint = self._kb_gap_hint(user_id, had_kb_results)
 
         # Build system prompt with knowledge context (async load to avoid blocking)
-        system_prompt = await self._load_system_prompt()
         system_content = system_prompt
         if knowledge_context:
             system_content = f"{system_prompt}\n\n{knowledge_context}"

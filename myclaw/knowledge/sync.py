@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Set, Tuple, Optional
 from datetime import datetime
 from collections import OrderedDict
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 from .db import KnowledgeDB
@@ -39,6 +40,7 @@ _MAX_TRACKED_FAILURES = 100
 _CHECKSUM_VERIFY_KEY = "checksum_verify_at"
 _CHECKSUM_VERIFY_SECONDS = 300.0
 _FULL_REBUILD_BATCH = 250
+_INCREMENTAL_BATCH = 100
 
 # Task handle for start/stop_background_extraction(); must exist before the
 # first call or those functions raise NameError.
@@ -549,6 +551,7 @@ class SyncEngine:
                 gone_by_checksum.setdefault(e.checksum, []).append(e)
         used: Set[int] = set(taken_ids)
         moved_new: List[Tuple[Path, object, Dict]] = []
+        writes: List[Tuple[Path, Any, Dict, Optional[int], str]] = []
         for file_path, note, file_meta in new:
             match = next((e for e in gone_by_checksum.get(file_meta["checksum"], [])
                           if e.id not in used), None)
@@ -556,37 +559,30 @@ class SyncEngine:
                 moved_new.append((file_path, note, file_meta))
                 continue
             used.add(match.id)
-            try:
-                self._index_file(db, file_path, note, file_meta, entity_id=match.id)
-                stats["updated"] += 1
-                self._clear_failure(str(file_path))
-                logger.info(f"Detected move: {match.file_path} -> {file_path}")
-            except Exception as e:
-                self._index_failed(stats, file_path, e, file_meta["checksum"])
+            writes.append((file_path, note, file_meta, match.id, "updated"))
 
         claimed_ids: Set[int] = set(used)
         path_owner: Dict[str, int] = {}
         for file_path, note, file_meta, eid in updates:
-            try:
-                got = self._index_file(db, file_path, note, file_meta, entity_id=eid)
-                stats["updated"] += 1
-                claimed_ids.add(got)
-                path_owner[str(file_path)] = got
-                self._clear_failure(str(file_path))
-                logger.info(f"Updated: {note.permalink}")
-            except Exception as e:
-                self._index_failed(stats, file_path, e, file_meta["checksum"])
-
+            writes.append((file_path, note, file_meta, eid, "updated"))
         for file_path, note, file_meta in moved_new:
-            try:
-                got = self._index_file(db, file_path, note, file_meta)
-                stats["added"] += 1
-                claimed_ids.add(got)
-                path_owner[str(file_path)] = got
-                self._clear_failure(str(file_path))
-                logger.info(f"Added: {note.permalink}")
-            except Exception as e:
-                self._index_failed(stats, file_path, e, file_meta["checksum"])
+            writes.append((file_path, note, file_meta, None, "added"))
+
+        # Bound writer lock time and FTS segment creation. Each note still has
+        # its own savepoint; embedding/distillation notifications follow commit.
+        for start in range(0, len(writes), _INCREMENTAL_BATCH):
+            batch = writes[start:start + _INCREMENTAL_BATCH]
+            with db.batch() if len(batch) > 1 else nullcontext():
+                for file_path, note, file_meta, eid, counter in batch:
+                    try:
+                        got = self._index_file(db, file_path, note, file_meta, entity_id=eid)
+                        stats[counter] += 1
+                        claimed_ids.add(got)
+                        path_owner[str(file_path)] = got
+                        self._clear_failure(str(file_path))
+                        logger.info("%s: %s", counter.capitalize(), note.permalink)
+                    except Exception as e:
+                        self._index_failed(stats, file_path, e, file_meta["checksum"])
 
         # Deletions: the file is gone (or hidden/ignored now), or another note
         # took over its file. Never from the `since` subset.

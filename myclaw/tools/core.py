@@ -368,7 +368,7 @@ class ParallelToolExecutor:
 
     async def execute_tools(
         self, tool_calls: List[Dict], user_id: str = "default"
-    ) -> List[Dict[str, str]]:
+    ) -> List[Dict[str, Any]]:
         """Execute multiple tools in parallel.
 
         Args:
@@ -381,54 +381,87 @@ class ParallelToolExecutor:
         if not tool_calls:
             return []
 
-        # Create tasks for all tool executions
+        # Reuse identical read-only work only within this dispatch. Never retain
+        # file/KB results across rounds, users or writes.
+        reusable = {"read_file", "read_knowledge", "get_tool_documentation"}
+        in_flight = {}
         tasks = []
         for tc in tool_calls:
-            task = self._execute_single_tool(tc, user_id)
+            fn = tc.get("function", {})
+            key = None
+            if fn.get("name") in reusable:
+                try:
+                    args = fn.get("arguments", {})
+                    if isinstance(args, str):
+                        args = json.loads(args)
+                    key = (fn["name"], json.dumps(args, sort_keys=True))
+                except (TypeError, ValueError):
+                    key = None
+            task = in_flight.get(key) if key is not None else None
+            if task is None:
+                task = asyncio.create_task(self._execute_and_notify(tc, user_id))
+                if key is not None:
+                    in_flight[key] = task
             tasks.append(task)
 
-        # Execute all in parallel with semaphore limiting
         try:
-            results = await asyncio.wait_for(
-                asyncio.gather(*tasks, return_exceptions=True), timeout=self.timeout
-            )
+            _, pending = await asyncio.wait(tasks, timeout=self.timeout)
+            if pending:
+                from ..executions import retain_until_exit
 
-            # Process results
+                retain_until_exit()
+                logger.error("Parallel tool execution timed out after %ss", self.timeout)
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
             processed_results = []
-            for i, result in enumerate(results):
-                if isinstance(result, Exception):
-                    tc = tool_calls[i]
-                    tool_name = tc.get("function", {}).get("name", "unknown")
-                    processed_results.append(
-                        {
-                            "tool_name": tool_name,
-                            "result": "",
-                            "error": str(result),
-                            "duration": 0.0,
-                            "success": False,
-                        }
-                    )
+            for tc, task in zip(tool_calls, tasks):
+                if task.cancelled() or task.exception() is not None:
+                    if task in pending:
+                        error = f"Execution timed out after {self.timeout}s"
+                    elif task.cancelled():
+                        error = "Tool execution cancelled"
+                    else:
+                        error = str(task.exception())
+                    processed_results.append({
+                        "tool_name": tc.get("function", {}).get("name", "unknown"),
+                        "result": "",
+                        "error": error,
+                        "duration": self.timeout if task in pending else 0.0,
+                        "success": False,
+                    })
                 else:
-                    processed_results.append(result)
-
+                    processed_results.append(dict(task.result()))
             return processed_results
+        except BaseException:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
 
-        except asyncio.TimeoutError:
-            from ..executions import retain_until_exit
+    async def _execute_and_notify(self, tool_call: Dict, user_id: str) -> Dict[str, Any]:
+        from ..events import emit, short
 
-            retain_until_exit()
-            logger.error(f"Parallel tool execution timed out after {self.timeout}s")
-            return [
-                {
-                    "tool_name": "parallel_executor",
-                    "result": "",
-                    "error": f"Execution timed out after {self.timeout}s",
-                    "duration": self.timeout,
-                    "success": False,
-                }
-            ]
+        fn = tool_call.get("function", {})
+        name = fn.get("name", "")
+        args = fn.get("arguments", {})
+        if isinstance(args, dict):
+            args = {k: v for k, v in args.items() if not str(k).startswith("_")}
+        emit({"type": "tool_start", "tool": name, "args": short(args, 200)})
+        try:
+            result = await self._execute_single_tool(tool_call, user_id)
+        except BaseException:
+            emit({"type": "tool_end", "tool": name, "ok": False,
+                  "result": "Tool execution cancelled or interrupted"})
+            raise
+        emit({"type": "tool_end", "tool": name, "ok": result["success"],
+              "args": short(args, 200),
+              "result": short(result["result"] if result["success"] else result["error"], 400),
+              "ms": int(float(result.get("duration") or 0) * 1000)})
+        return result
 
-    async def _execute_single_tool(self, tool_call: Dict, user_id: str) -> Dict[str, str]:
+    async def _execute_single_tool(self, tool_call: Dict, user_id: str) -> Dict[str, Any]:
         """Execute a single tool with semaphore control."""
         async with self._semaphore:
             tool_name = tool_call.get("function", {}).get("name", "")

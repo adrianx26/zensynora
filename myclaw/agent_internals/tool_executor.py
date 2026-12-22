@@ -327,8 +327,6 @@ async def execute_tools(
             await mem.add("tool", content)
             _record(r["tool_name"], tc.get("function", {}).get("arguments", {}), bool(r["success"]),
                     float(r.get("duration") or 0), content)
-            _emit_tool(agent, r["tool_name"], tc.get("function", {}).get("arguments", {}),
-                       r["success"], r["result"] if r["success"] else r["error"], None)
             attempted_name = tc.get("function", {}).get("name", "") or r["tool_name"]
             await _record_job_tool(agent, attempted_name, tc.get("function", {}).get("arguments", {}),
                                    bool(r["success"]), float(r.get("duration") or 0),

@@ -165,3 +165,84 @@ stateDiagram-v2
 | Overview UI poll | Snapshot is stale/refreshing | Snapshot becomes fresh | Swap cached values without blocking the page |
 | Graph animation frame | Graph mounted and alpha/interaction active | Graph disabled, frozen, hidden or settled | Draw layout movement and interactions |
 
+## Runtime timing and reproducible workloads
+
+Doctor's existing activity log now includes `performance` rows with monotonic
+elapsed milliseconds for `kb.search` (including executor queue wait),
+`agent.llm` (initial non-streaming request), `agent.tools` (including follow-up
+reasoning), `swarm.worker.queue` and `swarm.worker`. Search and phase spans
+also use the existing optional OpenTelemetry integration; streaming turns
+have an `agent.stream_think` span. Existing `agent` activity rows retain
+whole-turn timing. Phase rows contain names/status/duration, not prompts or
+retrieved content. Search for the phase name in Doctor's Logs.
+
+Prompt loading overlaps knowledge search in both `think` and `stream_think`.
+Identical `read_file`, `read_knowledge` and `get_tool_documentation` calls
+share work within a single parallel dispatch only. There is deliberately no
+cross-user, cross-round or persistent content cache. Tool results stay in
+request order; completed results survive a sibling's timeout, and progress
+events are emitted on each completion.
+
+Run from the repository root with the project's Python environment:
+
+```powershell
+python -m eval.runtime_benchmarks --notes 10000 --workers 8 --output runtime.json
+python -m eval.runtime_benchmarks --notes 2000 --workers 8 --profile runtime.pstats
+python -m pstats runtime.pstats
+```
+
+The harness owns a temporary HOME in a child process (including Windows
+cleanup of retained cancellation leases), writes generated Markdown, builds
+the actual SQLite/FTS index, changes 250 notes, searches, walks converging
+graph paths and ingests local documentation. It also runs eight actual Agent
+instances through `think`, four-tool batches, memory, audit/Medic recording,
+and one `stream_think` request. The model and lookup tool are deterministic
+fixtures with 20 ms / 10 ms delays. Embeddings are disabled by a benchmark
+fixture; no model download, live inference, web research or API is used.
+The large KB and multi-agent cases are separate workloads: the swarm uses
+its own conversation/knowledge scope, not the populated default KB.
+
+### Local comparison, 2026-12-22
+
+Windows, Python 3.11.16, SQLite 3.53.1; pristine HEAD compared with this change,
+serial runs on the same machine. Values below are observed wall times, not
+performance guarantees. Initial/incremental indexing have one sample each;
+sync/graph/chat medians have three; FTS has twenty. Cold chat startup is
+included in its three runs.
+
+| 10,000-note workload | Before | After |
+|---|---:|---:|
+| Initial incremental index | 59.09 s | 51.52 s |
+| 250-note incremental update | 2.71 s | 2.51 s |
+| Unchanged sync, median | 1.13 s | 1.12 s |
+| FTS search, median / p95 | 10.72 / 12.79 ms | 10.31 / 12.39 ms |
+| Converging graph paths, median | 51.92 ms | 8.29 ms |
+| Graph entity-lookup batches per search | 1,093 | 16 |
+| Eight-agent `think`, median | Stalled; stopped after 15 s | 724 ms |
+| Single `stream_think`, total duration | 256 ms | 297 ms |
+
+The swarm stall was connection-pool exhaustion: agents retained connections
+to the same conversation database, leaving later agents waiting for a slot.
+Per-agent histories fix that; the worker limit separately bounds fan-out.
+Streaming's single sample did not improve, and no streaming latency gain is
+claimed. FTS/unchanged-sync differences are small enough to treat as noise.
+
+A separate final 2,000-note run measured actual local-file assimilation:
+7,363 bytes of runtime documentation produced eight notes in 426 ms before /
+425 ms after. Unchanged re-import medians were 42 / 38 ms. A synthetic
+30-section document exercised the shared document writer too. Assimilation
+therefore remains on its existing incremental/background implementation;
+these measurements do not establish an initial-ingest speedup.
+
+The cProfile run exercised both agent paths and 100 lookup executions over
+25 turns. cProfile primarily accounts for work on the event-loop thread;
+use the Doctor/OTel wall timings for awaited or threaded work. Profiles have
+overhead and are not the source of the comparison table.
+
+This pass does not add a vector service, change model routing/health policy,
+rewrite distillation/aggregation, or alter frontend caching/list rendering.
+WAL settings and the existing embedding workers are retained. Measure live
+provider/embedding, mixed KB + swarm, and UI workloads on the deployment's
+models and hardware before tuning those paths or introducing cross-agent
+result caching with invalidation/isolation requirements.
+

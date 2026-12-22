@@ -100,16 +100,19 @@ class SwarmOrchestrator:
         """Load swarm configuration from app config."""
         self.enabled = True
         self.max_concurrent_swarms = 3
+        self.max_concurrent_agents = 5
         self.default_timeout = 300
         
         if self.config and hasattr(self.config, 'swarm'):
             swarm_config = self.config.swarm
             self.enabled = getattr(swarm_config, 'enabled', True)
             self.max_concurrent_swarms = getattr(swarm_config, 'max_concurrent_swarms', 3)
+            self.max_concurrent_agents = getattr(swarm_config, 'max_concurrent_agents', 5)
             self.default_timeout = getattr(swarm_config, 'timeout_seconds', 300)
         
         # Initialize semaphore for concurrency control
         self._semaphore = asyncio.Semaphore(self.max_concurrent_swarms)
+        self._worker_semaphore = asyncio.Semaphore(self.max_concurrent_agents)
     
     async def create_swarm(
         self,
@@ -199,6 +202,17 @@ class SwarmOrchestrator:
         input_data: Optional[Dict[str, Any]] = None,
         timeout: Optional[float] = None
     ) -> SwarmResult:
+        """Bound both direct and background swarm execution."""
+        async with self._semaphore:
+            return await self._execute_task(swarm_id, task_description, input_data, timeout)
+
+    async def _execute_task(
+        self,
+        swarm_id: str,
+        task_description: str,
+        input_data: Optional[Dict[str, Any]] = None,
+        timeout: Optional[float] = None
+    ) -> SwarmResult:
         """
         Execute a task using the specified swarm.
         
@@ -244,7 +258,8 @@ class SwarmOrchestrator:
             swarm_info.strategy,
             aggregator,
             self.agent_registry,
-            self.storage
+            self.storage,
+            worker_semaphore=self._worker_semaphore,
         )
         
         # Execute with timeout (use provided timeout or fall back to default)
@@ -272,7 +287,11 @@ class SwarmOrchestrator:
             )
             
             return result
-            
+
+        except asyncio.CancelledError:
+            self.storage.update_swarm_status(swarm_id, TaskStatus.TERMINATED)
+            raise
+
         except asyncio.TimeoutError:
             logger.error(f"Swarm {swarm_id} timed out after {timeout}s")
             self.storage.update_swarm_status(swarm_id, TaskStatus.FAILED)
@@ -331,14 +350,10 @@ class SwarmOrchestrator:
             input_data=input_data
         )
         
-        # Optimization 4.5: Semaphore-based concurrency control
-        # Define the task to run with semaphore
-        async def run_with_semaphore():
-            async with self._semaphore:
-                return await self.execute_task(swarm_id, task_description, input_data, timeout)
-
         # Create async task
-        execution_task = asyncio.create_task(run_with_semaphore())
+        execution_task = asyncio.create_task(
+            self.execute_task(swarm_id, task_description, input_data, timeout)
+        )
         
         self._active_executions[task_id] = execution_task
         

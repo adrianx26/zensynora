@@ -40,7 +40,10 @@ async def build_message_context(
     agent._track_preload(task)
 
     # Knowledge-base search (semantic + BM25 depending on backend).
-    knowledge_context = await agent._search_knowledge_context(user_message, user_id)
+    knowledge_context, system_prompt = await asyncio.gather(
+        agent._search_knowledge_context(user_message, user_id),
+        agent._load_system_prompt(),
+    )
     had_kb_results = bool(knowledge_context)
 
     # If KB was empty AND we already noted a gap for this user, include a
@@ -64,7 +67,6 @@ async def build_message_context(
         )
 
     # System prompt = profile + (optional) knowledge context + (optional) gap hint.
-    system_prompt = await agent._load_system_prompt()
     system_content = system_prompt
     if knowledge_context:
         system_content = f"{system_prompt}\n\n{knowledge_context}"

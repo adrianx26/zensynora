@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- Add monotonic phase timing to Doctor activity logs and existing tracing;
+  overlap prompt loading with knowledge search in both agent response paths.
+- Batch incremental knowledge writes, reuse converging graph-path lookups,
+  coalesce duplicate read-only tool calls per dispatch, and preserve completed
+  parallel results on timeout while streaming per-tool progress.
+- Apply swarm execution limits to direct and background calls, bound agent
+  fan-out with `swarm.max_concurrent_agents` (default 5), and separate agent
+  histories to avoid exhausting the conversation database pool.
+- Add isolated offline runtime workloads and document measured results and
+  limitations in the runtime loops guide.
+
 ## [0.8.9] - 2026-12-20
 
 ### Security

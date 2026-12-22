@@ -117,6 +117,36 @@ def test_reindex_keeps_backlinks(kb):
     assert ("a", "uses", "b") in kb.links()
 
 
+def test_incremental_batches_commit_before_notification_and_isolate_bad_notes(kb, monkeypatch):
+    from myclaw.knowledge import semantic
+
+    monkeypatch.setattr(sync_mod, "_INCREMENTAL_BATCH", 2)
+    for i in range(5):
+        kb.write(f"{i}.md", note_md(f"Note {i}", permalink=f"note-{i}"))
+    index = KnowledgeDB._index_note_text_conn
+
+    def fail_one(self, conn, entity_id, title, body, tags):
+        if title == "Note 1":
+            raise sqlite3.OperationalError("invalid test note")
+        return index(self, conn, entity_id, title, body, tags)
+
+    monkeypatch.setattr(KnowledgeDB, "_index_note_text_conn", fail_one)
+    notifications = []
+
+    def committed(path, ids):
+        with sqlite3.connect(path) as reader:
+            count = reader.execute("SELECT COUNT(*) FROM entities").fetchone()[0]
+        notifications.append((len(ids), count))
+
+    monkeypatch.setattr(semantic, "note_indexed", committed)
+    stats = kb.sync()
+    assert stats == {"added": 4, "updated": 0, "deleted": 0, "errors": 1}
+    assert notifications == [(1, 1), (2, 3), (1, 4)]
+    with kb.db() as db:
+        assert db.get_entity_by_permalink("note-1") is None
+        assert len(db.search_fts("text")) == 4
+
+
 # ── 2 (B2) link targets by permalink, slug, name, title, alias ──────────────
 
 def test_resolve_target_rules(kb):

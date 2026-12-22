@@ -1056,6 +1056,14 @@ rebuilt with the current format.
 
 Added 2026-10-25 (KB phase 6).
 
+Incremental indexing groups writes into transactions of up to 100 notes,
+with a savepoint per note so a malformed note does not discard its neighbors.
+Embedding and distillation notifications are sent after each batch commits;
+unchanged notes retain the existing incremental checks. Markdown remains the
+source of truth, and WAL/NORMAL settings are unchanged. Graph path searches
+reuse next-hop lookups at converging nodes and do not expand beyond the hop
+limit. See [runtime measurements](runtime_loops.md#runtime-timing-and-reproducible-workloads).
+
 **Live sync.** *Settings → Features → Watch note files* (`knowledge.watch_files`,
 default off). While the Web UI runs, a note file you create, edit, move or
 delete by hand (an editor, Obsidian, `git pull`) is re-indexed within about a

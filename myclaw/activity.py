@@ -14,6 +14,7 @@ import logging as _logging
 import logging.handlers as _handlers
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime as _dt, timezone as _tz
 from pathlib import Path as _Path
 from typing import Any, Callable
@@ -95,6 +96,25 @@ def record(kind: str, name: str, status: str = "ok", seconds: "float | None" = N
         _get_writer().info(_json.dumps(row, ensure_ascii=False))
     except Exception:  # pragma: no cover - logging must never break the app
         pass
+
+
+@contextmanager
+def timed(name: str, **attributes: Any):
+    """Monotonic phase timing in Doctor's activity log and optional tracing."""
+    from .observability import span
+
+    started = time.perf_counter()
+    status = "error"
+    try:
+        with span(name, **attributes):
+            yield
+        status = "ok"
+    except BaseException as exc:
+        if not isinstance(exc, Exception):
+            status = "cancelled"
+        raise
+    finally:
+        record("performance", name, status, time.perf_counter() - started)
 
 
 def recorded(kind: str, name_of: Callable[..., str]) -> Callable:
