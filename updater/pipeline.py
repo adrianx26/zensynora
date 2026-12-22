@@ -55,7 +55,7 @@ class Options:
     manage_service: bool = True
     skip_webui: bool = False
     dry_run: bool = False
-    app_backup: str = "full"  # v0.7.1: full | code | none (program-folder backup)
+    app_backup: str = "code"  # full | code | none (program-folder backup)
     no_backup: bool = False
     interactive: bool = False
     control_dir: Optional[str] = None

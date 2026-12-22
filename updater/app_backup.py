@@ -1,4 +1,4 @@
-"""Full backup of the installed program folder (added in v0.7.1, protocol 2).
+"""Backup of the installed program folder (added in v0.7.1, protocol 2).
 
 Before an update, the folder of the version that is running now is archived
 completely — code, ``venv/``, the built web UI, ``.env`` and anything you put
@@ -8,7 +8,7 @@ that inventory and, if anything differs, puts the archived copy back, so the
 install is exactly as it was before the update.
 
 Modes (``update.sh update --app-backup …``):
-  ``full``  everything (default; about the size of the folder, compressed)
+  ``full``  everything (opt-in; about the size of the folder, compressed)
   ``code``  everything except ``venv/`` (much smaller; the venv can be rebuilt)
   ``none``  no program-folder archive (user data is still backed up)
 

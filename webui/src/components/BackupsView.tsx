@@ -193,7 +193,7 @@ const BackupsView: React.FC<Props> = ({ onRestored }) => {
               <label className="switch"><input type="checkbox" checked={s[k]} onChange={e => saveSetting(k, e.target.checked)} />
                 <span className="switch-track"><span className="switch-thumb" /></span></label></div>
           ))}
-          <p className="muted small">Manual backups are never deleted automatically. Updates (<code>zensynora update</code>) always back up your data and the whole program folder first, and restore it if the update fails.</p>
+          <p className="muted small">Manual backups are never deleted automatically. Updates (<code>zensynora update</code>) always back up your data first and, by default, archive program code without the rebuildable venv.</p>
         </div>
 
         <div className="settings-card">

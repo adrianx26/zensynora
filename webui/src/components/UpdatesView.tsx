@@ -16,7 +16,7 @@ const UpdatesView: React.FC<{ repair?: boolean }> = ({ repair = false }) => {
   const [ref, setRef] = useState('main');
   const [force, setForce] = useState(false);
   const [interactive, setInteractive] = useState(false);
-  const [appBackup, setAppBackup] = useState<'full' | 'code' | 'none'>('full');
+  const [appBackup, setAppBackup] = useState<'full' | 'code' | 'none'>('code');
   const [deciding, setDeciding] = useState(false);
   const [restarting, setRestarting] = useState<string | null>(null);
   const timer = useRef<number | null>(null);
@@ -141,7 +141,7 @@ const UpdatesView: React.FC<{ repair?: boolean }> = ({ repair = false }) => {
           <div className="settings-card">
             <h3>{repair ? 'Reinstall application code from GitHub' : 'Update'}</h3>
             <p className="muted">
-              The safe updater backs up your data and, by default, the program folder, installs the new
+              The safe updater backs up your data and program code (without the rebuildable venv), installs the new
               version next to the current one, checks it, and switches over only if everything works. If a step fails,
               rollback is attempted and its results are recorded. It keeps running even if you close this page.
             </p>
@@ -168,7 +168,7 @@ const UpdatesView: React.FC<{ repair?: boolean }> = ({ repair = false }) => {
                 Program backup{' '}
                 <select className="field-input" value={appBackup} disabled={st.update_running}
                   onChange={e => setAppBackup(e.target.value as 'full' | 'code' | 'none')}>
-                  <option value="full">Full</option><option value="code">Code only</option><option value="none">Skip program backup</option>
+                  <option value="code">Code only (fast default)</option><option value="full">Full, including venv</option><option value="none">Skip program backup</option>
                 </select>
               </label>}
               {!repair && <label className="muted small">

@@ -66,7 +66,13 @@ structured `PROCESS` JSON events. Existing updater logs remain available.
 
 In **Updates**, choose **Program backup: Full / Code only / Skip program
 backup**. This affects only the program-folder archive, never the user-data
-backup. Skipping it reduces program-file rollback protection.
+backup. Code only is the fast default because the existing release remains
+side-by-side and its `venv/` can be rebuilt. Choose Full when you explicitly
+need a byte-for-byte archive of installed packages. Skipping it reduces
+program-file rollback protection. If disk space cannot cover a full archive
+the updater falls back to code only; if even that cannot fit, it records and
+skips the optional program archive rather than aborting the mandatory data
+backup and update.
 
 Enable **Pause before optional steps** to decide at the program-folder
 backup: **Continue step**, **Skip optional step**, or **Abort and roll back**.
@@ -126,8 +132,8 @@ Open **Doctor → Repair installation**, select the GitHub branch/tag and click
 normal updater with `--force`: it stages and builds a clean copy even when
 the version number is unchanged, verifies it, then switches the installation.
 Settings, credentials, knowledge, conversations and release-local user files
-are preserved; mandatory data backup and the default full program archive
-remain enabled. Progress and rollback outcomes appear on the repair screen.
+are preserved; mandatory data backup and the faster code-only program
+archive remain enabled. Progress and rollback outcomes appear on the repair screen.
 
 This replaces application code; it does not let an agent rewrite user data
 or bypass backup failures. It needs a managed installation. Docker copies
@@ -147,7 +153,7 @@ If the `zensynora` command isn't available, use the script directly:
 
 | Command | What it does |
 |---|---|
-| `update` *(default)* | Update to the latest `main`. `--ref v0.7.1` for a tag/branch, `--from-dir PATH` / `--from-archive FILE` for offline updates, `--run-tests` to run the test suite before switching, `--force` to reinstall the same version, `--app-backup full\|code\|none` for the program-folder backup (default `full`; `code` skips `venv/`). |
+| `update` *(default)* | Update to the latest `main`. `--ref v0.7.1` for a tag/branch, `--from-dir PATH` / `--from-archive FILE` for offline updates, `--run-tests` to run the test suite before switching, `--force` to reinstall the same version, `--app-backup full\|code\|none` for the program-folder backup (default `code`; `full` includes `venv/`). |
 | `rollback` | Activate the previous version. Restores `~/.myclaw` too **only if** that update changed your data (`--restore-data` / `--keep-data` to override). `--to RELEASE` picks a specific one. |
 | `status [--check] [--json]` | Installed version, available releases and backups, recent updates. |
 | `backup [--label X]` | Back up `~/.myclaw` now (for selective backups use `zensynora backup create` or the Web UI **Backups** page). |
@@ -206,8 +212,9 @@ flowchart TD
  2 fetch            download/copy new source → releases/<version>-<time>/
  3 handoff          if the new version ships a newer updater, it takes over
  4 backup data      ~/.myclaw + .env + data/ → backups/<time>-<from>-to-<to>/  (mode 700)
- 5 backup program   the whole running release folder (code, venv, web UI, .env,
-                    your own files) → app-folder.tar.gz + an inventory of every file
+ 5 backup program   program code/web UI/.env and release-local files by default
+                    (the rebuildable venv is omitted; full backup is opt-in)
+                    → app-folder.tar.gz + an inventory of archived files
  6 carry-over       copy .env and data/ into the new release
  7 build            new venv, hash-locked core, `pip install --no-deps -e`,
                     your extra packages, reassert core lock, `pip check`, web UI

@@ -193,8 +193,9 @@ After a terminal update, click *Restart now* in the Web UI banner (or restart
 version by itself.
 
 Updates never overwrite a working install. Your data is backed up first;
-the **whole installed program folder** is backed up by default (full,
-code-only or skipped). The new version is built
+program code is archived without the rebuildable `venv/` by default (a full
+archive including the venv remains available, or the program archive can be
+skipped). The new version is built
 next to the current one, checked against **your** configuration and switched
 in atomically; settings, API keys and knowledge are verified afterwards. Any
 failure triggers rollback, with explicit recovery outcomes. Detailed,

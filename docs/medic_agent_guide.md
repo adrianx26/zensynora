@@ -27,8 +27,8 @@ against runaway loops.
 explicit confirmation before invoking the safe updater with `--force`.
 Application code is replaced from a clean release folder even at the same
 version. Settings, credentials, notes, conversations and release-local user
-files are preserved; mandatory user-data backup and the default full program
-archive remain enabled. The repair screen shows the same detailed step and
+files are preserved; mandatory user-data backup and the default code-only
+program archive remain enabled. The repair screen shows the same detailed step and
 rollback outcomes as Updates. This needs a managed installation; Docker
 repairs use an image rebuild, and ordinary checkouts use git/install commands.
 
@@ -38,7 +38,7 @@ flowchart LR
     approve -- no --> unchanged["No changes"]
     approve -- yes --> updater["Safe updater --force"]
     updater --> fetch["Fetch clean GitHub release"]
-    fetch --> safety["Data and full program backups"]
+    fetch --> safety["Data and code-only program backups"]
     safety --> clean["Build and verify clean release"]
     clean --> activate["Activate while preserving user data"]
     activate --> report["Colored step and recovery outcomes"]

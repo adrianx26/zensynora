@@ -469,9 +469,61 @@ def test_no_backup_cli_option_is_explicit_and_survives_handoff(monkeypatch, caps
     args = cli.build_parser().parse_args(["update", "--force", "--no-backup"])
     assert "--no-backup" in cli._passthrough(args) and "--force" in cli._passthrough(args)
     assert not cli.build_parser().parse_args(["update", "--force"]).no_backup
+    assert cli.build_parser().parse_args(["update"]).app_backup == "code"
+    assert Options().app_backup == "code"
     monkeypatch.setattr(cli, "_layout", lambda args: pytest.fail("Invalid flags must not touch the installation"))
     assert cli.main(["--no-backup"]) == 1
     assert "--no-backup requires --force" in capsys.readouterr().err
+
+
+def test_backup_verification_checks_written_bytes_without_decompression(tmp_path, monkeypatch):
+    import updater.backup as backup
+
+    archive = tmp_path / "snapshot.tar.gz"
+    archive.write_bytes(b"written archive bytes")
+    expected = backup._sha256(archive)
+    monkeypatch.setattr(backup.tarfile, "open", lambda *a, **k: pytest.fail("must not decompress"))
+    backup._verify_archive(archive, expected)
+    with pytest.raises(RuntimeError, match="checksum mismatch"):
+        backup._verify_archive(archive, "0" * 64)
+
+
+def test_optional_program_backup_skips_cleanly_when_disk_space_is_low(tmp_path, monkeypatch):
+    lay = _layout(tmp_path)
+    old = _release(lay.releases / "old", "0.8.5")
+    ctx = _ctx(lay)
+    ctx.current_dir = old
+    ctx.current_version = ctx.new_version = "0.8.5"
+    ctx.backup_dir = create_backup(lay, "space-test")
+    monkeypatch.setattr(steps.shutil, "disk_usage", lambda path: type(
+        "Usage", (), {"free": 1})())
+
+    step = steps.BackupAppFolder()
+    step.run(ctx)
+
+    assert ctx.extra["app_backup_mode"] == "none"
+    assert not (ctx.backup_dir / "app-folder.tar.gz").exists()
+    assert any("mandatory user-data backup remains" in note for note in ctx.notes)
+
+
+def test_default_program_backup_omits_rebuildable_venv(tmp_path):
+    import tarfile
+
+    lay = _layout(tmp_path)
+    old = _release(lay.releases / "old", "0.8.5")
+    (old / "venv" / "site-packages").mkdir(parents=True)
+    (old / "venv" / "site-packages" / "dependency.bin").write_bytes(b"package")
+    ctx = _ctx(lay)
+    ctx.current_dir = old
+    ctx.current_version = ctx.new_version = "0.8.5"
+    ctx.backup_dir = create_backup(lay, "code-test")
+
+    steps.BackupAppFolder().run(ctx)
+
+    with tarfile.open(ctx.backup_dir / "app-folder.tar.gz") as tar:
+        names = tar.getnames()
+    assert "app/pyproject.toml" in names
+    assert not any(name.startswith("app/venv/") for name in names)
 
 
 @pytest.mark.parametrize("supported, update_code", [(True, 0), (False, 0), (True, 7)])

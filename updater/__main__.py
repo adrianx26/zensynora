@@ -143,7 +143,7 @@ def cmd_update(args) -> int:
 
 def _passthrough(args) -> list:
     out = ["update", "--repo", args.repo, "--keep-releases", str(args.keep_releases),
-           "--keep-backups", str(args.keep_backups), "--app-backup", getattr(args, "app_backup", "full")]
+           "--keep-backups", str(args.keep_backups), "--app-backup", getattr(args, "app_backup", "code")]
     for flag in ("force", "allow_downgrade", "run_tests", "no_service", "skip_webui", "verbose"):
         if getattr(args, flag):
             out.append("--" + flag.replace("_", "-"))
@@ -370,9 +370,9 @@ def build_parser() -> argparse.ArgumentParser:
     u.add_argument("--keep-backups", type=int, default=5)
     u.add_argument("--no-service", action="store_true", help="don't stop/start the systemd service")
     u.add_argument("--skip-webui", action="store_true", help="don't rebuild the web UI")
-    u.add_argument("--app-backup", choices=("full", "code", "none"), default="full",
-                   help="back up the installed program folder first: full (default, with venv), "
-                        "code (without venv) or none")
+    u.add_argument("--app-backup", choices=("full", "code", "none"), default="code",
+                   help="back up the installed program folder first: code (default, without venv), "
+                        "full (including venv) or none")
     u.add_argument("--no-backup", action="store_true",
                    help="UNSAFE: skip all backup archives and missing-file recovery; requires --force. "
                         "Failed data migrations cannot be rolled back")

@@ -208,7 +208,7 @@ async def update_status(check: bool = False):
 class StartIn(BaseModel):
     ref: str = "main"
     force: bool = False  # reinstall even when the version is the same (repair)
-    app_backup: Literal["full", "code", "none"] = "full"
+    app_backup: Literal["full", "code", "none"] = "code"
     interactive: bool = False
 
 
@@ -261,7 +261,7 @@ async def start_update(body: StartIn = StartIn()):
     args = [] if ref == "main" else ["--ref", ref]
     if body.force:
         args.append("--force")
-    if body.app_backup != "full":
+    if body.app_backup != "code":
         args += ["--app-backup", body.app_backup]
     if body.interactive:
         args.append("--interactive")

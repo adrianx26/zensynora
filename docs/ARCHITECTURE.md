@@ -133,7 +133,8 @@ myclaw/
 
 updater/                     # Safe updates: side-by-side releases, backups,
                              # migrations, rollback (stdlib only) [0.6.0];
-                             # app_backup.py: full program-folder archive [0.7.1];
+                             # app_backup.py: code-only archive by default,
+                             # full/none available explicitly [0.7.1];
                              # nodejs.py: finds Node.js 20.19+ or installs Node 22
                              # into BASE/node for the web UI build [0.8.1]
                              # progress.py: structured step events; protocol 6 (CLI no-backup override)

@@ -958,7 +958,7 @@ Open **Updates** in the sidebar (or click the version at the bottom).
 | Restart ZenSynora | After an update or rollback the server still runs the old code. This restarts it with the installed version; the page reloads when it is back (a few seconds). The same button appears in the yellow banner on every page. |
 | History | Recent updates and rollbacks, and the versions kept for rollback. |
 
-**Program backup** selects full, code-only or skipped program-folder
+**Program backup** selects full, code-only (the fast default) or skipped program-folder
 archiving. The user-data backup remains mandatory. **Pause before optional
 steps** pauses at the optional program backup for **Continue**, **Skip** or
 **Abort and roll back**; reopen the page if it was closed while waiting.

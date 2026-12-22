@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Make update backups faster and less failure-prone: code-only program
+  snapshots are now the default, so the rebuildable `venv/` is not compressed
+  on every update. Data archives use gzip level 1 and verify the flushed
+  SHA-256 digest without a redundant full decompression pass. Full program
+  backups remain available explicitly, and low-disk conditions now degrade
+  full → code-only → skipped instead of failing the update.
 - Add monotonic phase timing to Doctor activity logs and existing tracing;
   overlap prompt loading with knowledge search in both agent response paths.
 - Batch incremental knowledge writes, reuse converging graph-path lookups,

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gzip
 import hashlib
 import io
 import json
@@ -30,8 +29,9 @@ _SQLITE_SIDE = ("-wal", "-shm", "-journal")
 # Files up to this size are read into memory before archiving, so a file the
 # running server rewrites meanwhile is still stored consistently.
 _READ_WHOLE = 64 * 1024 * 1024
-# gzip level 3: several times faster than the default 9, archives ~10% larger.
-COMPRESS_LEVEL = 3
+# Favor update latency over a few percent of archive size. Full backups still
+# retain the SHA-256 digest, and restore validates the gzip stream while reading.
+COMPRESS_LEVEL = 1
 PARTIAL = ".partial"
 
 # Files inside a release directory that belong to the user, not to the code.
@@ -252,28 +252,8 @@ def create_backup(
 
 
 def _verify_archive(archive: Path, expected_sha256: Optional[str] = None) -> None:
-    """Read the archive once: gzip CRC/length check and (optionally) the checksum."""
-    h = hashlib.sha256()
-
-    class _Reader(io.RawIOBase):
-        def __init__(self, f):
-            self._f = f
-
-        def readable(self) -> bool:
-            return True
-
-        def readinto(self, b) -> int:
-            n = self._f.readinto(b)
-            if n:
-                h.update(memoryview(b)[:n])
-            return n
-
-    with open(archive, "rb") as f:
-        with gzip.GzipFile(fileobj=io.BufferedReader(_Reader(f), 1 << 20), mode="rb") as gz:
-            while gz.read(1 << 20):
-                pass
-        h.update(f.read())  # anything after the gzip stream
-    if expected_sha256 and h.hexdigest() != expected_sha256:
+    """Verify the bytes written and flushed to disk without decompressing again."""
+    if expected_sha256 and _sha256(archive) != expected_sha256:
         raise RuntimeError(f"Backup archive {archive} failed verification (checksum mismatch)")
 
 

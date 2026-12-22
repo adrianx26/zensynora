@@ -234,9 +234,9 @@ class BackupUserData(Step):
     # No rollback: a backup is never deleted automatically on failure.
 
 
-# ── 3b. Full backup of the installed program folder (v0.7.1) ─────────────────
+# ── 3b. Optional backup of the installed program folder (v0.7.1) ─────────────
 class BackupAppFolder(Step):
-    """Archive the whole folder of the running version, venv included.
+    """Archive the selected portion of the running version.
 
     The old folder is never modified by an update (the new version is built
     next to it), but if anything goes wrong — a crash half-way through, a
@@ -247,7 +247,7 @@ class BackupAppFolder(Step):
     """
 
     name = "backup-app"
-    description = "Backing up the whole installed program folder"
+    description = "Backing up the installed program code"
     skippable = True
 
     def should_run(self, ctx: Context) -> bool:
@@ -266,8 +266,11 @@ class BackupAppFolder(Step):
                      "backed up everything except venv/ instead.")
             need = app_backup.folder_size(folder, inv=inv) // 2 + 200_000_000
         if free < need + MIN_FREE_BYTES // 3:
-            raise UpdateError(f"Not enough free disk space to back up {folder} "
-                              f"(need about {(need + MIN_FREE_BYTES // 3) // 1_000_000} MB).")
+            ctx.note(f"Not enough free disk space for an optional program-folder archive; "
+                     f"skipped it (the mandatory user-data backup remains at {ctx.backup_dir}).")
+            ctx.extra["app_backup_mode"] = "none"
+            _add_to_manifest(ctx.backup_dir, {"app_folder": str(folder), "app_backup_mode": "none"})
+            return
         app_backup.snapshot(folder, ctx.backup_dir, mode, inv=inv)
         ctx.extra["app_folder"] = str(folder)
         ctx.extra["app_backup_mode"] = mode
