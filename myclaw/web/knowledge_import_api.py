@@ -136,6 +136,8 @@ def _new_job(kind: str, source: str, base: str, reserved: bool = False,
     ``keep``: how many finished jobs are kept (2026-12-01: a job that asks the
     user to choose a subject is kept longer, so the question is not lost).
     """
+    from myclaw.knowledge import workloads
+
     global _uploads
     with _lock:
         limit = _max_running()
@@ -149,7 +151,8 @@ def _new_job(kind: str, source: str, base: str, reserved: bool = False,
         _jobs[job_id] = {"id": job_id, "kind": kind, "source": source, "base": base,
                          "status": "running", "progress": "starting", "result": None,
                          "error": "", "started": time.time(), "finished": None,
-                         "seconds": float(seconds if seconds is not None else _job_seconds())}
+                         "seconds": float(seconds if seconds is not None else _job_seconds()),
+                         "estimate": workloads.estimate("assimilation", base)}
         old = sorted((j for j in _jobs.values() if j["status"] != "running"),
                      key=lambda j: j["started"])
         for j in old[: max(0, len(_jobs) - max(KEEP_JOBS, int(keep or KEEP_JOBS)))]:
@@ -180,12 +183,26 @@ def _start(job_id: str, work, cleanup: Optional[Path] = None, max_notes: int = 1
 
     def run() -> None:
         job = _jobs[job_id]
+        from myclaw.knowledge import workloads
+
         try:
-            result = work(budget)
+            with workloads.run(
+                "assimilation", job["base"], trigger="user",
+                user_requested=True, work_units=max(1, int(job.get("max_notes") or 1)),
+            ) as workload:
+                if workload is None:
+                    raise RuntimeError("The import was deferred because system resources are too low.")
+                result = work(budget)
+                payload = result.to_dict()
+                workload.update(kind=job["kind"], source_type=job["kind"])
+                stopped = bool(payload.get("stopped") or budget.cancel.is_set())
+                if stopped:
+                    workload.cancel("import-stopped")
+                workload.result = payload
             if job["status"] != "running":  # the watchdog gave up on it meanwhile
                 return
-            job["result"] = result.to_dict()
-            job["status"] = "done"
+            job["result"] = payload
+            job["status"] = "stopped" if stopped else "done"
             job["progress"] = "finished"
         except IngestError as e:
             if job["status"] == "running":

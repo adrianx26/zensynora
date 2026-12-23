@@ -149,24 +149,36 @@ async def distill_proposals(base: str | None = None, limit: int = Query(100, ge=
 
 
 def _run(b: str, job: Dict[str, Any], full: bool) -> None:
-    from myclaw.knowledge import distill, sync_knowledge
+    from myclaw.knowledge import distill, sync_knowledge, workloads
 
     def progress(done: int, total: int) -> None:
         job["done"], job["total"] = done, total
 
     try:
-        job["phase"] = "re-indexing"
-        try:
-            sync_knowledge(b)          # notes edited by hand are seen too
-        except Exception as e:
-            logger.info("Knowledge: sync before distilling %s skipped: %s", b, e)
-        job["phase"] = "distilling"
-        r = distill.distill(b, full=full, progress=progress, stop=lambda: job["_stop"],
-                            wait_lock=60.0)
-        job["result"] = r
-        job["status"] = ("stopped" if job["_stop"] else "done") if r.get("ok") else "error"
-        if not r.get("ok"):
-            job["error"] = r.get("message")
+        with workloads.run(
+            "distillation", b, trigger="user-distill",
+            user_requested=True, work_units=max(1, job.get("total") or 1),
+        ) as workload:
+            if workload is None:
+                raise RuntimeError("Distillation was deferred because system resources are too low.")
+            job["phase"] = "re-indexing"
+            try:
+                sync_knowledge(b)          # notes edited by hand are seen too
+            except Exception as e:
+                logger.info("Knowledge: sync before distilling %s skipped: %s", b, e)
+            job["phase"] = "distilling"
+            r = distill.distill(b, full=full, progress=progress, stop=lambda: job["_stop"],
+                                wait_lock=60.0)
+            workload.result = r
+            workload.update(done=r.get("notes_read"), stopped=r.get("stopped"))
+            if job["_stop"] or r.get("stopped"):
+                workload.cancel("distillation-stopped")
+            if not r.get("ok"):
+                workload.error = str(r.get("message") or "distillation failed")
+            job["result"] = r
+            job["status"] = ("stopped" if job["_stop"] else "done") if r.get("ok") else "error"
+            if not r.get("ok"):
+                job["error"] = r.get("message")
     except Exception as e:  # a fault in ZenSynora, not in the user's input
         logger.error("Knowledge: distilling %s failed: %s", b, e, exc_info=True)
         job["status"], job["error"] = "error", f"{type(e).__name__}: {e}"
@@ -177,6 +189,8 @@ def _run(b: str, job: Dict[str, Any], full: bool) -> None:
 
 @router.post("/api/knowledge/distill", dependencies=guard)
 async def distill_now(base: str | None = None, full: bool = False):
+    from myclaw.knowledge import workloads
+
     b = _base(base)
     with _lock:
         cur = _jobs.get(b)
@@ -184,7 +198,8 @@ async def distill_now(base: str | None = None, full: bool = False):
             raise HTTPException(status_code=409, detail="Distillation of this knowledge base is already running.")
         job: Dict[str, Any] = {"base": b, "status": "running", "phase": "starting", "done": 0,
                                "total": 0, "started": time.time(), "finished": None,
-                               "error": None, "result": None, "full": bool(full), "_stop": False}
+                               "error": None, "result": None, "full": bool(full), "_stop": False,
+                               "estimate": workloads.estimate("distillation", b)}
         _jobs[b] = job
     threading.Thread(target=_run, args=(b, job, bool(full)), name=f"kb-distill-{b}",
                      daemon=True).start()

@@ -1114,6 +1114,7 @@ class _Worker:
         self.busy = False
         self.current: Optional[str] = None   # base being embedded now
         self.stopping = False
+        self.adaptive = False
         self.thread: Optional[threading.Thread] = None
 
     # with self.cv held
@@ -1146,12 +1147,13 @@ class _Worker:
             self._ensure_thread()
             self.cv.notify_all()
 
-    def start_periodic(self) -> None:
+    def start_periodic(self, delay: float = 0.0) -> None:
         with self.cv:
             if self.stopping:
                 return
             self.periodic = True
-            self.next_scan = 0.0           # first scan now
+            self.adaptive = self.adaptive or delay > 0
+            self.next_scan = time.monotonic() + max(0.0, delay)
             # 2026-10-24 (KB phase 4 review): no thread while semantic search is
             # off — turning it on queues every base (submit starts the thread,
             # which then also scans periodically)
@@ -1262,47 +1264,60 @@ class _Worker:
     def _process(self, path: str, ids: Optional[set], retry: bool = False) -> None:
         if not wants_updates():
             return
-        emb = get_embedder(wait=1.0, retry=retry)
-        end = time.time() + 1800   # first load may download the model
-        while emb is None and time.time() < end and not self.stopping and wants_updates():
-            state, err = embedder_state()
-            if state == "error":
-                _LAST.setdefault(path, {})["last_error"] = err
-                self._defer(path, ids)   # logged once by the loader; retried later
-                return
-            emb = get_embedder(wait=1.0)
-        if emb is None:
-            if wants_updates() and not self.stopping:
+        from . import workloads
+
+        with workloads.run(
+            "semantic_embed", Path(path).stem, trigger="scheduled",
+            user_requested=not self.adaptive,
+            work_units=max(1, len(ids) if ids is not None else 1),
+        ) as workload:
+            if workload is None:
                 self._defer(path, ids)
-            return
-        with self.cv:
-            self.backoff.pop(path, None)
-        try:
-            more = False
-            if ids is None:
-                conn = _connect(Path(path))
-                try:
-                    todo = _stale_ids(conn, emb.model, limit=SCAN_BATCH) if _has_tables(conn) else []
-                finally:
-                    conn.close()
-                more = len(todo) >= SCAN_BATCH
-            else:
-                todo = sorted(ids)
-            stats = embed_notes(Path(path), todo, emb,
-                                stop=lambda: self.stopping or not wants_updates())
-            _LAST[path] = {"last_run": time.time(), "last_stats": stats, "last_error": None}
-            if more:
-                self.submit(path, None)      # the next pass of a large scan
-            if time.time() - self.last_prune.get(path, 0.0) > PRUNE_INTERVAL:
-                self.last_prune[path] = time.time()
-                prune_carry(Path(path))
-        except _Stopped:
-            pass
-        except Exception as e:
-            msg = f"{type(e).__name__}: {e}"
-            _LAST.setdefault(path, {})["last_error"] = msg
-            _log_once(f"embed:{path}:{msg}", logging.WARNING,
-                      "Knowledge: embedding notes of %s failed: %s", path, msg)
+                return
+            emb = get_embedder(wait=1.0, retry=retry)
+            end = time.time() + 1800   # first load may download the model
+            while emb is None and time.time() < end and not self.stopping and wants_updates():
+                state, err = embedder_state()
+                if state == "error":
+                    _LAST.setdefault(path, {})["last_error"] = err
+                    self._defer(path, ids)
+                    return
+                emb = get_embedder(wait=1.0)
+            if emb is None:
+                if wants_updates() and not self.stopping:
+                    self._defer(path, ids)
+                return
+            with self.cv:
+                self.backoff.pop(path, None)
+            try:
+                more = False
+                if ids is None:
+                    conn = _connect(Path(path))
+                    try:
+                        todo = _stale_ids(conn, emb.model, limit=SCAN_BATCH) if _has_tables(conn) else []
+                    finally:
+                        conn.close()
+                    more = len(todo) >= SCAN_BATCH
+                else:
+                    todo = sorted(ids)
+                stats = embed_notes(Path(path), todo, emb,
+                                    stop=lambda: self.stopping or not wants_updates())
+                workload.update(**{**stats, "selected": len(todo)})
+                workload.result = stats
+                _LAST[path] = {"last_run": time.time(), "last_stats": stats, "last_error": None}
+                if more:
+                    self.submit(path, None)
+                if time.time() - self.last_prune.get(path, 0.0) > PRUNE_INTERVAL:
+                    self.last_prune[path] = time.time()
+                    prune_carry(Path(path))
+            except _Stopped:
+                workload.cancel("embedding-stopped")
+            except Exception as e:
+                msg = f"{type(e).__name__}: {e}"
+                workload.error = msg
+                _LAST.setdefault(path, {})["last_error"] = msg
+                _log_once(f"embed:{path}:{msg}", logging.WARNING,
+                          "Knowledge: embedding notes of %s failed: %s", path, msg)
 
 
 _WORKER = _Worker()
@@ -1358,11 +1373,11 @@ def queue_known_bases() -> None:
         logger.debug("embedding queue: %s", e)
 
 
-def start_background() -> None:
+def start_background(delay: float = 0.0) -> None:
     """Long-running processes (the Web UI): look for waiting notes now and every
     ``SCAN_INTERVAL`` seconds while semantic search is on (short-lived CLI
     commands leave them to this or to ``knowledge embed``)."""
-    _WORKER.start_periodic()
+    _WORKER.start_periodic(delay)
 
 
 def wait_idle(timeout: float = 30.0) -> bool:

@@ -1,8 +1,9 @@
 # Knowledge base guide
 
-> **Release information:** [documentation index](README.md). **Updated 2026-12-20.** Assimilation runs as a background
+> **Release information:** [documentation index](README.md). **Updated 2026-12-23.** Assimilation runs as a background
 > job that never blocks the Web UI, judges its own research and takes a batch;
 > pages are read a few at a time and the embedding model uses several threads.
+> Automatic work now waits for hardware headroom and Web UI/agent idle time.
 
 ZenSynora's knowledge base is a folder of Markdown notes that agents read and
 write, plus a search index built from those files. The design comes from
@@ -211,10 +212,11 @@ flowchart LR
         Parse[Parse and validate]
         Markdown[(Markdown notes)]
         Index[(SQLite index: FTS, facts, links, dates)]
+        Gate[Hardware-aware workload admission]
         Embed[Local embedding worker]
         Write --> Parse --> Markdown
         Markdown --> Index
-        Markdown --> Embed
+        Markdown --> Gate --> Embed
     end
 
     subgraph Recall["Recall — every natural-language query"]
@@ -1096,9 +1098,27 @@ never waits for it: a background job lets it go first between two of its
 writes. When the database is busy anyway (another program), a write is retried
 a few times ("database is locked" only).
 
+The write budget is now paired with a separate **workload admission controller**.
+It coordinates heavy read/CPU/model work that does not necessarily write:
+embeddings, distillation, watcher startup scans, background sync, overview
+generation, usage snapshots, graph/duplicate work, assimilation and database
+maintenance. Automatic embeddings and distillation are staggered after startup.
+They do not start while the Web UI or an agent is active, while another
+high-cost Knowledge workload is running, or while current CPU/free-RAM
+thresholds are exceeded. Foreground searches and note saves keep priority.
+Manual work shows a duration/memory estimate before it runs.
+
+Every admitted, completed or deferred run is recorded with its trigger, PID,
+thread, estimate, duration, outcome and process resource samples in
+`~/.myclaw/knowledge-workloads.db`; Doctor Logs also contains
+`knowledge_workload` rows and Prometheus exposes active/duration/outcome
+metrics. The full policy, privacy and lifecycle are in
+[Knowledge workload policy](knowledge_workload_policy.md).
+
 **Health.** The Knowledge page shows one status line: live sync on/off and its
 last re-index, whether the index matches the files, notes waiting for
-embeddings or distillation — and the warnings with what to do. The same checks
+embeddings or distillation, active automatic work, and whether automatic
+maintenance is waiting for UI idle time — plus the warnings with what to do. The same checks
 are on the **Doctor** page and in `zensynora doctor` (all bases; each takes well
 under a second):
 

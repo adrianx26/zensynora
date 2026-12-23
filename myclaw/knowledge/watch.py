@@ -244,7 +244,6 @@ def _db_exists(base: str) -> bool:
 
 def _default_reindex(base: str, paths: Optional[List[str]]) -> Dict[str, int]:
     from .sync import background_sync
-
     return background_sync(base, "file watcher", paths=paths)
 
 
@@ -279,6 +278,7 @@ class Watcher:
         self.thread: Optional[threading.Thread] = None
         self.stop_event = threading.Event()
         self.wanted = False
+        self.adaptive = False
         self.mode: Optional[str] = None
         self.watching: Optional[str] = None
         self.stats: Dict[str, Any] = {"events": 0, "ignored_self": 0, "ignored": 0, "reindexed": 0,
@@ -286,7 +286,7 @@ class Watcher:
                                       "last_stats": None, "last_error": None, "truncated": False,
                                       "covered": 0, "total": 0, "covered_files": 0,
                                       "total_files": 0, "coverage_percent": 100.0, "percent": 100.0,
-                                      "warning": None,
+                                      "warning": None, "deferrals": 0,
                                       "started": None}
 
     # -- feeding ---------------------------------------------------------
@@ -414,20 +414,50 @@ class Watcher:
                 if not paths:
                     continue
             try:
-                st = self.reindex(base, sorted(paths) if paths is not None else None)
-                done[base] = st
-                self.stats["runs"] += 1
-                self.stats["reindexed"] += int(st.get("added", 0)) + int(st.get("updated", 0)) + \
-                    max(0, int(st.get("deleted", 0)))
-                self.stats.update(last_reindex=time.time(), last_base=base, last_stats=st, last_error=None)
-                if any(st.get(k) for k in ("added", "updated", "deleted")):
-                    logger.info("Knowledge: re-indexed notes changed on disk in %s: %s", base, st)
+                from . import workloads
+
+                selected = sorted(paths) if paths is not None else None
+                with workloads.run(
+                    "background_sync", base, trigger="file-watcher",
+                    user_requested=not self.adaptive or bool(selected),
+                    work_units=max(1, len(selected) if selected is not None else 1),
+                ) as workload:
+                    if workload is None:
+                        self._defer_later(base, paths)
+                        continue
+                    st = self.reindex(base, selected)
+                    done[base] = st
+                    self.stats["runs"] += 1
+                    self.stats["reindexed"] += int(st.get("added", 0)) + int(st.get("updated", 0)) + \
+                        max(0, int(st.get("deleted", 0)))
+                    self.stats.update(last_reindex=time.time(), last_base=base, last_stats=st, last_error=None)
+                    workload.result = st
+                    workload.update(**st)
+                    if any(st.get(k) for k in ("added", "updated", "deleted")):
+                        logger.info("Knowledge: re-indexed notes changed on disk in %s: %s", base, st)
                 self.retries.pop(base, None)
             except Exception as e:  # never let the thread die
                 self.stats["errors"] += 1
                 self.stats["last_error"] = f"{type(e).__name__}: {e}"
                 self._retry_later(base, paths, e)
         return done
+
+    def _defer_later(self, base: str, paths: Optional[Set[str]], delay: float = 15.0) -> None:
+        """Keep a policy-deferred batch without consuming execution retries."""
+        with self.cv:
+            cur = self.pending.get(base, set())
+            if paths is None or cur is None:
+                self.pending[base] = None
+            else:
+                merged = set(cur) | set(paths)
+                self.pending[base] = None if len(merged) > MAX_PENDING else merged
+            now = self.clock()
+            if not self.first_event or len(self.pending) == 1:
+                self.first_event = now
+            self.last_event = now
+            self.not_before = now + delay
+            self.stats["deferrals"] = self.stats.get("deferrals", 0) + 1
+            self.cv.notify_all()
 
     def _retry_later(self, base: str, paths: Optional[Set[str]], error: Exception) -> None:
         """2026-10-27 (review): a failed re-index is not lost — the batch goes back
@@ -545,12 +575,25 @@ class Watcher:
             stop.set()
 
     def _run_polling(self, stop: threading.Event) -> None:
-        self.scan()                               # snapshot
+        from . import workloads
+
+        while not stop.is_set():
+            with workloads.run(
+                "file_watch_scan", "all", trigger="watcher-startup",
+                user_requested=not self.adaptive,
+            ) as workload:
+                if workload is not None:
+                    covered = self.scan()
+                    workload.result = {"changed": covered, "files": self.stats.get("covered_files", 0)}
+                    workload.update(changed=covered, files=self.stats.get("covered_files", 0))
+                    break
+            stop.wait(max(15.0, workloads.startup_delay("file_watch_scan")))
         while not stop.wait(POLL_SECONDS):
             self.scan()
 
     def _run_watchfiles(self, stop: threading.Event) -> None:
         import watchfiles  # optional dependency
+        from . import workloads
 
         root = Path(self.root_fn())
         root.mkdir(parents=True, exist_ok=True)
@@ -558,7 +601,16 @@ class Watcher:
         def keep(_change: Any, path: str) -> bool:     # cheap filter of the raw changes
             return maybe_relevant(path, root)
 
-        self._listing(root)                            # the known folders (moved / deleted later)
+        with workloads.run(
+            "file_watch_scan", "all", trigger="watchfiles-startup",
+            user_requested=not self.adaptive,
+        ) as workload:
+            if workload is not None:
+                covered = self._listing(root)
+                workload.result = {"files": len(covered)}
+                workload.update(files=len(covered))
+        # When the full directory listing is deferred, watch events still start
+        # immediately. Missing-folder classification has the index as a fallback.
 
         for changes in watchfiles.watch(str(root), watch_filter=keep, stop_event=stop,
                                         debounce=400, step=50, rust_timeout=1000,
@@ -620,9 +672,10 @@ def _apply() -> None:
         logger.warning("Knowledge: file watcher not (re)started: %s", e)
 
 
-def start_background() -> None:
+def start_background(delay: float = 0.0) -> None:
     """The Web UI: watch while ``knowledge.watch_files`` is on."""
     _W.wanted = True
+    _W.adaptive = _W.adaptive or delay > 0
     _apply()
 
 

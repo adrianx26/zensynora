@@ -23,6 +23,11 @@ interface Health {
     last_reindex: number | null; watchfiles_installed: boolean; poll_seconds: number;
     truncated?: boolean; covered?: number; total?: number; coverage_percent?: number;
   };
+  workloads?: {
+    active: { name: string; elapsed_ms: number; estimate: { duration_ms: number; memory_mb: number } }[];
+    ui: { active: boolean; knowledge_active: boolean };
+    resources: { cpu_pct?: number; ram_available_gb?: number };
+  };
 }
 
 interface MaintenanceJob {
@@ -30,6 +35,7 @@ interface MaintenanceJob {
   phase: string;
   error: string | null;
   actions: string[];
+  estimate?: { duration_ms: number; memory_mb: number; cpu_seconds: number };
 }
 interface Maintenance {
   database: {
@@ -175,6 +181,12 @@ const KnowledgeHealth: React.FC<{ base: string; reloadKey: unknown; onReindexed:
           {' '} · {maintenance.job.status === 'done' ? 'maintenance complete' : maintenance.job.error || maintenance.job.status}
         </span>
       )}
+      {maintenance?.job?.estimate && (
+        <span className="muted">
+          {' '} · estimate ~{Math.max(1, Math.round(maintenance.job.estimate.duration_ms / 1000))} s,
+          {' '}{Math.round(maintenance.job.estimate.memory_mb)} MB peak process memory
+        </span>
+      )}
       {maintenanceError && <span className="probe-err"> · {maintenanceError}</span>}
     </div>
   );
@@ -215,6 +227,17 @@ const KnowledgeHealth: React.FC<{ base: string; reloadKey: unknown; onReindexed:
     </span>
   );
   if (h.distill?.enabled && h.distill.pending) parts.push(<span key="d">{h.distill.pending} to distil{h.distill.running ? ' (running)' : ''}</span>);
+  const activeWork = h.workloads?.active.filter(item => item.name !== 'graph_page' && item.name !== 'knowledge_search') || [];
+  if (activeWork.length) {
+    const job = activeWork[0];
+    parts.push(
+      <span key="workload" title={`Estimated ${Math.max(1, Math.round(job.estimate.duration_ms / 1000))} s; ${Math.round(job.estimate.memory_mb)} MB`}>
+        background: {job.name} ({Math.max(1, Math.round(job.elapsed_ms / 1000))} s)
+      </span>,
+    );
+  } else if (h.workloads?.ui.active) {
+    parts.push(<span key="workload" className="muted">automatic KB maintenance is waiting for UI idle time</span>);
+  }
 
   return (
     <div className="kb-health small" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', alignItems: 'center', margin: '2px 0 6px' }}>

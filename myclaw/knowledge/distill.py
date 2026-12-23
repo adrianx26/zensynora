@@ -2668,6 +2668,7 @@ class _Scheduler:
         self.wanted = False       # start_background() was called (the Web UI)
         self.next_scan = 0.0
         self.stopping = False
+        self.adaptive = False
 
     def _stopping(self) -> bool:
         return self.stopping or not enabled()
@@ -2696,12 +2697,13 @@ class _Scheduler:
             self.thread = threading.Thread(target=self._run, name="kb-distill", daemon=True)
             self.thread.start()
 
-    def start_periodic(self) -> None:
+    def start_periodic(self, delay: float = 0.0) -> None:
         with self.cv:
             if self.stopping:
                 return
             self.wanted = True
-            self.next_scan = 0.0
+            self.adaptive = self.adaptive or delay > 0
+            self.next_scan = self.clock() + max(0.0, delay)
             if enabled():
                 self._ensure_thread()
             self.cv.notify_all()
@@ -2759,7 +2761,24 @@ class _Scheduler:
                 st = self.bases[path]
                 st.changed, st.last_run = 0, now
             try:
-                r = self.runner(path)
+                from . import workloads
+
+                with workloads.run(
+                    "distillation", Path(path).stem, trigger="scheduled",
+                    user_requested=not self.adaptive,
+                    work_units=max(1, st.changed),
+                ) as workload:
+                    if workload is None:
+                        st.changed = max(st.changed, every)
+                        st.not_before = now + workloads.startup_delay("distillation")
+                        continue
+                    r = self.runner(path)
+                    workload.result = r
+                    if not r.get("ok", True):
+                        workload.error = str(r.get("message") or "distillation failed")
+                    workload.update(**{k: v for k, v in r.items() if k in (
+                        "notes", "facts", "scenarios", "pages", "partial", "busy"
+                    )})
             except Exception as e:  # never let the thread die
                 r = {"ok": False, "message": str(e)}
                 logger.warning("Knowledge: background distillation failed: %s", e)
@@ -2841,11 +2860,11 @@ def note_changed(db_path: Any, n: int = 1) -> None:
         logger.debug("distill queue: %s", e)
 
 
-def start_background() -> None:
+def start_background(delay: float = 0.0) -> None:
     """Long-running processes (the Web UI): run in the background while
     distillation is on — now (if on), when it is switched on, and every
     ``SCAN_INTERVAL`` seconds. Command-line processes never call this."""
-    _SCHED.start_periodic()
+    _SCHED.start_periodic(delay)
 
 
 def _stop() -> None:

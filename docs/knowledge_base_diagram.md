@@ -1,6 +1,6 @@
 # Knowledge base — module and function map
 
-> **Release information:** [documentation index](README.md). **Updated 2026-12-17.**
+> **Release information:** [documentation index](README.md). **Updated 2026-12-23.**
 > Companion to the [knowledge base guide](knowledge_base_guide.md). Every box
 > names the source module and the functions it exposes, so you can jump from
 > the picture to the code. Package root: `myclaw/knowledge/`.
@@ -123,6 +123,8 @@ flowchart TB
         O_OVR["overview.py<br/>overview · 7/30-day change"]
         O_OC["overview_cache.py<br/>sectioned payload · stale-while-revalidate<br/>3 s debounce · one worker/base"]
         O_SCP["scope.py<br/>kb_user · for_turn · for_tool<br/>internal ids map to default"]
+        O_WL["workloads.py<br/>estimate · admit · run · history<br/>UI idle · CPU/RAM · lifecycle DB<br/>Medic recommendations"]
+        O_UI["activity.py / Web UI heartbeat<br/>coarse visible/hidden presence<br/>opaque tab id · no page content"]
     end
 
     I_AG --> R_VAL
@@ -200,6 +202,10 @@ flowchart TB
     O_USE --> O_BEN --> O_OVR --> O_OC
     X_OVC --> O_OC
     O_SCP --> C_PR
+    O_UI --> O_WL
+    O_WL -. "admit / defer / log" .-> R_SYN
+    O_WL -. "admit / defer / log" .-> F_L1
+    O_WL -. "record lifecycle" .-> O_DOC
 ```
 
 ---
@@ -257,6 +263,7 @@ flowchart LR
         P2["validation.py"]
         P3["db.py"]
         P4["budget.py"]
+        P5["workloads.py<br/>admission + history"]
     end
     subgraph L2["Layer 2 — storage"]
         S1["storage.py"]
@@ -308,6 +315,7 @@ flowchart LR
 | `sync.py` | `sync_knowledge`, `sync_and_report`, `verify_sync`, `scan_markdown_files`, `detect_moves`, `detect_changes`, `resolve_forward_references`, `background_sync` |
 | `watch.py` | `start_background`, `stop_background`, `classify`, `maybe_relevant`, `status` |
 | `budget.py` | `background`, `foreground`, `acquire`, `release`, `checkpoint`, `retry_locked` |
+| `workloads.py` | `estimate`, `admit`, `run`, `startup_delay`, `status`, `history`, `recommendations`, `tune_from_resources` |
 | `recall.py` | `parallel_recall`, `_temporal_window`, `_temporal_search`, `_streams` |
 | `advanced_search.py` | `search_advanced`, `SearchFilters`, `SearchResult`, `compute_embedding` |
 | `semantic.py` | `search_entities`, `embed_notes`, `backfill_embeddings`, `rrf`, `fuse`, `vector_rank`, `embedding_status`, `start_background` |
@@ -347,6 +355,7 @@ flowchart LR
 | Other bases | `~/.myclaw/knowledge/<base>/` | — (source of truth) |
 | Deleted and overwritten notes | `~/.myclaw/knowledge/<base>/.trash/` | no (kept forever) |
 | Merge snapshots and journal | `~/.myclaw/knowledge/<base>/.merge-journal/` | no (kept until purged) |
+| Workload lifecycle and resource history | `~/.myclaw/knowledge-workloads.db` | yes (31-day operational evidence) |
 | Search index (FTS, facts, links, dates) | `~/.myclaw/knowledge_<base>.db` | yes |
 | Overview revision, counters and JSON snapshot | same index DB: `knowledge_overview_*` tables | yes |
 | Embeddings | `note_vectors` in the same index DB | yes |

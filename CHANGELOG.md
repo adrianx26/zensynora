@@ -7,8 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.10] - 2026-12-23
+
 ### Performance
 
+- Add a hardware-aware Knowledge workload controller: UI/agent activity,
+  CPU/RAM headroom, foreground priority and per-process heavy-work admission
+  prevent startup embeddings, distillation, snapshots, watcher scans and
+  overview refreshes from competing at once. Doctor Logs, Prometheus and
+  `knowledge-workloads.db` now retain start/end, deferral, duration, estimate,
+  PID/thread, result and process resource snapshots for Medic analysis.
+  Scheduling uses monotonic timers and independent cross-platform psutil probes;
+  the focused tests cover Linux/Windows-compatible paths and run in the
+  repository's existing multi-platform CI matrix.
 - Make update backups faster and less failure-prone: code-only program
   snapshots are now the default, so the rebuildable `venv/` is not compressed
   on every update. Data archives use gzip level 1 and verify the flushed
@@ -3300,7 +3311,8 @@ A comprehensive code optimization initiative implementing 21 performance, reliab
 
 ---
 
-[Unreleased]: https://github.com/adrianx26/zensynora/compare/v0.8.9...HEAD
+[Unreleased]: https://github.com/adrianx26/zensynora/compare/v0.8.10...HEAD
+[0.8.10]: https://github.com/adrianx26/zensynora/compare/v0.8.9...v0.8.10
 [0.8.9]: https://github.com/adrianx26/zensynora/compare/v0.8.8...v0.8.9
 [0.8.8]: https://github.com/adrianx26/zensynora/compare/v0.8.7...v0.8.8
 [0.8.7]: https://github.com/adrianx26/zensynora/compare/v0.8.6...v0.8.7

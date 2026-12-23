@@ -21,26 +21,65 @@ from typing import Any, Callable
 
 _lock = threading.Lock()
 _active = 0
-_last = time.time()   # a fresh start counts as activity
+_last = time.monotonic()   # a fresh start counts as activity
+_ui_sessions: dict[str, dict[str, Any]] = {}
+_UI_EXPIRE_SECONDS = 90.0
 
 
 def turn_started() -> None:
     global _active, _last
     with _lock:
         _active += 1
-        _last = time.time()
+        _last = time.monotonic()
 
 
 def turn_ended() -> None:
     global _active, _last
     with _lock:
         _active = max(0, _active - 1)
-        _last = time.time()
+        _last = time.monotonic()
 
 
 def idle_seconds() -> float:
     with _lock:
-        return 0.0 if _active else max(0.0, time.time() - _last)
+        return 0.0 if _active else max(0.0, time.monotonic() - _last)
+
+
+def ui_activity(tab_id: str, active: bool, view: str = "other") -> None:
+    """Record coarse, content-free Web UI presence for one opaque browser tab."""
+    now = time.monotonic()
+    key = str(tab_id)[:64]
+    with _lock:
+        _ui_sessions[key] = {
+            "active": bool(active),
+            "view": "knowledge" if view == "knowledge" else "other",
+            "last": now,
+        }
+        stale = [k for k, state in _ui_sessions.items() if now - state["last"] > _UI_EXPIRE_SECONDS]
+        for old in stale:
+            _ui_sessions.pop(old, None)
+
+
+def ui_status() -> dict[str, Any]:
+    """Aggregate Web UI presence; never exposes tab identifiers."""
+    now = time.monotonic()
+    with _lock:
+        stale = [k for k, state in _ui_sessions.items() if now - state["last"] > _UI_EXPIRE_SECONDS]
+        for old in stale:
+            _ui_sessions.pop(old, None)
+        active = [state for state in _ui_sessions.values() if state["active"]]
+        latest = max((state["last"] for state in _ui_sessions.values()), default=0.0)
+    return {
+        "active": bool(active),
+        "knowledge_active": any(state["view"] == "knowledge" for state in active),
+        "tabs": len(active),
+        "idle_seconds": max(0.0, now - latest) if latest else None,
+    }
+
+
+def ui_idle_seconds() -> float:
+    status = ui_status()
+    return float(status["idle_seconds"]) if status["idle_seconds"] is not None else float("inf")
 
 
 # ── 2026-11-05: activity log (Doctor → Logs) ────────────────────────────────

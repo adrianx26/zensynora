@@ -164,6 +164,28 @@ stateDiagram-v2
 | Knowledge health poll | 15 seconds after previous request | Unmount | Refresh drift/watcher warnings |
 | Overview UI poll | Snapshot is stale/refreshing | Snapshot becomes fresh | Swap cached values without blocking the page |
 | Graph animation frame | Graph mounted and alpha/interaction active | Graph disabled, frozen, hidden or settled | Draw layout movement and interactions |
+| Workload admission | Timer, event or request wants Knowledge work | Allowed immediately or deferred/retried | Estimate cost; check UI/agent activity, concurrent heavy work and CPU/RAM before starting |
+| Workload resource monitor | High/very-high-cost workload admitted | Workload ends | Sample process CPU/RSS for history without sampling note contents |
+
+## Knowledge workload coordination
+
+The SQLite write budget remains the final per-base writer lock, but the new
+workload controller handles the CPU, model, filesystem and UI contention that
+happens before a write. Startup semantic, distillation and snapshot jobs are
+staggered. Every run records `started`, `ok/error/cancelled`, duration, trigger,
+PID/thread, estimate, reason and process resource snapshots in
+`~/.myclaw/knowledge-workloads.db` and Doctor's activity log.
+
+```mermaid
+flowchart LR
+    starts["Automatic or manual trigger"]
+    starts --> estimate["Estimate duration / CPU / RAM / disk / network / model"]
+    estimate --> gate{"UI idle? Agent idle? CPU/RAM OK? Heavy slot free?"}
+    gate -- "defer" --> wait["Record reason and retry later"]
+    gate -- "admit" --> lifecycle["Record started · run/cooperate with write budget"]
+    lifecycle --> result["Record OK/error/cancelled + process CPU/RSS"]
+    result --> medic["Medic recommendations and future estimates"]
+```
 
 ## Runtime timing and reproducible workloads
 

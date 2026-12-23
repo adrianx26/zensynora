@@ -113,12 +113,16 @@ flowchart TB
     subgraph L4["State"]
         direction LR
         memory["memory.py<br/>conversation history (aiosqlite pool)"]
-        knowledge["knowledge/<br/>notes · FTS5 · graph"]
+        knowledge["knowledge/<br/>notes · FTS5 · graph<br/>workloads.py admission + history"]
         cache["semantic_cache.py · caching/"]
         vector["vector/<br/>sqlite · qdrant · memory"]
         config["config.py<br/>pydantic · hot reload"]
         stats["cost_tracker.py · metering.py · audit_log.py"]
     end
+
+    workload["Workload admission<br/>UI/agent idle · CPU/RAM · cost estimate<br/>lifecycle DB · Doctor/Medic"]
+    workload -. "admit or defer heavy KB work" .-> knowledge
+    webapi -. "coarse visible/hidden heartbeat" .-> workload
 
     subgraph L5["Operations"]
         direction LR

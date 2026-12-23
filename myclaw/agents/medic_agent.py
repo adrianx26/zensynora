@@ -126,6 +126,26 @@ def diagnose_knowledge_merge(operation_id: str) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 
+def analyze_knowledge_workloads(hours: float = 24.0) -> str:
+    """Hardware-aware read-only diagnosis of Knowledge Base workload behavior."""
+    from ..knowledge import workloads
+
+    report = {
+        "period_hours": hours,
+        "status": workloads.status(),
+        "recommendations": workloads.recommendations(hours),
+        "recent": workloads.history(hours, 100),
+    }
+    return json.dumps(report, ensure_ascii=False, indent=2)
+
+
+def tune_knowledge_workloads() -> str:
+    """Apply conservative in-process scheduling based on current hardware headroom."""
+    from ..knowledge.workloads import tune_from_resources
+
+    return json.dumps(tune_from_resources(), ensure_ascii=False, indent=2)
+
+
 # ── Integrity & recovery ─────────────────────────────────────────────────────
 def scan_files(file_paths: str = "") -> str:
     """
@@ -499,6 +519,12 @@ class MedicAgent:
     def diagnose_knowledge_merge(self, operation_id: str) -> str:
         return diagnose_knowledge_merge(operation_id)
 
+    def analyze_knowledge_workloads(self, hours: float = 24.0) -> str:
+        return analyze_knowledge_workloads(hours)
+
+    def tune_knowledge_workloads(self) -> str:
+        return tune_knowledge_workloads()
+
     async def revive_agent(self, name: str, mode: str = "active", entry_id: str | None = None) -> dict:
         """Restore a graveyard snapshot on an authorized user's request."""
         from ..evolve import _medic_revive_agent
@@ -520,7 +546,7 @@ class MedicAgent:
 
 __all__ = [
     "MedicAgent", "set_config", "check_memory_usage", "check_system_health", "get_health_report",
-    "diagnose_knowledge_merge",
+    "diagnose_knowledge_merge", "analyze_knowledge_workloads", "tune_knowledge_workloads",
     "scan_files", "verify_file_integrity", "enable_hash_check", "create_backup", "list_backups",
     "recover_file", "detect_errors_in_file", "validate_modification", "check_file_virustotal",
     "record_task_execution", "get_task_analytics", "prevent_infinite_loop",

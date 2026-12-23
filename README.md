@@ -192,6 +192,12 @@ After a terminal update, click *Restart now* in the Web UI banner (or restart
 `zensynora webui`); a terminal opened before the update switches to the new
 version by itself.
 
+Knowledge maintenance is hardware-aware: startup embeddings, distillation,
+snapshots and cache work are staggered and deferred while the Web UI or an agent
+is active, CPU is busy, or RAM is low. Every Knowledge workload records its
+estimate, lifecycle and resource outcome for Doctor/Medic; see the
+[workload policy](docs/knowledge_workload_policy.md).
+
 Updates never overwrite a working install. Your data is backed up first;
 program code is archived without the rebuildable `venv/` by default (a full
 archive including the venv remains available, or the program archive can be

@@ -132,10 +132,27 @@ def _config_summary() -> dict[str, Any]:
         "mcp": {"enabled": cfg.mcp.enabled,
                 "servers": {n: os.path.basename(s.command or "") for n, s in cfg.mcp.servers.items()}},
         "knowledge": cfg.knowledge.enabled,
+        "knowledge_workloads": {
+            "adaptive": cfg.knowledge.adaptive_workloads,
+            "idle_seconds": cfg.knowledge.workload_idle_seconds,
+            "cpu_max_pct": cfg.knowledge.workload_cpu_max_pct,
+            "memory_min_gb": cfg.knowledge.workload_memory_min_gb,
+            "startup_delay_seconds": cfg.knowledge.workload_startup_delay_seconds,
+        },
         "swarm": cfg.swarm.enabled,
         "medic": getattr(cfg.medic, "enabled", None),
         "self_update": getattr(getattr(cfg.medic, "self_update", None), "enabled", None),
         "admin_key_set": _secret_set(cfg.security.admin_api_key),
+    }
+
+
+def _knowledge_workloads(hours: float) -> dict[str, Any]:
+    from ..knowledge import workloads
+
+    return {
+        "status": workloads.status(),
+        "recent": workloads.history(hours, 100),
+        "recommendations": workloads.recommendations(hours),
     }
 
 
@@ -337,6 +354,7 @@ def build_report(hours: float = 24, include_log_tail: bool = True, offline: bool
         "open_proposals": _safe(_proposals, default=[]),
         "medic_lessons": _safe(_lessons_count, default=0),
         "config": _safe(_config_summary),
+        "knowledge_workloads": _safe(_knowledge_workloads, hours, default={}),
     }
     if include_log_tail:
         report["log_tail"] = logscan.tail_lines(TAIL_LINES)
@@ -442,6 +460,21 @@ def to_markdown(report: dict[str, Any]) -> str:
 
     md += ["## System", ""]
     md += [f"- {k}: {v}" for k, v in (report.get("system") or {}).items()] + [""]
+    workload_report = report.get("knowledge_workloads") or {}
+    md += ["## Knowledge workloads", ""]
+    status = workload_report.get("status") or {}
+    md += [f"- Active: {len(status.get('active') or [])} · UI active: "
+           f"{'yes' if (status.get('ui') or {}).get('active') else 'no'} · "
+           f"Knowledge page active: {'yes' if (status.get('ui') or {}).get('knowledge_active') else 'no'}", ""]
+    md += _table(["Workload", "Status", "Base", "Trigger", "Duration ms", "Reason"],
+                 [[row.get("name"), row.get("status"), row.get("base"), row.get("trigger"),
+                   row.get("duration_ms"), row.get("reason")]
+                  for row in (workload_report.get("recent") or [])[:20]])
+    md += ["### Medic recommendations", ""]
+    recommendations = workload_report.get("recommendations") or []
+    md += [f"- **{row.get('severity', 'medium').upper()} {row.get('name')}**: "
+           f"{row.get('finding')} {row.get('action')}" for row in recommendations] or ["- _No workload policy changes recommended._", ""]
+    md += [""]
     md += ["## Installation", ""]
     md += [f"- {k}: {v}" for k, v in (report.get("install") or {}).items()] + [""]
 

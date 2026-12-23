@@ -1774,7 +1774,13 @@ class Agent:
         try:
             # Lazily import medic tools to avoid circular dependencies and overhead
             # myclaw.tools loads these lazily; import them from where they live.
-            from .agents.medic_agent import check_memory_usage, check_system_health, get_health_report
+            from .agents.medic_agent import (
+                analyze_knowledge_workloads,
+                check_memory_usage,
+                check_system_health,
+                get_health_report,
+                tune_knowledge_workloads,
+            )
 
             # 1. Check basic system health
             health_status = await asyncio.to_thread(check_system_health)
@@ -1785,13 +1791,19 @@ class Agent:
             # 3. Get a more detailed report
             health_report = await asyncio.to_thread(get_health_report)
 
-            # 4. Formulate a diagnosis report
+            # 4. Let Medic apply only conservative Knowledge scheduling limits.
+            knowledge_report = await asyncio.to_thread(analyze_knowledge_workloads)
+            knowledge_tuning = await asyncio.to_thread(tune_knowledge_workloads)
+
+            # 5. Formulate a diagnosis report
             detailed_log = (
                 f"--- Medic Agent Diagnosis ---\n"
                 f"Triggering Error: {type(error).__name__}: {error}\n"
                 f"User ID: {user_id}\n\n"
                 f"System Health Status:\n{health_status}\n\n"
                 f"Memory Status:\n{memory_status}\n\n"
+                f"Knowledge Workloads:\n{knowledge_report}\n\n"
+                f"Knowledge Policy Adjustment:\n{knowledge_tuning}\n\n"
                 f"Detailed Health Report:\n{health_report}\n"
                 "--- End of Diagnosis ---"
             )

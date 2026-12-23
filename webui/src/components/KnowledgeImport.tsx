@@ -43,11 +43,12 @@ interface ImportResult {
 interface ImportJob {
   id: string;
   kind?: string;
-  status: 'running' | 'done' | 'error';
+  status: 'running' | 'done' | 'error' | 'stopped';
   progress: string;
   error: string;
   elapsed: number;
   result: ImportResult | null;
+  estimate?: { duration_ms: number; memory_mb: number; network: boolean; model: boolean };
 }
 
 /** Result of an assimilation run (deep research on a topic). */
@@ -646,7 +647,10 @@ const KnowledgeImport: React.FC<KnowledgeImportProps> = ({ base, open, onClose, 
 
         {job?.status === 'running' && (
           <div className="notice" style={{ ...row, justifyContent: 'space-between' }}>
-            <span>⏳ {job.progress || 'working'} · {Math.round(job.elapsed)} s</span>
+            <span>
+              ⏳ {job.progress || 'working'} · {Math.round(job.elapsed)} s
+              {job.estimate ? ` · estimate ~${Math.max(1, Math.round(job.estimate.duration_ms / 1000))} s / ${Math.round(job.estimate.memory_mb)} MB` : ''}
+            </span>
             <button type="button" className="ghost-btn" onClick={cancel} title="Stop; notes saved so far are kept">Stop</button>
           </div>
         )}

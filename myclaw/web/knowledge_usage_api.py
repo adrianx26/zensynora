@@ -196,9 +196,16 @@ def counts_of(b: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _snapshot_loop() -> None:
+    from myclaw.knowledge.workloads import run, startup_delay
+
+    await asyncio.sleep(startup_delay("usage_snapshot"))
     while True:
         try:
-            await asyncio.to_thread(snapshot_all)
+            with run("usage_snapshot", "all", trigger="startup-scheduled") as workload:
+                if workload is not None:
+                    count = await asyncio.to_thread(snapshot_all)
+                    workload.result = {"snapshots": count}
+                    workload.update(snapshots=count)
         except Exception as e:  # pragma: no cover - never stop the loop
             logger.debug("knowledge snapshots failed: %s", e)
         await asyncio.sleep(SNAPSHOT_SECONDS)

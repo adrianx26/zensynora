@@ -545,9 +545,28 @@ def _index_graph_page(base: str, cursor: int, limit: int) -> dict[str, Any] | No
     }
 
 
+def _tracked_graph_work(b: str, cursor: int, limit: int | None) -> dict[str, Any] | None:
+    from myclaw.knowledge import workloads
+
+    with workloads.run(
+        "graph_page", b, trigger="web-ui", user_requested=True, foreground=True,
+        work_units=max(1, limit or 1),
+    ) as workload:
+        if workload is None:  # Foreground work is never normally deferred.
+            raise HTTPException(status_code=503, detail="Knowledge graph work is currently unavailable.")
+        result = (
+            _index_graph_page(b, cursor, limit)
+            if limit is not None else _cached_graph(b)
+        )
+        if result is not None:
+            workload.result = {"nodes": len(result.get("nodes") or [])}
+            workload.update(nodes=len(result.get("nodes") or []), edges=len(result.get("edges") or []))
+        return result
+
+
 async def _graph_job(b: str) -> dict[str, Any]:
     try:
-        return await asyncio.to_thread(_cached_graph, b)
+        return await asyncio.to_thread(_tracked_graph_work, b, 0, None) or {}
     finally:
         async with _graph_flights_lock:
             if _graph_flights.get(b) is asyncio.current_task():
@@ -562,7 +581,7 @@ async def graph(
 ):
     b = _base(base)
     if limit is not None:
-        indexed = await asyncio.to_thread(_index_graph_page, b, cursor, limit)
+        indexed = await asyncio.to_thread(_tracked_graph_work, b, cursor, limit)
         if indexed is not None:
             return indexed
     async with _graph_flights_lock:
@@ -1067,9 +1086,24 @@ async def merge_categories(req: CategoryMerge, base: str | None = None):
 async def duplicates(base: str | None = None, limit: int = Query(100, ge=1, le=500),
                      evidence: bool = True):
     from myclaw.knowledge.quality import find_duplicates
+    from myclaw.knowledge import workloads
+
+    b = _base(base)
+
+    def find() -> dict[str, Any]:
+        with workloads.run(
+            "duplicate_scan", b, trigger="web-ui", user_requested=True,
+            foreground=True, work_units=limit,
+        ) as workload:
+            if workload is None:
+                raise HTTPException(status_code=503, detail="Duplicate scan is currently unavailable.")
+            result = find_duplicates(b, None, limit, True, 20.0, evidence)
+            workload.result = {"pairs": len(result.get("pairs") or []), "partial": result.get("partial")}
+            workload.update(pairs=len(result.get("pairs") or []), partial=result.get("partial"))
+            return result
 
     # 2026-10-24 (KB phase 2 review): {"pairs", "partial", "message"}; at most ~20 s
-    return await asyncio.to_thread(find_duplicates, _base(base), None, limit, True, 20.0, evidence)
+    return await asyncio.to_thread(find)
 
 
 class NoteMerge(BaseModel):

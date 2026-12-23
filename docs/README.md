@@ -11,6 +11,7 @@
 | [Rules](rules_guide.md) | Rules every agent must follow; agents propose changes, you approve or reject them |
 | [Customize](customize_guide.md) | How agents communicate, structure answers, behave and which tools they use — profiles per situation and agent, AI review, Telegram teams (0.8.1) |
 | [Knowledge base](knowledge_base_guide.md) | Note format (tags, aliases, metadata, facts, links), search syntax, what agents see, CLI, `.trash`, `.bmignore` |
+| [Knowledge workload policy](knowledge_workload_policy.md) | Hardware-aware startup/admission, Web UI idle detection, workload lifecycle logging, resource estimates, Doctor and Medic decisions |
 | [Telegram bot](telegram_guide.md) | Set up the Telegram bot, allow users, commands, `@agent` messages, files and photos, reminders, knowledge, troubleshooting |
 | [Updating](UPDATING.md) | Modular update steps, colored outcomes, optional Continue/Skip/Abort decisions, mandatory data backups, rollback and approved GitHub reinstall |
 | [Medic & Doctor](medic_agent_guide.md) | Health checks, reviewed investigation reports for GitHub, code reinstall, integrity/recovery, self-update proposals and learning |

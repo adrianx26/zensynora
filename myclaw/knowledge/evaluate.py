@@ -381,7 +381,14 @@ async def idle_tick(base: str = "default") -> Optional[Dict[str, Any]]:
         return None
     if activity.idle_seconds() < float(_OPTIONS["idle_minutes"]) * 60:
         return None
-    result = await evaluate_batch(load_config(), base, int(_OPTIONS["batch"]), str(_OPTIONS["mode"]))
+    from . import workloads
+
+    with workloads.run("idle_evaluation", base, trigger="idle", work_units=int(_OPTIONS["batch"])) as workload:
+        if workload is None:
+            return None
+        result = await evaluate_batch(load_config(), base, int(_OPTIONS["batch"]), str(_OPTIONS["mode"]))
+        workload.result = result
+        workload.update(evaluated=result.get("evaluated"), invalid=result.get("invalid"))
     _RUNS.setdefault(base, {"running": False, "done": 0, "count": 0, "mode": None})["last"] = {**result, "trigger": "idle"}
     return result
 

@@ -25,7 +25,8 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from .logscan import _log_files, redact
 
 SOURCES = ("activity", "app")
-KINDS = ("agent", "tool", "script", "job", "model", "knowledge", "setting", "update", "backup")
+KINDS = ("agent", "tool", "script", "job", "model", "knowledge", "knowledge_workload",
+         "setting", "update", "backup")
 MAX_BYTES = 120_000_000   # never read more than this per request (about 6 log files)
 
 

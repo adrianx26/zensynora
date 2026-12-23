@@ -76,19 +76,31 @@ async def semantic_status(base: str | None = None):
 
 
 def _run_backfill(b: str, job: Dict[str, Any], all_notes: bool) -> None:
-    from myclaw.knowledge import semantic
+    from myclaw.knowledge import semantic, workloads
 
     def progress(done: int, total: int) -> None:
         job["done"], job["total"] = done, total
         job["phase"] = "embedding" if total else "loading the model"
 
     try:
-        r = semantic.backfill_embeddings(b, all_notes=all_notes, progress=progress,
-                                         stop=lambda: job["_stop"])
-        job["result"] = r
-        job["status"] = "done" if r.get("ok") else ("stopped" if r.get("stopped") else "error")
-        if not r.get("ok"):
-            job["error"] = r.get("message")
+        with workloads.run(
+            "semantic_embed", b, trigger="user-backfill",
+            user_requested=True, work_units=max(1, job.get("total") or 1),
+        ) as workload:
+            if workload is None:
+                raise RuntimeError("Backfill was deferred because system resources are too low.")
+            r = semantic.backfill_embeddings(b, all_notes=all_notes, progress=progress,
+                                             stop=lambda: job["_stop"])
+            workload.result = r
+            workload.update(done=r.get("embedded"), stopped=r.get("stopped"))
+            if job["_stop"] or r.get("stopped"):
+                workload.cancel("semantic-backfill-stopped")
+            elif not r.get("ok"):
+                workload.error = str(r.get("message") or "semantic backfill failed")
+            job["result"] = r
+            job["status"] = "done" if r.get("ok") else ("stopped" if r.get("stopped") else "error")
+            if not r.get("ok"):
+                job["error"] = r.get("message")
     except Exception as e:  # a fault in ZenSynora, not in the user's input
         logger.error("Knowledge: semantic backfill of %s failed: %s", b, e, exc_info=True)
         job["status"], job["error"] = "error", f"{type(e).__name__}: {e}"
@@ -99,7 +111,7 @@ def _run_backfill(b: str, job: Dict[str, Any], all_notes: bool) -> None:
 
 @router.post("/api/knowledge/semantic/backfill", dependencies=guard)
 async def semantic_backfill(base: str | None = None, all_notes: bool = Query(False, alias="all")):
-    from myclaw.knowledge import semantic
+    from myclaw.knowledge import semantic, workloads
 
     b = _base(base)
     if not semantic.library_installed():
@@ -112,7 +124,8 @@ async def semantic_backfill(base: str | None = None, all_notes: bool = Query(Fal
             raise HTTPException(status_code=409, detail="A backfill of this knowledge base is already running.")
         job: Dict[str, Any] = {"base": b, "status": "running", "phase": "starting", "done": 0,
                                "total": 0, "started": time.time(), "finished": None,
-                               "error": None, "result": None, "all": bool(all_notes), "_stop": False}
+                               "error": None, "result": None, "all": bool(all_notes), "_stop": False,
+                               "estimate": workloads.estimate("semantic_embed", b)}
         _jobs[b] = job
     threading.Thread(target=_run_backfill, args=(b, job, bool(all_notes)),
                      name=f"kb-embed-backfill-{b}", daemon=True).start()

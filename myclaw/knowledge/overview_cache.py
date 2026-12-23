@@ -491,7 +491,21 @@ def _refresh_worker(base: str) -> None:
             time.sleep(wait)
         revision = current_revision(base)
         try:
-            refresh_now(base, revision=revision)
+            from . import workloads
+
+            with workloads.run("overview_refresh", base, trigger="stale-cache") as workload:
+                if workload is None:
+                    with _jobs_lock:
+                        job = _jobs.get(base)
+                        if job is not None:
+                            job.due = time.time() + max(15.0, workloads.startup_delay("overview_refresh"))
+                    continue
+                snapshot = refresh_now(base, revision=revision)
+                workload.result = snapshot
+                workload.update(
+                    generation_ms=snapshot.get("generation_ms"),
+                    notes=snapshot.get("totals", {}).get("notes"),
+                )
         except Exception as exc:
             logger.error("Knowledge: overview refresh of %s failed: %s", base, exc, exc_info=True)
             with _jobs_lock:

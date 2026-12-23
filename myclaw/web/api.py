@@ -22,6 +22,7 @@ from myclaw.admin_dashboard import (
     record_response_time,
 )
 from myclaw.cost_tracker import get_monthly_costs, get_cost_summary
+from myclaw import activity as _activity
 from myclaw.knowledge_spaces import (
     VALID_ROLES,
     create_space,
@@ -268,7 +269,9 @@ async def _start_semantic_scans() -> None:
     try:
         from myclaw.knowledge import semantic
 
-        semantic.start_background()
+        from myclaw.knowledge.workloads import startup_delay
+
+        semantic.start_background(startup_delay("semantic_embed"))
     except Exception as exc:  # pragma: no cover - never block the start
         logger.warning("Semantic search background scans not started: %s", exc)
 
@@ -284,7 +287,9 @@ async def _start_distill_scans() -> None:
     try:
         from myclaw.knowledge import distill
 
-        distill.start_background()
+        from myclaw.knowledge.workloads import startup_delay
+
+        distill.start_background(startup_delay("distillation"))
     except Exception as exc:  # pragma: no cover - never block the start
         logger.warning("Knowledge distillation scheduler not started: %s", exc)
 
@@ -299,7 +304,9 @@ async def _start_file_watcher() -> None:
     try:
         from myclaw.knowledge import watch
 
-        watch.start_background()
+        from myclaw.knowledge.workloads import startup_delay
+
+        watch.start_background(startup_delay("file_watch_scan"))
     except Exception as exc:  # pragma: no cover - never block the start
         logger.warning("Knowledge file watcher not started: %s", exc)
 
@@ -316,6 +323,22 @@ async def _stop_file_watcher() -> None:
 app.router.add_event_handler("startup", _start_file_watcher)
 app.router.add_event_handler("shutdown", _stop_file_watcher)
 app.router.add_event_handler("shutdown", _stop_background_runner)
+
+
+class UIActivityIn(BaseModel):
+    tab_id: str
+    active: bool
+    view: str = "other"
+
+
+@app.post("/api/ui/activity", dependencies=_settings_api.ui_guard)
+async def ui_activity(body: UIActivityIn):
+    """Coarse browser-presence signal used to avoid contending maintenance."""
+    if not 8 <= len(body.tab_id) <= 64:
+        raise HTTPException(status_code=400, detail="Invalid tab id.")
+    _activity.ui_activity(body.tab_id, body.active, body.view)
+    return {"ok": True, **_activity.ui_status()}
+
 
 # Metrics middleware (must be first to capture all requests)
 app.add_middleware(MetricsMiddleware)

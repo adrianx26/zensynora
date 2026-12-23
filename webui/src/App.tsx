@@ -4,7 +4,7 @@
 // several agents (#general, …) and direct messages with one agent — plus the
 // Models, Jobs and Backups pages. Agent-to-agent activity (delegations, tool
 // calls, job runs) is shown inside each channel.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import './index.css';
 import ChatView from './components/ChatView';
 import { agentColor } from './colors';
@@ -63,6 +63,11 @@ function store(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch { /* ignore */ }
 }
 
+function newUiTabId(): string {
+  try { return crypto.randomUUID(); }
+  catch { return `ui-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
+}
+
 function setThemeDoc(theme: 'dark' | 'light') {
   document.documentElement.setAttribute('data-theme', theme);
   store(THEME_KEY, theme);
@@ -104,6 +109,8 @@ function App() {
   const [pending, setPending] = useState(0); // proposals waiting for approval
   const [rulesPending, setRulesPending] = useState(0); // 2026-10-27: rule proposals waiting
   const [error, setError] = useState<string | null>(null);
+  const uiTabId = useRef('');
+  if (!uiTabId.current) uiTabId.current = newUiTabId();
 
   useEffect(() => { setThemeDoc(theme); }, [theme]);
   // v0.7.2: chat history now lives on the server (chat channels). Remove the
@@ -115,6 +122,37 @@ function App() {
   }, []);
   useEffect(() => { store(VIEW_KEY, view); }, [view]);
   useEffect(() => { store(CHANNEL_KEY, channelId); }, [channelId]);
+
+  useEffect(() => {
+    const tab = uiTabId.current;
+    let lastSent = 0;
+    const send = (active: boolean, force = false) => {
+      const now = Date.now();
+      if (!force && now - lastSent < 10000) return;
+      lastSent = now;
+      void api('/api/ui/activity', {
+        method: 'POST',
+        body: JSON.stringify({ tab_id: tab, active, view: view === 'knowledge' ? 'knowledge' : 'other' }),
+      }).catch(() => { /* local UI may still be locked; do not surface a heartbeat error */ });
+    };
+    const interaction = () => send(document.visibilityState === 'visible');
+    const visibility = () => send(document.visibilityState === 'visible', true);
+    const leaving = () => send(false, true);
+    send(document.visibilityState === 'visible', true);
+    const timer = window.setInterval(() => send(document.visibilityState === 'visible'), 20000);
+    window.addEventListener('pointerdown', interaction, { passive: true });
+    window.addEventListener('keydown', interaction);
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', leaving);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pointerdown', interaction);
+      window.removeEventListener('keydown', interaction);
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', leaving);
+      send(false, true);
+    };
+  }, [view]);
 
   const loadAgents = useCallback(() => {
     api<{ agents: AgentInfo[]; warning?: string }>('/api/agents')

@@ -139,6 +139,13 @@ updater/                     # Safe updates: side-by-side releases, backups,
                              # into BASE/node for the web UI build [0.8.1]
                              # progress.py: structured step events; protocol 6 (CLI no-backup override)
 
+Knowledge workload control: `myclaw/knowledge/workloads.py` sits beside the
+SQLite write budget and coordinates read/CPU/model/filesystem work before it
+can contend with foreground UI requests. It records estimates and lifecycle
+outcomes in `~/.myclaw/knowledge-workloads.db`, receives a coarse Web UI
+presence signal through `activity.py`, and feeds Doctor/Medic recommendations.
+See [Knowledge workload policy](knowledge_workload_policy.md).
+
 webui/src/
 ├── App.tsx                  # Lazy-loaded views, crash-reporting boundary, sidebar + health
 ├── api.ts                   # Authenticated helpers, same-origin proxy URLs, shared types

@@ -148,7 +148,7 @@ def test_idle_runner_only_when_idle_and_switched_on(home, monkeypatch):  # noqa:
     activity.turn_started()
     assert asyncio.run(evaluate.idle_tick()) is None                   # an agent is working
     activity.turn_ended()
-    monkeypatch.setattr(activity, "_last", time.time() - 120)
+    monkeypatch.setattr(activity, "_last", time.monotonic() - 120)
     assert asyncio.run(evaluate.idle_tick())["evaluated"] == 1          # idle for 2 min >= 1 min
 
 

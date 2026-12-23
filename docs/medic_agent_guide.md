@@ -1,7 +1,8 @@
 # Medic & Doctor Guide
 
-> **Release information:** [documentation index](README.md). **Updated:** 2026-11-29. Approved GitHub
-> reinstall, reviewed per-action investigation exports and detailed recovery.
+> **Release information:** [documentation index](README.md). **Updated:** 2026-12-23. Approved GitHub
+> reinstall, reviewed per-action investigation exports, hardware-aware
+> Knowledge workload decisions and detailed recovery.
 > Before 0.7.0 most medic tools described here did not exist in the code
 > (two "health" tools returned fixed text). Everything below is implemented
 > and covered by `tests/test_doctor_medic.py`.
@@ -209,12 +210,23 @@ failure instead of breaking the report.
 All tools are registered in `myclaw/tools/__init__.py` and implemented in
 `myclaw/agents/medic_agent.py`.
 
+`analyze_knowledge_workloads(hours=24)` is a read-only Medic tool for current
+CPU/RAM, UI presence, active processes, deferred reasons, failures, observed
+p95 duration and process RSS history. `tune_knowledge_workloads()` applies only
+conservative in-process schedule thresholds when CPU or memory is under
+pressure: it increases idle/startup delays and does not change code, config,
+notes, providers or user data. The next restart recalculates its thresholds.
+Doctor's report and `GET /api/knowledge/workloads` expose the same evidence.
+See [Knowledge workload policy](knowledge_workload_policy.md).
+
 | Tool | What it does |
 |---|---|
 | `check_system_health(offline=False)` | One-line verdict plus every warning/failure from the doctor |
 | `get_health_report(offline=False, as_json=False)` | Full doctor report |
 | `diagnose_knowledge_merge(operation_id)` | Read-only merge rationale, reviewer result, snapshot checksums, and exact before/after diff |
 | `check_memory_usage(threshold_percent=85)` | RAM usage, warns above the threshold |
+| `analyze_knowledge_workloads(hours=24)` | Explain active/deferred/failed Knowledge work from hardware, UI activity and lifecycle history |
+| `tune_knowledge_workloads()` | Apply conservative in-process idle/startup delays under CPU/RAM pressure; no config or data changes |
 | `scan_files(file_paths="")` | Record SHA-256 hashes of the installed code as the integrity baseline |
 | `verify_file_integrity(file_path="")` | Report files modified or missing since the baseline |
 | `enable_hash_check(enabled=True)` | Turn integrity checking on/off |
@@ -251,7 +263,9 @@ For a whole broken installation, `zensynora update rollback` or
 ### Diagnosis after an unexpected error
 
 When an agent turn fails with an error ZenSynora does not know, the agent
-runs `check_system_health`, `check_memory_usage` and `get_health_report` and
+runs `check_system_health`, `check_memory_usage`, `get_health_report`,
+`analyze_knowledge_workloads` and the conservative
+`tune_knowledge_workloads` action, and
 writes the result to the log ("Medic Agent Diagnosis"); the chat answer gets
 a short note. Errors that come from the model server — rate limits,
 timeouts, refused keys, unknown models — are expected and only logged as one

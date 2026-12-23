@@ -1,6 +1,7 @@
 # Web UI Guide — chat, models, jobs, backups
 
-> **Current release:** see the [documentation index](README.md). Detailed colored
+> **Current release:** see the [documentation index](README.md). Hardware-aware
+> Knowledge scheduling, detailed colored
 > maintenance steps, safe optional decisions, approved Doctor GitHub reinstall,
 > reviewed Medic investigation exports, and opt-in job insights.
 
@@ -727,6 +728,17 @@ note is shown (until 2026-11-06 only the first 2000):
   reason, with a **Stop** button for a running job. Closing the panel never
   cancels a run, and reopening it starts empty. See the
   [Knowledge base guide](knowledge_base_guide.md#assimilation-deep-research-that-adds-knowledge-2026-11-29).
+
+**Responsive while maintenance runs.** The Web UI reports coarse visible/hidden
+presence to the backend (an opaque tab token only, with no page text or note
+content). Automatic Knowledge embeddings, distillation, usage snapshots,
+overview refreshes and startup scans are staggered and wait for a short UI/agent
+idle window. They also wait when CPU usage is high, free RAM is low or another
+heavy Knowledge workload is active. User-initiated searches and saves remain
+foreground work. Manual backfill, assimilation and maintenance jobs include a
+duration/memory estimate, and the Knowledge health line shows the active
+workload or explains why automatic work is waiting. Configure thresholds in
+**Settings → Features → Adapt Knowledge work to hardware and Web UI activity**.
 
 **MCP memory servers.** Any MCP server (a memo/notes server, a database, a
 file system …) can be added in `~/.myclaw/config.json`:

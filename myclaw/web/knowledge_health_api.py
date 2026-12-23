@@ -35,9 +35,23 @@ _maintenance_jobs: dict[str, dict[str, Any]] = {}
 
 @router.get("/api/knowledge/health", dependencies=guard)
 async def knowledge_health(base: Optional[str] = None) -> Dict[str, Any]:
-    from myclaw.knowledge import health
+    from myclaw.knowledge import health, workloads
 
-    return await asyncio.to_thread(health.health, _base(base))
+    data = await asyncio.to_thread(health.health, _base(base))
+    data["workloads"] = workloads.status()
+    return data
+
+
+@router.get("/api/knowledge/workloads", dependencies=guard)
+async def knowledge_workloads(hours: float = 24, limit: int = 200) -> dict[str, Any]:
+    from myclaw.knowledge import workloads
+
+    bounded_hours = max(0.25, min(hours, 24 * 31))
+    return {
+        "status": workloads.status(),
+        "history": workloads.history(bounded_hours, max(1, min(limit, 2000))),
+        "recommendations": workloads.recommendations(bounded_hours),
+    }
 
 
 class MaintenanceRequest(BaseModel):
@@ -53,16 +67,27 @@ def _maintenance_job_view(job: Optional[dict[str, Any]]) -> Optional[dict[str, A
 
 def _run_maintenance(base: str, job: dict[str, Any]) -> None:
     from myclaw.knowledge.maintenance import maintain_database
+    from myclaw.knowledge import workloads
 
     try:
-        job["result"] = maintain_database(
-            base,
-            job["actions"],
-            vacuum_confirmed=job["vacuum_confirmed"],
-            progress=lambda phase: job.update(phase=phase),
-            stop=lambda: bool(job["_stop"]),
-        )
-        job["status"] = "stopped" if job["result"].get("stopped") else "done"
+        with workloads.run(
+            "database_maintenance", base, trigger="user",
+            user_requested=True, work_units=len(job["actions"]),
+        ) as workload:
+            if workload is None:
+                raise RuntimeError("Database maintenance was deferred because system resources are too low.")
+            job["result"] = maintain_database(
+                base,
+                job["actions"],
+                vacuum_confirmed=job["vacuum_confirmed"],
+                progress=lambda phase: job.update(phase=phase),
+                stop=lambda: bool(job["_stop"]),
+            )
+            workload.result = job["result"]
+            workload.update(actions=len(job["actions"]), stopped=bool(job["result"].get("stopped")))
+            if job["_stop"] or job["result"].get("stopped"):
+                workload.cancel("maintenance-stopped")
+            job["status"] = "stopped" if job["result"].get("stopped") else "done"
     except Exception as exc:
         logger.error("Knowledge: database maintenance of %s failed: %s", base, exc, exc_info=True)
         job["status"] = "error"
@@ -107,6 +132,8 @@ async def knowledge_maintenance_start(
         raise HTTPException(status_code=400, detail=f"Unknown maintenance action: {unknown[0]}")
     if "vacuum" in actions and not request.vacuum_confirmed:
         raise HTTPException(status_code=400, detail="VACUUM requires explicit confirmation.")
+    from myclaw.knowledge import workloads
+
     with _maintenance_lock:
         current = _maintenance_jobs.get(b)
         if current and current["status"] == "running":
@@ -121,6 +148,7 @@ async def knowledge_maintenance_start(
             "finished": None,
             "error": None,
             "result": None,
+            "estimate": workloads.estimate("database_maintenance", b, len(actions)),
             "_stop": False,
         }
         _maintenance_jobs[b] = job

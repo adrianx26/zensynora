@@ -58,6 +58,9 @@ class _NoopMetrics:
     def record_error(self, *args, **kwargs) -> None:
         pass
 
+    def record_knowledge_workload(self, *args, **kwargs) -> None:
+        pass
+
 
 # ── Real Prometheus metrics class ─────────────────────────────────────────
 class PrometheusMetrics:
@@ -189,6 +192,25 @@ class PrometheusMetrics:
             "Number of knowledge base entries",
             registry=_METRICS_REGISTRY,
         )
+        self.knowledge_workloads_total = Counter(
+            "zensynora_knowledge_workloads_total",
+            "Knowledge workload lifecycle outcomes",
+            ["name", "status"],
+            registry=_METRICS_REGISTRY,
+        )
+        self.knowledge_workload_duration = Histogram(
+            "zensynora_knowledge_workload_duration_seconds",
+            "Knowledge workload duration",
+            ["name"],
+            buckets=[0.1, 0.5, 1, 5, 15, 30, 60, 300, 900, 1800],
+            registry=_METRICS_REGISTRY,
+        )
+        self.knowledge_workloads_active = Gauge(
+            "zensynora_knowledge_workloads_active",
+            "Knowledge workloads currently admitted",
+            ["name"],
+            registry=_METRICS_REGISTRY,
+        )
 
         # Cost tracking (optional)
         self.llm_cost_usd = Counter(
@@ -294,6 +316,17 @@ class PrometheusMetrics:
         self.errors_total.labels(
             component=component, error_type=error_type
         ).inc()
+
+    def record_knowledge_workload(
+        self, name: str, status: str, duration_seconds: float | None = None
+    ) -> None:
+        self.knowledge_workloads_total.labels(name=name, status=status).inc()
+        if duration_seconds is not None:
+            self.knowledge_workload_duration.labels(name=name).observe(duration_seconds)
+        if status == "started":
+            self.knowledge_workloads_active.labels(name=name).inc()
+        elif status in ("ok", "error", "cancelled"):
+            self.knowledge_workloads_active.labels(name=name).dec()
 
 
 # ── Singleton factory ─────────────────────────────────────────────────────

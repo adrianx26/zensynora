@@ -667,6 +667,11 @@ class KnowledgeConfig(BaseModel):
     evaluate_idle_minutes: float = Field(15.0, ge=1.0, le=10080.0)
     evaluate_mode: Literal["rules", "ai"] = "rules"
     evaluate_batch: int = Field(10, ge=1, le=100)
+    adaptive_workloads: bool = True
+    workload_idle_seconds: float = Field(20.0, ge=0.0, le=3600.0)
+    workload_cpu_max_pct: float = Field(80.0, ge=1.0, le=99.0)
+    workload_memory_min_gb: float = Field(1.0, ge=0.1, le=128.0)
+    workload_startup_delay_seconds: float = Field(15.0, ge=0.0, le=600.0)
     # 2026-11-11: search tuning (Knowledge → Tune; myclaw/knowledge/tuning.py). The
     # user sets any value; agents / the AI only inside each value's safe range,
     # anything else becomes a proposal. Every change is logged and can be undone.
@@ -1325,6 +1330,23 @@ def _apply_knowledge_watch(config: AppConfig) -> None:
         logger.warning("file watcher settings could not be applied (%s); it stays off", e)
 
 
+def _apply_knowledge_workloads(config: AppConfig) -> None:
+    """Apply adaptive Knowledge Base admission and resource thresholds."""
+    try:
+        kc = config.knowledge
+        from .knowledge.workloads import set_options
+
+        set_options(
+            adaptive=kc.adaptive_workloads,
+            idle_seconds=kc.workload_idle_seconds,
+            cpu_max_pct=kc.workload_cpu_max_pct,
+            memory_min_gb=kc.workload_memory_min_gb,
+            startup_delay_seconds=kc.workload_startup_delay_seconds,
+        )
+    except Exception as e:
+        logger.warning("knowledge workload settings could not be applied (%s); using defaults", e)
+
+
 def _apply_knowledge_usage(config: AppConfig) -> None:
     """Apply ``knowledge.usage_log`` / ``usage_retention_days`` / ``usage_max_rows``
     (2026-10-27). Never makes loading the config fail."""
@@ -1379,6 +1401,7 @@ def load_config(force_reload: bool = False) -> AppConfig:
             _apply_knowledge_evaluate(_cached_config)
             _apply_doctor_ai(_cached_config)
             _apply_knowledge_watch(_cached_config)
+            _apply_knowledge_workloads(_cached_config)
             _apply_knowledge_usage(_cached_config)
 
             # Validate critical configuration
