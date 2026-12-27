@@ -16,7 +16,7 @@
   <span class="dot"></span>
   <h1 class="title">Runtime loops and recurring control cycles</h1>
 </div>
-<p class="subtitle">3 diagram(s) extracted from <code>docs/runtime_loops.md</code></p>
+<p class="subtitle">4 diagram(s) extracted from <code>docs/runtime_loops.md</code></p>
 <div class="legend">
   <div class="legend-item"><span class="legend-swatch external"></span>External / User</div>
   <div class="legend-item"><span class="legend-swatch frontend"></span>Frontend / Gateway</div>
@@ -132,6 +132,18 @@
         Persist --&gt; Publish
         Publish --&gt; [*]
     }</div>
+</div>
+<div class="diagram-card">
+  <h2 class="diagram-title">Knowledge workload coordination</h2>
+  <p class="diagram-desc">The SQLite write budget remains the final per-base writer lock, but the new workload controller handles the CPU, model, filesystem and UI contention that happens before a write. Startup semantic, distillation and snapshot jobs are staggered</p>
+  <div class="mermaid">flowchart LR
+    starts[&quot;Automatic or manual trigger&quot;]
+    starts --&gt; estimate[&quot;Estimate duration / CPU / RAM / disk / network / model&quot;]
+    estimate --&gt; gate{&quot;UI idle? Agent idle? CPU/RAM OK? Heavy slot free?&quot;}
+    gate -- &quot;defer&quot; --&gt; wait[&quot;Record reason and retry later&quot;]
+    gate -- &quot;admit&quot; --&gt; lifecycle[&quot;Record started · run/cooperate with write budget&quot;]
+    lifecycle --&gt; result[&quot;Record OK/error/cancelled + process CPU/RSS&quot;]
+    result --&gt; medic[&quot;Medic recommendations and future estimates&quot;]</div>
 </div>
 
 <div class="footer">

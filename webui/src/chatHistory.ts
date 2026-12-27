@@ -36,8 +36,14 @@ export function reconcileHistory(snapshot: ChatMsg[], events: HistoryEvent[], cu
   const replayed = events.reduce(applyHistoryEvent, snapshot);
   // The server stores only the final text, so an in-progress stream's
   // snapshot may be empty even though this client already saw its chunks.
+  const liveById = new Map<number, ChatMsg>();
+  for (const m of current) {
+    if (m.meta.streaming) liveById.set(m.id, m);
+  }
+  if (liveById.size === 0) return replayed;
   return replayed.map(message => {
-    const live = current.find(m => m.id === message.id);
-    return message.meta.streaming && live?.meta.streaming ? { ...message, text: live.text } : message;
+    if (!message.meta.streaming) return message;
+    const live = liveById.get(message.id);
+    return live ? { ...message, text: live.text } : message;
   });
 }

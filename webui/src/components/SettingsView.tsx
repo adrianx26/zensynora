@@ -6,6 +6,7 @@ import { LatencyTest, ModelPicker } from './ModelPicker';
 import { ContextLength } from './ContextLength';
 import { useAutoClear } from '../notice';
 import LLMsView from './LLMsView';
+import StartupView from './StartupView';
 
 type Json = any;
 
@@ -79,7 +80,7 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
   opencode: { url: 'https://opencode.ai/auth', label: 'API keys' },
 };
 
-const TABS = ['Model', 'Providers', 'LLMs', 'Agents', 'Channels', 'Features', 'Security', 'Damage Control'] as const;
+const TABS = ['Model', 'Providers', 'LLMs', 'Startup', 'Agents', 'Channels', 'Features', 'Security', 'Damage Control'] as const;
 type Tab = typeof TABS[number];
 
 const CHANNEL_FIELDS: FieldDef[] = [
@@ -936,8 +937,11 @@ const SettingsView: React.FC<Props> = ({ onSaved, only }) => {
                 help: 'Full path to llama-server. Empty = look for it on PATH.' })}
               {renderField({ path: 'local_models.llamacpp_port', label: 'llama.cpp port', kind: 'number', min: 1, max: 65535,
                 help: 'The provider URL is http://127.0.0.1:<port>/v1 — keep it in step with Settings → Providers → llama.cpp.' })}
+              {renderField({ path: 'local_models.llamacpp_profile', label: 'llama.cpp CPU / RAM profile', kind: 'select',
+                options: ['low', 'balance', 'high', 'custom'],
+                help: 'low = 8K CPU (--jinja -ngl 0 -c 8192 --parallel 1); balance = 16K CPU (60 GB RAM sweet spot); high = 32K CPU + mmap/lazy-mode (Qwen4); custom = use Extra arguments below.' })}
               {renderField({ path: 'local_models.llamacpp_extra_args', label: 'llama.cpp extra arguments', kind: 'text',
-                placeholder: '-ngl 99 -c 8192', help: 'Added to every start, e.g. GPU layers and context size.' })}
+                placeholder: '--jinja -ngl 0 -c 16384 --parallel 1', help: 'Optional override added to every start; when empty, the CPU / RAM profile above is used.' })}
               {renderField({ path: 'local_models.ollama_models_dir', label: 'Ollama model store (optional)', kind: 'text',
                 help: 'Only for reference: Ollama manages its own files. Empty = ~/.ollama/models.' })}
               {renderField({ path: 'local_models.ollama_auto_start', label: 'Start local Ollama with the default model', kind: 'bool',
@@ -948,6 +952,7 @@ const SettingsView: React.FC<Props> = ({ onSaved, only }) => {
             <LLMsView />
           </>
         )}
+        {tab === 'Startup' && <StartupView />}
         {tab === 'Providers' && data.providers.filter(p => PROVIDER_LABELS[p]).map(p => {
           const extra = compatibleFields(p);
           return (

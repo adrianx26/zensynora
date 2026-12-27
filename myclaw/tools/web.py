@@ -30,7 +30,7 @@ from .core import (
 import ipaddress
 import re
 import httpx
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 logger = logging.getLogger(__name__)
 
@@ -112,8 +112,21 @@ async def browse(url: str, max_length: int = 5000) -> str:
 
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
     try:
-        async with httpx.AsyncClient(headers=headers, timeout=30, follow_redirects=True) as client:
-            response = await client.get(url)
+        async with httpx.AsyncClient(headers=headers, timeout=30, follow_redirects=False) as client:
+            current_url = url
+            for _ in range(6):
+                response = await client.get(current_url)
+                if response.is_redirect and "location" in response.headers:
+                    next_url = urljoin(current_url, response.headers["location"])
+                    safe, reason = _is_safe_url(next_url)
+                    if not safe:
+                        logger.warning(f"SSRF blocked redirect from {current_url} to {next_url}: {reason}")
+                        return f"Error: {reason}"
+                    current_url = next_url
+                    continue
+                break
+            else:
+                return f"Error: Too many redirects fetching {url}"
             response.raise_for_status()
 
             # Strip HTML to plain text
@@ -238,13 +251,26 @@ async def download_file(url: str, path: str) -> str:
         # Ensure parent directory exists
         target.parent.mkdir(parents=True, exist_ok=True)
 
-        # Download and save using async client
-        async with httpx.AsyncClient(headers=headers, timeout=60) as client:
-            async with client.stream("GET", url, follow_redirects=True) as response:
-                response.raise_for_status()
-                with open(target, "wb") as f:
-                    async for chunk in response.aiter_bytes(chunk_size=8192):
-                        f.write(chunk)
+        # Download and save using async client with per-hop redirect SSRF validation
+        async with httpx.AsyncClient(headers=headers, timeout=60, follow_redirects=False) as client:
+            current_url = url
+            for _ in range(6):
+                async with client.stream("GET", current_url) as response:
+                    if response.is_redirect and "location" in response.headers:
+                        next_url = urljoin(current_url, response.headers["location"])
+                        safe, reason = _is_safe_url(next_url)
+                        if not safe:
+                            logger.warning(f"SSRF blocked redirect from {current_url} to {next_url}: {reason}")
+                            return f"Error: {reason}"
+                        current_url = next_url
+                        continue
+                    response.raise_for_status()
+                    with open(target, "wb") as f:
+                        async for chunk in response.aiter_bytes(chunk_size=8192):
+                            f.write(chunk)
+                    break
+            else:
+                return f"Error: Too many redirects downloading {url}"
 
         # Get file size
         size = target.stat().st_size

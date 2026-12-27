@@ -1,6 +1,6 @@
 # ZenSynora Architecture — Visual Guide
 
-> **Release information:** [documentation index](README.md) · **Last updated:** 2026-12-20
+> **Release information:** [documentation index](README.md) · **Last updated:** 2026-12-27
 > Modular maintenance progress, safe optional update decisions (§9),
 > approved Doctor GitHub reinstall (§10), job insights and reviewed reports
 > (§13), and verified backup/restore recovery (§20).
@@ -168,10 +168,11 @@ sequenceDiagram
     A->>R: start task timer, depth + loop limits
     A->>M: add(user message)
     A->>C: build context
-    C->>M: get_history() (flushes buffered turns)
-    C->>K: search notes for relevant knowledge
+    C->>M: get_history() (LRU+TTL cache · flushes buffered turns)
+    C->>K: search notes for relevant knowledge (cached FTS5 sanitization)
     C-->>A: system prompt + history + knowledge
     A->>P: chat(messages, stream=True)
+    P->>P: cached tool schemas (HIDDEN_TOOLS · TOOL_BUDGET)
     P-->>A: token stream (+ tool calls, collected at the end)
     A-->>WS: tokens
     opt no text and no tool calls (empty reply)

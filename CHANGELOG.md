@@ -7,6 +7,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.11a0] - 2026-12-27 — ALFA
+
+> **Note:** **ALFA** release.
+
+### Added
+
+- Add **Settings → Startup** (`StartupView.tsx`, `myclaw/startup.py`,
+  `myclaw/web/startup_api.py`): view and configure what starts when ZenSynora
+  boots — Ollama and `llama.cpp` (`llamacpp_auto_start`, `llamacpp_auto_model`)
+  auto-start settings, built-in services/background workers, and custom
+  startup scripts (`startup.scripts`, launched without a shell).
+
+### Performance
+
+- Consolidate `myclaw/memory.py` cache and retention defaults into
+  `myclaw/defaults.py`, add `OrderedDict` LRU + short TTL (`HISTORY_CACHE_TTL_SECONDS`)
+  to `Memory._history_cache`, and unpack default `(role, content)` history rows
+  directly without per-row `zip()` allocations.
+- Move `Memory.initialize()` auto-cleanup off the critical path into a
+  cancellable background task when existing rows are present, and add
+  `Memory.release_connection()` / `Memory.release_if_idle()` so long-lived
+  instances can return pooled connections without re-running schema DDL.
+- Cache filtered and context-fitted tool schemas in `myclaw/provider.py`
+  (`_get_tool_schemas()`) keyed by `(id, len, HIDDEN_TOOLS, TOOL_BUDGET)`.
+- Add a bounded 256-entry `lru_cache` (for queries up to 512 chars) on
+  `sanitize_fts_query()` in `myclaw/knowledge/db.py`.
+- Replace recursive per-file SFTP uploads in `deploy.py` with a single
+  compressed `.tar.gz` archive upload and remote extraction (`upload_archive()`).
+- Use `store.list_messages(..., before=anchor["id"], limit=40)` in
+  `myclaw/chat/engine.py` instead of loading and slicing `all_messages()`.
+- Stream SQLite vector search rows with inline metadata filtering and a
+  bounded `heapq` top-k heap in `myclaw/vector/sqlite_backend.py`.
+- Stream the Node.js updater archive directly to a temporary file while
+  computing SHA-256 in `updater/nodejs.py`, and skip the second locked
+  reinstall in `updater/steps.py` when no optional packages were restored.
+- Pause Web UI health polling and activity heartbeats while the browser tab is
+  hidden (`webui/src/App.tsx`), index `reconcileHistory()` lookups with a `Map`
+  (`webui/src/chatHistory.ts`), and coalesce `VirtualList` scroll updates per
+  animation frame (`webui/src/components/VirtualList.tsx`).
+- Scope the CI `locked` job (`.github/workflows/ci.yml`) to lock, wheel, and
+  updater smoke tests, and remove the unused `requests` import from
+  `myclaw/provider.py`.
+
+### Fixed
+
+- Guard `AsyncSQLitePool.release_connection()` in `myclaw/memory.py` so
+  releasing an already-returned or unpooled connection does not over-release
+  the pool semaphore.
+- Enforce API key authentication on `APIServer` agent, tool, swarm, and memory
+  REST routes and `/ws` WebSocket connections (with `Origin` validation) in
+  `myclaw/api_server.py`.
+- Validate every redirect hop against SSRF rules in `myclaw/tools/web.py`,
+  `myclaw/web/local_models_api.py`, and `myclaw/web_search.py`.
+- Fix `react-hooks/refs` ESLint error in `webui/src/App.tsx`, `StopIteration`
+  teardown in `tests/test_kb_workloads.py`, bare `?key=` URL redaction in
+  `myclaw/doctor/logscan.py`, leaked SQLite connection on `_connect()` error in
+  `myclaw/knowledge/workloads.py`, orphaned `ollama serve` termination on
+  startup timeout in `myclaw/ollama_startup.py`, and `is_relative_to()` in
+  `updater/backup.py`.
+
 ## [0.8.10] - 2026-12-23
 
 ### Performance
@@ -3311,7 +3371,8 @@ A comprehensive code optimization initiative implementing 21 performance, reliab
 
 ---
 
-[Unreleased]: https://github.com/adrianx26/zensynora/compare/v0.8.10...HEAD
+[Unreleased]: https://github.com/adrianx26/zensynora/compare/v0.8.11a0...HEAD
+[0.8.11a0]: https://github.com/adrianx26/zensynora/compare/v0.8.10...v0.8.11a0
 [0.8.10]: https://github.com/adrianx26/zensynora/compare/v0.8.9...v0.8.10
 [0.8.9]: https://github.com/adrianx26/zensynora/compare/v0.8.8...v0.8.9
 [0.8.8]: https://github.com/adrianx26/zensynora/compare/v0.8.7...v0.8.8

@@ -46,8 +46,8 @@ def test_sdist_manifest_includes_hashed_dependency_lock():
 
 
 # ── pipeline ─────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("locked", [False, True])
-def test_build_release_installs_locked_core_and_checks_dependencies(tmp_path, monkeypatch, locked):
+@pytest.mark.parametrize(("locked", "restored"), [(False, False), (True, False), (True, True)])
+def test_build_release_installs_locked_core_and_checks_dependencies(tmp_path, monkeypatch, locked, restored):
     ctx = _ctx(_layout(tmp_path), skip_webui=True)
     ctx.new_dir = _release(tmp_path / "release", "1.0.0")
     ctx.extra["build_python"] = "build-python"
@@ -59,16 +59,21 @@ def test_build_release_installs_locked_core_and_checks_dependencies(tmp_path, mo
         calls.append([str(part) for part in command])
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
+    def keep_extras(self, ctx, pip):
+        calls.append(["restore-extras"])
+        return restored
+
     monkeypatch.setattr(steps, "sh", run)
-    monkeypatch.setattr(steps.BuildRelease, "_keep_optional_packages",
-                        lambda self, ctx, pip: calls.append(["restore-extras"]))
+    monkeypatch.setattr(steps.BuildRelease, "_keep_optional_packages", keep_extras)
     steps.BuildRelease().run(ctx)
     if locked:
         core = [call for call in calls if "--require-hashes" in call]
-        assert len(core) == 2
-        assert core[0] == core[1]
+        expected_count = 2 if restored else 1
+        assert len(core) == expected_count
         assert calls.index(core[0]) < calls.index(["restore-extras"])
-        assert calls[-2] == core[1]
+        if restored:
+            assert core[0] == core[1]
+            assert calls[-2] == core[1]
         assert any("--no-deps" in call and "-e" in call for call in calls)
     else:
         assert not any("--require-hashes" in call for call in calls)

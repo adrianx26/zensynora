@@ -94,12 +94,16 @@
     subgraph L4[&quot;State&quot;]
         direction LR
         memory[&quot;memory.py&lt;br/&gt;conversation history (aiosqlite pool)&quot;]
-        knowledge[&quot;knowledge/&lt;br/&gt;notes · FTS5 · graph&quot;]
+        knowledge[&quot;knowledge/&lt;br/&gt;notes · FTS5 · graph&lt;br/&gt;workloads.py admission + history&quot;]
         cache[&quot;semantic_cache.py · caching/&quot;]
         vector[&quot;vector/&lt;br/&gt;sqlite · qdrant · memory&quot;]
         config[&quot;config.py&lt;br/&gt;pydantic · hot reload&quot;]
         stats[&quot;cost_tracker.py · metering.py · audit_log.py&quot;]
     end
+
+    workload[&quot;Workload admission&lt;br/&gt;UI/agent idle · CPU/RAM · cost estimate&lt;br/&gt;lifecycle DB · Doctor/Medic&quot;]
+    workload -. &quot;admit or defer heavy KB work&quot; .-&gt; knowledge
+    webapi -. &quot;coarse visible/hidden heartbeat&quot; .-&gt; workload
 
     subgraph L5[&quot;Operations&quot;]
         direction LR
@@ -136,10 +140,11 @@
     A-&gt;&gt;R: start task timer, depth + loop limits
     A-&gt;&gt;M: add(user message)
     A-&gt;&gt;C: build context
-    C-&gt;&gt;M: get_history() (flushes buffered turns)
-    C-&gt;&gt;K: search notes for relevant knowledge
+    C-&gt;&gt;M: get_history() (LRU+TTL cache · flushes buffered turns)
+    C-&gt;&gt;K: search notes for relevant knowledge (cached FTS5 sanitization)
     C--&gt;&gt;A: system prompt + history + knowledge
     A-&gt;&gt;P: chat(messages, stream=True)
+    P-&gt;&gt;P: cached tool schemas (HIDDEN_TOOLS · TOOL_BUDGET)
     P--&gt;&gt;A: token stream (+ tool calls, collected at the end)
     A--&gt;&gt;WS: tokens
     opt no text and no tool calls (empty reply)

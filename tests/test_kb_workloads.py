@@ -251,10 +251,31 @@ def test_resource_snapshot_primes_cpu_and_tolerates_disk_failure(monkeypatch):
 
 
 def test_ui_idle_uses_monotonic_clock(monkeypatch):
+    import itertools
     from myclaw import activity
 
-    clock = iter([100.0, 105.0])
+    clock = itertools.chain([100.0, 105.0], itertools.repeat(105.0))
     monkeypatch.setattr(activity.time, "monotonic", lambda: next(clock))
     activity.ui_activity("opaque-tab", True, "knowledge")
     status = activity.ui_status()
     assert status["active"] and status["idle_seconds"] == 5.0
+
+
+def test_workloads_connect_closes_connection_on_init_error(tmp_path, monkeypatch):
+    from myclaw.knowledge import workloads
+
+    closed = []
+
+    class BrokenCon:
+        def execute(self, *a, **kw):
+            raise RuntimeError("disk I/O error")
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(workloads, "db_path", lambda: tmp_path / "w.db")
+    monkeypatch.setattr(workloads.sqlite3, "connect", lambda *a, **kw: BrokenCon())
+    with pytest.raises(RuntimeError, match="disk I/O error"):
+        workloads._connect()
+    assert closed == [True]
+

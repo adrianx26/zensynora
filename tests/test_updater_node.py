@@ -135,6 +135,30 @@ def test_usable_node_versions_match_locked_engine_ranges(tmp_path, monkeypatch, 
     assert bool(nodejs._usable(tmp_path)) is expected
 
 
+def test_download_to_file_streams_chunks_and_hashes(tmp_path, monkeypatch):
+    payload = b"hello-" * 20000
+    chunks = [payload[i:i + 4096] for i in range(0, len(payload), 4096)] + [b""]
+
+    class FakeResp:
+        def __init__(self):
+            self._it = iter(chunks)
+
+        def read(self, _n=-1):
+            return next(self._it, b"")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(nodejs.urllib.request, "urlopen", lambda req, timeout=None: FakeResp())
+    dest = tmp_path / "node.tar.gz"
+    digest = nodejs._download_to_file("https://example.invalid/node.tar.gz", dest, nodejs._fetch)
+    assert dest.read_bytes() == payload
+    assert digest == hashlib.sha256(payload).hexdigest()
+
+
 @pytest.mark.skipif(os.name != "posix", reason="fixture uses POSIX scripts and symlinks")
 def test_own_copy_wins_over_path(tmp_path, monkeypatch):
     base = tmp_path / "base"

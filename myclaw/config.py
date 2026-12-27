@@ -1028,6 +1028,7 @@ class LocalModelsConfig(BaseModel):
     models_dir: str = ""
     # llama.cpp: the llama-server program and extra arguments it is started with.
     llamacpp_binary: str = ""
+    llamacpp_profile: Literal["low", "balance", "high", "custom"] = "balance"
     llamacpp_extra_args: str = ""
     # The port llama-server listens on (the provider URL is built from it).
     llamacpp_port: int = Field(8080, ge=1, le=65535)
@@ -1037,13 +1038,31 @@ class LocalModelsConfig(BaseModel):
     # Start a local Ollama server and warm the selected default model on startup.
     ollama_auto_start: bool = True
     ollama_cpu_only: bool = True
+    # Start llama-server automatically on startup with a model from models_dir.
+    llamacpp_auto_start: bool = False
+    llamacpp_auto_model: str = ""
     # Largest file the page accepts (MB) for an upload or a download.
     max_file_mb: int = Field(20_000, ge=1, le=500_000)
+
+
+class StartupScript(BaseModel):
+    """A custom script or command launched when ZenSynora starts."""
+
+    name: str = ""
+    command: str = ""
+    enabled: bool = True
+
+
+class StartupConfig(BaseModel):
+    """Startup automation (Settings → Startup)."""
+
+    scripts: List[StartupScript] = Field(default_factory=list)
 
 
 class AppConfig(BaseModel):
     providers: ProvidersConfig = ProvidersConfig()
     local_models: LocalModelsConfig = LocalModelsConfig()
+    startup: StartupConfig = StartupConfig()
     agents: AgentsConfig = AgentsConfig()
     channels: ChannelsConfig = ChannelsConfig()
     knowledge: KnowledgeConfig = KnowledgeConfig()

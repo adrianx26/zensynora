@@ -366,30 +366,30 @@ class BuildRelease(Step):
         else:
             log.info("  this older release has no core lock; resolving its declared dependencies")
             sh(pip + ["install", "--quiet", "-r", new / "requirements.txt", "-e", new], timeout=3600)
-        self._keep_optional_packages(ctx, pip)
-        if lock.is_file():
+        restored = self._keep_optional_packages(ctx, pip)
+        if lock.is_file() and restored:
             # Restoring extras may resolve different core versions.
             sh(locked_install, timeout=3600)
         sh(pip + ["check"])
         if not ctx.opts.skip_webui:
             self._build_webui(ctx)
 
-    def _keep_optional_packages(self, ctx: Context, pip: List) -> None:
+    def _keep_optional_packages(self, ctx: Context, pip: List) -> bool:
         """Re-install extras the user added to the old venv (anthropic, playwright…)."""
         old_py = venv_python(ctx.current_dir)
         if not old_py.exists():
-            return
+            return False
         try:
             old = json.loads(sh([old_py, "-m", "pip", "list", "--format=json", "--not-required"],
                                 check=False).stdout or "[]")
             new = json.loads(sh(pip + ["list", "--format=json"]).stdout or "[]")
         except ValueError:
-            return
+            return False
         have = {p["name"].lower() for p in new}
         missing = [p["name"] for p in old
                    if p["name"].lower() not in have and p["name"].lower() not in ("zensynora", "pip")]
         if not missing:
-            return
+            return False
         # 2026-10-24 (KB phase 3 review): a package that is one of ZenSynora's
         # optional extras (fastembed, pypdf…) is re-installed with the version
         # range the NEW release declares in pyproject.toml, not just by name.
@@ -397,10 +397,15 @@ class BuildRelease(Step):
         wanted = [specs.get(_norm_name(n), n) for n in missing]
         log.info("  re-installing your extra packages: %s", ", ".join(wanted))
         r = sh(pip + ["install", "--quiet", *wanted], check=False, timeout=1800)
-        if r.returncode != 0:
-            for name in wanted:
-                if sh(pip + ["install", "--quiet", name], check=False).returncode != 0:
-                    ctx.note(f"Could not re-install optional package '{name}' — install it manually.")
+        if r.returncode == 0:
+            return True
+        installed_any = False
+        for name in wanted:
+            if sh(pip + ["install", "--quiet", name], check=False).returncode == 0:
+                installed_any = True
+            else:
+                ctx.note(f"Could not re-install optional package '{name}' — install it manually.")
+        return installed_any
 
     def _build_webui(self, ctx: Context) -> None:
         from .nodejs import ensure_node, node_env

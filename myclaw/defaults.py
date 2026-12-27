@@ -61,11 +61,12 @@ DEFAULT_BACKOFF_EXPONENTIAL: float = float(
 # ── Memory defaults ──────────────────────────────────────────────────────
 
 DEFAULT_BATCH_SIZE: int = int(os.environ.get("MYCLAW_MEMORY_BATCH_SIZE", "10"))
-DEFAULT_CACHE_SIZE: int = int(os.environ.get("MYCLAW_MEMORY_CACHE_SIZE", "100"))
+DEFAULT_CACHE_SIZE: int = int(os.environ.get("MYCLAW_MEMORY_CACHE_SIZE", "5"))
 CACHE_TTL_SECONDS: float = float(os.environ.get("MYCLAW_MEMORY_BATCH_TIMEOUT", "1.0"))
+HISTORY_CACHE_TTL_SECONDS: float = float(os.environ.get("MYCLAW_MEMORY_HISTORY_CACHE_TTL", "5.0"))
 VACUUM_INTERVAL: int = int(os.environ.get("MYCLAW_MEMORY_VACUUM_INTERVAL", "100"))
-CLEANUP_CHUNK_SIZE: int = int(os.environ.get("MYCLAW_MEMORY_CLEANUP_CHUNK", "1000"))
-DEFAULT_CLEANUP_DAYS: int = int(os.environ.get("MYCLAW_MEMORY_CLEANUP_DAYS", "90"))
+CLEANUP_CHUNK_SIZE: int = int(os.environ.get("MYCLAW_MEMORY_CLEANUP_CHUNK", "100"))
+DEFAULT_CLEANUP_DAYS: int = int(os.environ.get("MYCLAW_MEMORY_CLEANUP_DAYS", "30"))
 
 
 # ── Resilience defaults ──────────────────────────────────────────────────
@@ -119,6 +120,7 @@ __all__ = [
     "DEFAULT_BATCH_SIZE",
     "DEFAULT_CACHE_SIZE",
     "CACHE_TTL_SECONDS",
+    "HISTORY_CACHE_TTL_SECONDS",
     "VACUUM_INTERVAL",
     "CLEANUP_CHUNK_SIZE",
     "DEFAULT_CLEANUP_DAYS",

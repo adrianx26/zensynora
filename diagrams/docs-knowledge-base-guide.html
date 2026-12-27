@@ -34,10 +34,11 @@
         Parse[Parse and validate]
         Markdown[(Markdown notes)]
         Index[(SQLite index: FTS, facts, links, dates)]
+        Gate[Hardware-aware workload admission]
         Embed[Local embedding worker]
         Write --&gt; Parse --&gt; Markdown
         Markdown --&gt; Index
-        Markdown --&gt; Embed
+        Markdown --&gt; Gate --&gt; Embed
     end
 
     subgraph Recall[&quot;Recall — every natural-language query&quot;]

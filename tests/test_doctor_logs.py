@@ -176,3 +176,13 @@ def test_many_threads_write_each_action_once(home):  # noqa: F811
         t.join()
     names = [r["name"] for r in _rows(home)]
     assert sorted(names) == sorted(f"t{i}" for i in range(40))
+
+
+def test_redact_hides_bare_url_key_query_param():
+    from myclaw.doctor.logscan import redact
+
+    url = "https://generativelanguage.googleapis.com/v1beta/models?key=supersecretvalue123&alt=json"
+    out = redact(url)
+    assert "supersecretvalue123" not in out
+    assert "[redacted]" in out
+

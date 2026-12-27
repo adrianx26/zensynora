@@ -100,30 +100,34 @@ def _connect() -> sqlite3.Connection:
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path, timeout=3)
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA synchronous=NORMAL")
-    con.execute(
-        """
-        CREATE TABLE IF NOT EXISTS workload_runs (
-            id TEXT PRIMARY KEY, name TEXT NOT NULL, base TEXT NOT NULL,
-            policy TEXT NOT NULL, trigger TEXT NOT NULL, status TEXT NOT NULL,
-            reason TEXT, started_at REAL NOT NULL, finished_at REAL,
-            duration_ms REAL, pid INTEGER, thread TEXT,
-            estimate_json TEXT NOT NULL, start_json TEXT, actual_json TEXT,
-            result_json TEXT, error TEXT
-        )
-        """
-    )
-    con.execute(
-        "CREATE INDEX IF NOT EXISTS workload_runs_started ON workload_runs(started_at DESC)"
-    )
-    now = time.time()
-    if now - _LAST_PRUNE > 3600:
+    try:
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("PRAGMA synchronous=NORMAL")
         con.execute(
-            "DELETE FROM workload_runs WHERE started_at < ?",
-            (now - RETENTION_DAYS * 86400,),
+            """
+            CREATE TABLE IF NOT EXISTS workload_runs (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, base TEXT NOT NULL,
+                policy TEXT NOT NULL, trigger TEXT NOT NULL, status TEXT NOT NULL,
+                reason TEXT, started_at REAL NOT NULL, finished_at REAL,
+                duration_ms REAL, pid INTEGER, thread TEXT,
+                estimate_json TEXT NOT NULL, start_json TEXT, actual_json TEXT,
+                result_json TEXT, error TEXT
+            )
+            """
         )
-        _LAST_PRUNE = now
+        con.execute(
+            "CREATE INDEX IF NOT EXISTS workload_runs_started ON workload_runs(started_at DESC)"
+        )
+        now = time.time()
+        if now - _LAST_PRUNE > 3600:
+            con.execute(
+                "DELETE FROM workload_runs WHERE started_at < ?",
+                (now - RETENTION_DAYS * 86400,),
+            )
+            _LAST_PRUNE = now
+    except Exception:
+        con.close()
+        raise
     return con
 
 

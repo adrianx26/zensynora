@@ -38,23 +38,28 @@ import logging
 import threading
 import asyncio
 import time
+from collections import OrderedDict
 from datetime import datetime, timedelta
 from pathlib import Path
 from contextlib import contextmanager
 from typing import List, Optional
 from functools import lru_cache
 
+from .defaults import (
+    CACHE_TTL_SECONDS,
+    CLEANUP_CHUNK_SIZE,
+    DEFAULT_BATCH_SIZE,
+    DEFAULT_CACHE_SIZE,
+    DEFAULT_CLEANUP_DAYS,
+    HISTORY_CACHE_TTL_SECONDS,
+    VACUUM_INTERVAL,
+)
+
 logger = logging.getLogger(__name__)
 
 # ── Configuration Constants ────────────────────────────────────────────────────
-DEFAULT_BATCH_SIZE = 10
-DEFAULT_CACHE_SIZE = 5
 MAX_DELEGATION_DEPTH = 10
-VACUUM_INTERVAL = 100
-DEFAULT_CLEANUP_DAYS = 30
 DEFAULT_HISTORY_LIMIT = 20
-CLEANUP_CHUNK_SIZE = 100
-CACHE_TTL_SECONDS = 1.0
 
 # ── Async SQLite Connection Pool (Optimization #1) ─────────────────────────────
 
@@ -150,8 +155,9 @@ class AsyncSQLitePool:
         state = cls._state()
         async with state.lock:
             checked = state.checked_out.get(key, set())
-            if id(conn) in checked:
-                checked.remove(id(conn))
+            if id(conn) not in checked:
+                return
+            checked.remove(id(conn))
             # Only release semaphore if we actually had it checked out
             if key in state.semaphores:
                 state.semaphores[key].release()
@@ -317,8 +323,9 @@ class Memory:
         self.auto_cleanup_enabled = auto_cleanup_enabled
         self.cleanup_count = 0
         self.vacuum_interval = VACUUM_INTERVAL
-        self._history_cache = {}
+        self._history_cache: OrderedDict[int, tuple[float, list[dict]]] = OrderedDict()
         self._cache_max_size = DEFAULT_CACHE_SIZE
+        self._history_cache_ttl = HISTORY_CACHE_TTL_SECONDS
         self._pending_messages = []
         self._batch_size = DEFAULT_BATCH_SIZE
         self._batch_timeout = CACHE_TTL_SECONDS
@@ -326,46 +333,67 @@ class Memory:
         self._cleanup_chunk_size = CLEANUP_CHUNK_SIZE
         self.conn: Optional[aiosqlite.Connection] = None
         self._initialized = False
+        self._schema_initialized = False
+        self._cleanup_task: Optional[asyncio.Task] = None
+        self._last_used = time.monotonic()
 
     async def initialize(self):
         """Initialize async connection and schema. Call before using other methods."""
-        if self._initialized:
+        if self._initialized and self.conn is not None:
+            self._last_used = time.monotonic()
             return
         self.conn = await AsyncSQLitePool.get_connection(self.db)
+        self._last_used = time.monotonic()
 
-        await self.conn.execute("""CREATE TABLE IF NOT EXISTS messages (
-            id INTEGER PRIMARY KEY,
-            role TEXT,
-            content TEXT,
-            timestamp TEXT
-        )""")
-        await self.conn.execute("CREATE INDEX IF NOT EXISTS idx_timestamp ON messages(timestamp)")
-        # Composite index for queries that filter by role then sort by time
-        # (common shape: "last N messages from `user`/`assistant`/`tool`").
-        # Without this the planner falls back to a full table scan and a
-        # filesort. Matters once a single user has thousands of messages.
-        await self.conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_role_timestamp ON messages(role, timestamp)"
-        )
-        await self.conn.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
-            content,
-            content=messages,
-            content_rowid=id
-        )""")
-        await self.conn.execute("""CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
-            INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content);
-        END""")
-        await self.conn.execute("""CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
-            INSERT INTO messages_fts(messages_fts, rowid, content) VALUES('delete', old.id, old.content);
-        END""")
-        await self.conn.execute("""CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
-            INSERT INTO messages_fts(messages_fts, rowid, content) VALUES('delete', old.id, old.content);
-            INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content);
-        END""")
-        await self.conn.commit()
-        self._initialized = True
-        if self.auto_cleanup_enabled:
-            await self.cleanup(self.auto_cleanup_days)
+        if not self._schema_initialized:
+            await self.conn.execute("""CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY,
+                role TEXT,
+                content TEXT,
+                timestamp TEXT
+            )""")
+            await self.conn.execute("CREATE INDEX IF NOT EXISTS idx_timestamp ON messages(timestamp)")
+            # Composite index for queries that filter by role then sort by time
+            # (common shape: "last N messages from `user`/`assistant`/`tool`").
+            # Without this the planner falls back to a full table scan and a
+            # filesort. Matters once a single user has thousands of messages.
+            await self.conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_role_timestamp ON messages(role, timestamp)"
+            )
+            await self.conn.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+                content,
+                content=messages,
+                content_rowid=id
+            )""")
+            await self.conn.execute("""CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
+                INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content);
+            END""")
+            await self.conn.execute("""CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
+                INSERT INTO messages_fts(messages_fts, rowid, content) VALUES('delete', old.id, old.content);
+            END""")
+            await self.conn.execute("""CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
+                INSERT INTO messages_fts(messages_fts, rowid, content) VALUES('delete', old.id, old.content);
+                INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content);
+            END""")
+            await self.conn.commit()
+            self._schema_initialized = True
+            self._initialized = True
+            if self.auto_cleanup_enabled:
+                has_rows = await (await self.conn.execute("SELECT 1 FROM messages LIMIT 1")).fetchone()
+                if has_rows is not None:
+                    self._cleanup_task = asyncio.create_task(self._run_initial_cleanup())
+        else:
+            self._initialized = True
+
+    async def _run_initial_cleanup(self) -> None:
+        """Run initial retention cleanup off the initialize() critical path."""
+        try:
+            if self._initialized and self.conn is not None:
+                await self.cleanup(self.auto_cleanup_days)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.debug(f"Background initial cleanup skipped: {e}")
 
     async def __aenter__(self):
         await self.initialize()
@@ -374,17 +402,37 @@ class Memory:
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         await self.close()
 
-    async def close(self):
-        """Close the database connection."""
+    async def release_connection(self) -> None:
+        """Flush pending messages and return the pooled connection without losing schema state."""
+        if self._cleanup_task is not None and not self._cleanup_task.done():
+            self._cleanup_task.cancel()
+            try:
+                await self._cleanup_task
+            except asyncio.CancelledError:
+                pass
+            self._cleanup_task = None
         await self.flush()
-        if self.conn:
+        if self.conn is not None:
             try:
                 await AsyncSQLitePool.release_connection(self.db, self.conn)
                 logger.info(f"Async database connection released: {self.db.name}")
             except Exception as e:
                 logger.error(f"Error releasing database connection: {e}")
             self.conn = None
-            self._initialized = False
+        self._initialized = False
+
+    async def release_if_idle(self, max_idle_seconds: float) -> bool:
+        """Release the pooled connection if idle for at least ``max_idle_seconds``."""
+        if self.conn is None:
+            return False
+        if (time.monotonic() - self._last_used) < max_idle_seconds:
+            return False
+        await self.release_connection()
+        return True
+
+    async def close(self):
+        """Close the database connection."""
+        await self.release_connection()
 
     async def flush(self) -> int:
         """Flush any pending messages to the database."""
@@ -413,6 +461,7 @@ class Memory:
         """Add a message to the conversation history (with batching)."""
         if not self._initialized:
             await self.initialize()
+        self._last_used = time.monotonic()
 
         self._pending_messages.append((role, content, datetime.now().isoformat()))
 
@@ -427,9 +476,10 @@ class Memory:
     async def get_history(
         self, limit: int = DEFAULT_HISTORY_LIMIT, columns: Optional[List[str]] = None
     ) -> list:
-        """Get the last N messages in chronological order, efficiently with caching."""
+        """Get the last N messages in chronological order, efficiently with LRU+TTL caching."""
         if not self._initialized:
             await self.initialize()
+        self._last_used = time.monotonic()
 
         # Messages buffered by add() are not in the DB yet; without this the
         # most recent turns (up to batch_size) were missing from the history.
@@ -437,10 +487,15 @@ class Memory:
             await self.flush()
 
         is_default_columns = columns is None or columns == ["role", "content"]
-        if is_default_columns:
-            cache_key = limit
-            if cache_key in self._history_cache:
-                return self._history_cache[cache_key]
+        cache_key = limit
+        if is_default_columns and self._history_cache_ttl > 0:
+            cached = self._history_cache.get(cache_key)
+            if cached is not None:
+                cached_at, cached_rows = cached
+                if (time.monotonic() - cached_at) < self._history_cache_ttl:
+                    self._history_cache.move_to_end(cache_key)
+                    return list(cached_rows)
+                del self._history_cache[cache_key]
 
         try:
             if columns is None:
@@ -465,15 +520,17 @@ class Memory:
             cur = await self.conn.execute(query, (limit,))
             rows = await cur.fetchall()
 
-            result = [dict(zip(columns, row)) for row in rows]
-
             if is_default_columns:
-                if len(self._history_cache) >= self._cache_max_size:
-                    oldest_key = next(iter(self._history_cache))
-                    del self._history_cache[oldest_key]
-                self._history_cache[cache_key] = result
+                result = [{"role": r, "content": c} for r, c in rows]
+            else:
+                result = [dict(zip(columns, row)) for row in rows]
 
-            return result
+            if is_default_columns and self._history_cache_ttl > 0 and self._cache_max_size > 0:
+                while len(self._history_cache) >= self._cache_max_size:
+                    self._history_cache.popitem(last=False)
+                self._history_cache[cache_key] = (time.monotonic(), result)
+
+            return list(result) if is_default_columns else result
 
         except Exception as e:
             logger.error(f"Error getting history: {e}")
@@ -483,6 +540,18 @@ class Memory:
         """Delete messages older than specified days in chunks."""
         if not self._initialized:
             await self.initialize()
+        if (
+            self._cleanup_task is not None
+            and not self._cleanup_task.done()
+            and asyncio.current_task() is not self._cleanup_task
+        ):
+            self._cleanup_task.cancel()
+            try:
+                await self._cleanup_task
+            except asyncio.CancelledError:
+                pass
+            self._cleanup_task = None
+        self._last_used = time.monotonic()
 
         if days is None:
             days = self.auto_cleanup_days
@@ -558,6 +627,7 @@ class Memory:
         """Search messages using full-text search with intelligent query processing."""
         if not self._initialized:
             await self.initialize()
+        self._last_used = time.monotonic()
 
         try:
             # Fixed 2026-10-13 (v0.7.1): text such as "write: x" or "a-b" was

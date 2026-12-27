@@ -261,9 +261,10 @@ def _safe_extract(tar: tarfile.TarFile, dest: Path) -> None:
     try:
         tar.extractall(dest, filter="data")  # Python 3.12+ / patched 3.11
     except TypeError:  # pragma: no cover - very old Python
+        dest_root = dest.resolve()
         for m in tar.getmembers():
             target = (dest / m.name).resolve()
-            if not str(target).startswith(str(dest.resolve())):
+            if not target.is_relative_to(dest_root):
                 raise ValueError(f"Unsafe path in archive: {m.name}")
         tar.extractall(dest)
 

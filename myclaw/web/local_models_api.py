@@ -30,6 +30,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import threading
@@ -53,12 +54,90 @@ MODEL_SUFFIXES = (".gguf", ".ggml", ".bin", ".safetensors", ".onnx")
 MAX_NAME = 200
 CHUNK = 1024 * 1024
 
+LLAMACPP_PROFILES: Dict[str, str] = {
+    "low": "--jinja -ngl 0 -c 8192 --parallel 1",
+    "balance": "--jinja -ngl 0 -c 16384 --parallel 1",
+    "high": "--jinja -ngl 0 -c 32768 --parallel 1 --load-mode mmap --lazy-mode on",
+    "custom": "",
+}
+
+
+def effective_llamacpp_args(cfg: Any) -> str:
+    """Return configured extra_args, or the selected preset's CPU/RAM flags."""
+    explicit = str(getattr(cfg, "llamacpp_extra_args", "") or "").strip()
+    if explicit:
+        return explicit
+    profile = str(getattr(cfg, "llamacpp_profile", "balance") or "balance").strip().lower()
+    return LLAMACPP_PROFILES.get(profile, LLAMACPP_PROFILES["balance"])
+
 # The llama-server this page started (one at a time).
 _proc: Optional[subprocess.Popen] = None
 _proc_model = ""
 _proc_started = 0.0
 _proc_log: List[str] = []
 _proc_lock = threading.Lock()
+
+_downloads: Dict[str, Dict[str, Any]] = {}
+_downloads_lock = threading.Lock()
+
+RECOMMENDED_MODELS: List[Dict[str, str]] = [
+    {
+        "profile": "low",
+        "name": "Qwen3.5-9B-Q4_K_M.gguf",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
+        "note": "Low RAM (~6–8 GB RAM, 8K CPU)",
+    },
+    {
+        "profile": "balance",
+        "name": "Qwen3.6-35B-A3B-Q4_K_M.gguf",
+        "url": "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-Q4_K_M.gguf",
+        "note": "Balance (~20–22 GB RAM, 16K CPU, 3B active)",
+    },
+    {
+        "profile": "high",
+        "name": "Qwen4-35B-A3B-UD-IQ4_XS.gguf",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/Qwen4-35B-A3B-UD-IQ4_XS.gguf",
+        "note": "High (~23–33 GB RAM, 32K CPU + mmap, llama.cpp b12969+)",
+    },
+]
+
+
+def _recommended_models_state(folder: Path) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    with _downloads_lock:
+        dl_snap = {k: dict(v) for k, v in _downloads.items()}
+    for item in RECOMMENDED_MODELS:
+        name = item["name"]
+        target = folder / name
+        part = folder / f"{name}.part"
+        dl = dl_snap.get(name) or {}
+        if target.is_file():
+            try:
+                size = target.stat().st_size
+            except OSError:
+                size = 0
+            state, dl_bytes, total, err = "downloaded", size, size, ""
+        elif dl.get("state") == "downloading" or part.is_file():
+            try:
+                part_size = part.stat().st_size if part.is_file() else 0
+            except OSError:
+                part_size = 0
+            state = "downloading"
+            dl_bytes = max(int(dl.get("bytes") or 0), part_size)
+            total = dl.get("total")
+            err = ""
+        elif dl.get("state") == "error":
+            state, dl_bytes, total, err = "error", 0, dl.get("total"), str(dl.get("error") or "")
+        else:
+            state, dl_bytes, total, err = "not_downloaded", 0, None, ""
+        out.append({
+            **item,
+            "state": state,
+            "size": dl_bytes,
+            "total": total,
+            "error": err,
+        })
+    return out
 
 
 # ── the folder ───────────────────────────────────────────────────────────────
@@ -222,7 +301,8 @@ async def llamacpp_start(body: LlamaStart) -> Dict[str, Any]:
             "or install llama.cpp and put llama-server on PATH."))
     cfg = load_config().local_models
     port = int(getattr(cfg, "llamacpp_port", 8080) or 8080)
-    extra = (body.extra_args or str(getattr(cfg, "llamacpp_extra_args", "") or "")).split()
+    raw_extra = (body.extra_args or effective_llamacpp_args(cfg)).strip()
+    extra = shlex.split(raw_extra, posix=(os.name != "nt")) if raw_extra else []
     argv = [binary, "-m", str(path), "--host", "127.0.0.1", "--port", str(port), *extra]
     with _proc_lock:
         _proc_log = []
@@ -364,11 +444,15 @@ async def llms_overview() -> Dict[str, Any]:
     except OSError:
         writable = False
     ollama = await _ollama_models()
+    with _downloads_lock:
+        downloads = {k: dict(v) for k, v in _downloads.items()}
     return {
         "folder": str(folder),
         "writable": writable,
         "max_file_mb": _max_bytes() // (1024 * 1024),
         "files": _files(),
+        "recommended": _recommended_models_state(folder),
+        "downloads": downloads,
         "llamacpp": _llamacpp_state(),
         "ollama": ollama,
         "ollama_startup": startup_status(),
@@ -431,26 +515,58 @@ async def llms_download(body: DownloadIn) -> Dict[str, Any]:
     limit = _max_bytes()
     tmp = target.with_name(target.name + ".part")
     size = 0
+    with _downloads_lock:
+        _downloads[name] = {"state": "downloading", "bytes": 0, "total": None, "error": "", "url": url}
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(60, read=300), follow_redirects=True,
+        from urllib.parse import urljoin
+
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60, read=300), follow_redirects=False,
                                      trust_env=False) as client:
-            async with client.stream("GET", url) as r:
-                r.raise_for_status()
-                with open(tmp, "wb") as f:
-                    async for chunk in r.aiter_bytes(CHUNK):
-                        size += len(chunk)
-                        if size > limit:
-                            raise HTTPException(status_code=413, detail=(
-                                f"The file is larger than {limit // (1024 * 1024)} MB (Settings → LLMs)."))
-                        f.write(chunk)
+            current_url = url
+            for _ in range(6):
+                async with client.stream("GET", current_url) as r:
+                    if (
+                        getattr(r, "is_redirect", False)
+                        or getattr(r, "status_code", 200) in (301, 302, 303, 307, 308)
+                    ) and "location" in getattr(r, "headers", {}):
+                        next_url = urljoin(current_url, r.headers["location"])
+                        try:
+                            check_url(next_url)
+                        except IngestError as e:
+                            raise HTTPException(status_code=400, detail=str(e)) from e
+                        current_url = next_url
+                        continue
+                    r.raise_for_status()
+                    raw_len = getattr(r, "headers", {}).get("content-length", "")
+                    total = int(raw_len) if str(raw_len).isdigit() else None
+                    with _downloads_lock:
+                        _downloads[name]["total"] = total
+                    with open(tmp, "wb") as f:
+                        async for chunk in r.aiter_bytes(CHUNK):
+                            size += len(chunk)
+                            if size > limit:
+                                raise HTTPException(status_code=413, detail=(
+                                    f"The file is larger than {limit // (1024 * 1024)} MB (Settings → LLMs)."))
+                            f.write(chunk)
+                            with _downloads_lock:
+                                _downloads[name]["bytes"] = size
+                    break
+            else:
+                raise HTTPException(status_code=400, detail="Download failed: too many redirects.")
         if size == 0:
             raise HTTPException(status_code=400, detail="The download was empty.")
         os.replace(tmp, target)
-    except HTTPException:
+        with _downloads_lock:
+            _downloads[name] = {"state": "downloaded", "bytes": size, "total": size, "error": "", "url": url}
+    except HTTPException as exc:
         tmp.unlink(missing_ok=True)
+        with _downloads_lock:
+            _downloads[name] = {"state": "error", "bytes": size, "total": None, "error": str(exc.detail), "url": url}
         raise
     except Exception as e:
         tmp.unlink(missing_ok=True)
+        with _downloads_lock:
+            _downloads[name] = {"state": "error", "bytes": size, "total": None, "error": str(e), "url": url}
         raise HTTPException(status_code=400, detail=f"Download failed: {e}") from e
     logger.info("Model file downloaded: %s (%d bytes) from %s", name, size, url)
     return {"ok": True, "name": name, "size": size}

@@ -143,3 +143,78 @@ async def test_cleanup_old_messages(memory):
     history = await memory.get_history()
     assert len(history) == 1
     assert history[0]["content"] == "New message"
+
+
+@pytest.mark.asyncio
+async def test_pool_double_release_does_not_over_release_semaphore(tmp_path):
+    """Releasing the same connection twice must not inflate the pool semaphore."""
+    db_path = tmp_path / "pool_double_release.db"
+    AsyncSQLitePool._pool_size = 1
+    conn = await AsyncSQLitePool.get_connection(db_path)
+    await AsyncSQLitePool.release_connection(db_path, conn)
+    await AsyncSQLitePool.release_connection(db_path, conn)  # no-op
+
+    c1 = await AsyncSQLitePool.get_connection(db_path)
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(AsyncSQLitePool.get_connection(db_path), timeout=0.05)
+
+    await AsyncSQLitePool.release_connection(db_path, c1)
+    await AsyncSQLitePool.close_all()
+
+
+@pytest.mark.asyncio
+async def test_history_cache_lru_and_ttl(memory, monkeypatch):
+    """History cache evicts LRU entries and expires entries after TTL."""
+    import myclaw.memory as mem_mod
+
+    now = [100.0]
+    monkeypatch.setattr(mem_mod.time, "monotonic", lambda: now[0])
+
+    await memory.initialize()
+    memory._cache_max_size = 2
+    memory._history_cache_ttl = 5.0
+    await memory.add("user", "m1")
+    await memory.add("assistant", "m2")
+
+    h1 = await memory.get_history(limit=1)
+    h2 = await memory.get_history(limit=2)
+    assert len(h1) == 1 and len(h2) == 2
+
+    # Touch limit=1 so limit=2 becomes LRU, then insert limit=3
+    await memory.get_history(limit=1)
+    await memory.get_history(limit=3)
+    assert set(memory._history_cache.keys()) == {1, 3}
+
+    # Advance past TTL and ensure cache misses and refreshes
+    now[0] += 6.0
+    await memory.conn.execute(
+        "INSERT INTO messages (role, content, timestamp) VALUES (?, ?, ?)",
+        ("user", "m3", "2099-01-01T00:00:00"),
+    )
+    await memory.conn.commit()
+    refreshed = await memory.get_history(limit=1)
+    assert refreshed == [{"role": "user", "content": "m3"}]
+
+
+@pytest.mark.asyncio
+async def test_memory_release_if_idle_and_reacquire(memory, monkeypatch):
+    """Idle Memory releases its pooled connection and re-acquires transparently."""
+    import myclaw.memory as mem_mod
+
+    now = [200.0]
+    monkeypatch.setattr(mem_mod.time, "monotonic", lambda: now[0])
+
+    await memory.initialize()
+    await memory.add("user", "hello")
+    assert memory.conn is not None
+    assert await memory.release_if_idle(10.0) is False
+
+    now[0] += 15.0
+    assert await memory.release_if_idle(10.0) is True
+    assert memory.conn is None
+
+    # Next operation re-acquires transparently and sees flushed message
+    history = await memory.get_history()
+    assert memory.conn is not None
+    assert history == [{"role": "user", "content": "hello"}]
+

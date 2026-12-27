@@ -144,7 +144,7 @@ jobs:
       - name: Build disposable-install smoke wheel
         run: uv build --python "$(command -v python)" --wheel --no-build-isolation --out-dir .smoke-dist
       - name: Test locked install
-        run: python -m pytest -q -p no:cacheprovider
+        run: python -m pytest -q -p no:cacheprovider tests/test_updater_install_smoke.py tests/test_updater.py tests/test_updater_node.py tests/test_test_isolation.py
         env:
           MYCLAW_LOG_LEVEL: WARNING
           ZENSYNORA_TEST_WHEEL_DIR: ${{ github.workspace }}/.smoke-dist

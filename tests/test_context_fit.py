@@ -199,3 +199,37 @@ def test_ollama_gets_num_ctx_of_the_model_it_runs(monkeypatch):
     asyncio.run(a._fitted("ollama", "qwen3", [{"role": "user", "content": "hi"}], send))
     asyncio.run(a._fitted("lmstudio", "qwen", [{"role": "user", "content": "hi"}], send))
     assert seen == [12288, 0] and cb.CONTEXT_LENGTH.get() == 0
+
+
+def test_tool_schema_cache_hits_and_invalidates_by_context(monkeypatch):
+    from myclaw import context_budget as cb
+    from myclaw import customize
+    from myclaw import provider
+
+    provider.clear_tool_schema_cache()
+    calls = 0
+    orig_fit = cb.fit_tool_list
+
+    def counting_fit(schemas):
+        nonlocal calls
+        calls += 1
+        return orig_fit(schemas)
+
+    monkeypatch.setattr(cb, "fit_tool_list", counting_fit)
+
+    first = provider._get_tool_schemas()
+    second = provider._get_tool_schemas()
+    assert first == second
+    assert first is not second  # shallow copy protects cache
+    assert calls == 1
+
+    tok = customize.HIDDEN_TOOLS.set(frozenset({"shell"}))
+    try:
+        filtered = provider._get_tool_schemas()
+        assert len(filtered) < len(first)
+        assert calls == 2
+        provider._get_tool_schemas()
+        assert calls == 2
+    finally:
+        customize.HIDDEN_TOOLS.reset(tok)
+

@@ -151,6 +151,23 @@ async def test_sqlite_rejects_invalid_table(tmp_path: Path):
         SQLiteBackend(db_path=tmp_path / "x.db", table="bad; table")
 
 
+@pytest.mark.asyncio
+async def test_sqlite_search_heap_preserves_order_and_ties(tmp_path: Path):
+    be = SQLiteBackend(db_path=tmp_path / "heap.db")
+    try:
+        await be.upsert([
+            VectorRecord(id="first", vector=VEC_A, metadata={"g": 1}),
+            VectorRecord(id="second", vector=VEC_A, metadata={"g": 1}),
+            VectorRecord(id="third", vector=VEC_A_NEAR, metadata={"g": 1}),
+            VectorRecord(id="fourth", vector=VEC_B, metadata={"g": 1}),
+        ])
+        hits = await be.search(VEC_A, limit=2)
+        assert [h.id for h in hits] == ["first", "second"]
+        assert await be.search(VEC_A, limit=0) == []
+    finally:
+        await be.close()
+
+
 # ── Factory ───────────────────────────────────────────────────────────────
 
 

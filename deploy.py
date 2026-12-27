@@ -27,6 +27,8 @@ import getpass
 import os
 import shlex
 import sys
+import tarfile
+import tempfile
 import warnings
 from pathlib import Path
 
@@ -86,6 +88,44 @@ def upload_tree(sftp: paramiko.SFTPClient, local: Path, remote: str) -> int:
             sftp.put(str(item), target)
             sftp.chmod(target, item.stat().st_mode & 0o777)
             count += 1
+    return count
+
+
+def _build_deploy_archive(local: Path, archive_path: Path) -> int:
+    """Pack ``local`` into a compressed tar.gz archive, skipping excluded entries."""
+    count = 0
+
+    def _walk(directory: Path, tar: tarfile.TarFile) -> None:
+        nonlocal count
+        for item in sorted(directory.iterdir()):
+            if excluded(item.name) or item.is_symlink():
+                continue
+            arcname = item.relative_to(local).as_posix()
+            if item.is_dir():
+                tar.add(str(item), arcname=arcname, recursive=False)
+                _walk(item, tar)
+            elif item.is_file():
+                tar.add(str(item), arcname=arcname, recursive=False)
+                count += 1
+
+    with tarfile.open(archive_path, "w:gz") as tar:
+        _walk(local, tar)
+    return count
+
+
+def upload_archive(ssh: paramiko.SSHClient, sftp: paramiko.SFTPClient, local: Path, remote: str) -> int:
+    """Upload ``local`` as one compressed tar.gz archive and extract it into ``remote``."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        archive_path = Path(tmpdir) / "deploy.tar.gz"
+        count = _build_deploy_archive(local, archive_path)
+        remote_archive = f"{remote}/.deploy.tar.gz"
+        sftp.put(str(archive_path), remote_archive)
+    rc = run_remote(
+        ssh,
+        f"tar -xzf {shlex.quote(remote_archive)} -C {shlex.quote(remote)} && rm -f {shlex.quote(remote_archive)}",
+    )
+    if rc != 0:
+        raise RuntimeError(f"Could not extract deployment archive into {remote} (exit {rc}).")
     return count
 
 
@@ -175,7 +215,10 @@ def main() -> None:
         fail(f"Could not prepare deployment staging (exit {rc}).")
     sftp = ssh.open_sftp()
     try:
-        n = upload_tree(sftp, LOCAL_DIR, staging)
+        n = upload_archive(ssh, sftp, LOCAL_DIR, staging)
+    except RuntimeError as exc:
+        ssh.close()
+        fail(str(exc))
     finally:
         sftp.close()
     success(f"Uploaded {n} files to {staging}")

@@ -258,7 +258,7 @@ class ChatEngine:
             replies: dict[str, str] = {}
             if anchor is not None:
                 await self.resync_memory(channel_id, list(dict.fromkeys(ch["members"] + targets)), anchor["id"])
-                history = (await asyncio.to_thread(store.all_messages, channel_id, anchor["id"]))[-40:]
+                history = await asyncio.to_thread(store.list_messages, channel_id, anchor["id"], 40)
                 if only and ch["reply_mode"] != "parallel":  # what the others answered before it
                     for m in await asyncio.to_thread(store.messages_after, channel_id, anchor["id"]):
                         if m["role"] == "user" or (reuse and m["id"] >= reuse["id"]):

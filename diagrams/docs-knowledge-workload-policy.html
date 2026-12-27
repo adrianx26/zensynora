@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Knowledge workloads, hardware admission and Medic</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="assets/theme.css" />
+</head>
+<body>
+<div class="page">
+<a class="back-link" href="index.html">← All diagrams</a>
+<div class="header">
+  <span class="dot"></span>
+  <h1 class="title">Knowledge workloads, hardware admission and Medic</h1>
+</div>
+<p class="subtitle">1 diagram(s) extracted from <code>docs/knowledge_workload_policy.md</code></p>
+<div class="legend">
+  <div class="legend-item"><span class="legend-swatch external"></span>External / User</div>
+  <div class="legend-item"><span class="legend-swatch frontend"></span>Frontend / Gateway</div>
+  <div class="legend-item"><span class="legend-swatch backend"></span>Backend Service</div>
+  <div class="legend-item"><span class="legend-swatch database"></span>Database / Storage</div>
+</div>
+<div class="diagram-card">
+  <h2 class="diagram-title">Why there is a workload controller</h2>
+  <p class="diagram-desc">The existing knowledge write budget still owns the SQLite write lock: one background writer per base and at most two global writer slots. It does not coordinate CPU-heavy reads, embedding model loading, filesystem scans, graph serialization</p>
+  <div class="mermaid">flowchart TD
+    request[&quot;Foreground user/agent request&quot;] --&gt; admit[&quot;Workload admission&quot;]
+    auto[&quot;Startup · timer · watcher · stale cache&quot;] --&gt; admit
+    ui[&quot;Coarse Web UI presence&lt;br/&gt;visible tab + last interaction&quot;] --&gt; admit
+    hardware[&quot;CPU · available RAM · disk&lt;br/&gt;process RSS · process CPU time&quot;] --&gt; admit
+    history[&quot;Previous duration and peak RSS&lt;br/&gt;knowledge-workloads.db&quot;] --&gt; admit
+    admit --&gt; allowed{&quot;Allowed now?&quot;}
+    allowed -- &quot;no&quot; --&gt; defer[&quot;Record deferred + reason&lt;br/&gt;retry later; never start together&quot;]
+    allowed -- &quot;yes&quot; --&gt; run[&quot;Start and record process / thread / estimate&quot;]
+    run --&gt; writes[&quot;Shared SQLite write budget&lt;br/&gt;per-base + global slots&quot;]
+    run --&gt; finish[&quot;Record OK / error / cancelled / interrupted&lt;br/&gt;duration + resource result&quot;]
+    finish --&gt; medic[&quot;Doctor report and Medic advisor&lt;br/&gt;recommend safer mode, idle delay, batch or model&quot;]
+    finish --&gt; prometheus[&quot;Prometheus workload counters&lt;br/&gt;activity log lifecycle rows&quot;]</div>
+</div>
+
+<div class="footer">
+  ZenSynora (MyClaw) <span class="sep">•</span> Architecture Diagrams <span class="sep">•</span> Generated from docs/knowledge_workload_policy.md
+</div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script>
+mermaid.initialize({
+  startOnLoad: true,
+  theme: 'base',
+  fontFamily: "'JetBrains Mono', 'Consolas', monospace",
+  securityLevel: 'loose',
+  themeVariables: {
+    background: '#0a0e14',
+    primaryColor: '#131924',
+    primaryTextColor: '#cbd5e1',
+    primaryBorderColor: '#22d3ee',
+    lineColor: '#64748b',
+    secondaryColor: '#0f141d',
+    tertiaryColor: '#0a0e14',
+    clusterBkg: 'rgba(15, 20, 29, 0.5)',
+    clusterBorder: '#2a3543',
+    edgeLabelBackground: '#0f141d',
+    nodeBorder: '#22d3ee',
+    mainBkg: '#131924',
+    titleColor: '#22d3ee',
+    actorBorder: '#22d3ee',
+    actorBkg: '#131924',
+    actorTextColor: '#cbd5e1',
+    actorLineColor: '#2a3543',
+    signalColor: '#cbd5e1',
+    signalTextColor: '#cbd5e1',
+    labelBoxBkgColor: '#131924',
+    labelBoxBorderColor: '#22d3ee',
+    labelTextColor: '#cbd5e1',
+    loopTextColor: '#cbd5e1',
+    noteBorderColor: '#a855f7',
+    noteBkgColor: '#131924',
+    noteTextColor: '#cbd5e1',
+    activationBkgColor: '#0f141d',
+    activationBorderColor: '#10b981'
+  },
+  flowchart: { curve: 'basis', padding: 16, htmlLabels: true },
+  sequence: { useMaxWidth: true, mirrorActors: false }
+});
+</script>
+</body>
+</html>

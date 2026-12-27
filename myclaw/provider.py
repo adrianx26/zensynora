@@ -82,27 +82,49 @@ class Message(TypedDict, total=False):
     name: str           # legacy function name (function-calling v1)
 
 import httpx
-import requests
 
 from .semantic_cache import get_semantic_cache, SemanticCache
 
 # Lazy import of TOOL_SCHEMAS to avoid circular import risk
 # tools.py imports from many modules, so we import at runtime
 _TOOL_SCHEMAS_CACHE = None
+_FILTERED_TOOL_SCHEMAS_CACHE: "OrderedDict[tuple, List[Dict]]" = OrderedDict()
+_FILTERED_TOOL_SCHEMAS_LOCK = threading.Lock()
+_FILTERED_TOOL_SCHEMAS_MAXSIZE = 64
+
+
+def clear_tool_schema_cache() -> None:
+    """Clear the cached filtered/fitted tool schema lists."""
+    with _FILTERED_TOOL_SCHEMAS_LOCK:
+        _FILTERED_TOOL_SCHEMAS_CACHE.clear()
 
 
 def _get_tool_schemas() -> List[Dict]:
-    """Lazy import TOOL_SCHEMAS to prevent circular imports."""
+    """Lazy import TOOL_SCHEMAS and cache filtered/fitted variants by context."""
     global _TOOL_SCHEMAS_CACHE
     if _TOOL_SCHEMAS_CACHE is None:
         from .tools import TOOL_SCHEMAS, ensure_tool_schemas
 
         ensure_tool_schemas()
         _TOOL_SCHEMAS_CACHE = TOOL_SCHEMAS
-    from .context_budget import fit_tool_list  # 2026-11-08: shortened for a small context
-    from .customize import filter_schemas  # 2026-11-07: tools switched off by the profile
+    from .context_budget import TOOL_BUDGET, fit_tool_list  # 2026-11-08: shortened for a small context
+    from .customize import HIDDEN_TOOLS, filter_schemas  # 2026-11-07: tools switched off by the profile
 
-    return fit_tool_list(filter_schemas(_TOOL_SCHEMAS_CACHE))
+    schemas = _TOOL_SCHEMAS_CACHE
+    cache_key = (id(schemas), len(schemas), frozenset(HIDDEN_TOOLS.get()), TOOL_BUDGET.get())
+    with _FILTERED_TOOL_SCHEMAS_LOCK:
+        cached = _FILTERED_TOOL_SCHEMAS_CACHE.get(cache_key)
+        if cached is not None:
+            _FILTERED_TOOL_SCHEMAS_CACHE.move_to_end(cache_key)
+            return list(cached)
+
+    fitted = fit_tool_list(filter_schemas(schemas))
+
+    with _FILTERED_TOOL_SCHEMAS_LOCK:
+        if len(_FILTERED_TOOL_SCHEMAS_CACHE) >= _FILTERED_TOOL_SCHEMAS_MAXSIZE:
+            _FILTERED_TOOL_SCHEMAS_CACHE.popitem(last=False)
+        _FILTERED_TOOL_SCHEMAS_CACHE[cache_key] = fitted
+    return list(fitted)
 
 
 # ── Configuration Constants ──────────────────────────────────────────────────────
@@ -1861,6 +1883,7 @@ def clear_provider_cache():
     global _provider_cache, _provider_cache_timestamps
     _provider_cache = {}
     _provider_cache_timestamps = {}
+    clear_tool_schema_cache()
 
 
 # ── Legacy alias (keeps old import `from .provider import LLMProvider` working) ─

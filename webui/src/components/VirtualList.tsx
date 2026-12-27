@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 interface Props<T> {
   items: T[];
@@ -23,6 +23,23 @@ export function VirtualList<T>({
   role = 'list',
 }: Props<T>) {
   const [scrollTop, setScrollTop] = useState(0);
+  const latestScrollTop = useRef(0);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+  }, []);
+
+  const onScroll = useCallback((event: React.UIEvent<HTMLDivElement>) => {
+    latestScrollTop.current = event.currentTarget.scrollTop;
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const top = latestScrollTop.current;
+      React.startTransition(() => setScrollTop(top));
+    });
+  }, []);
+
   const start = Math.max(0, Math.floor(scrollTop / itemHeight) - overscan);
   const visibleCount = Math.ceil(height / itemHeight) + overscan * 2;
   const end = Math.min(items.length, start + visibleCount);
@@ -43,10 +60,7 @@ export function VirtualList<T>({
       className={className}
       role={role}
       style={{ height, overflowY: 'auto', overflowX: 'hidden' }}
-      onScroll={event => {
-        const top = event.currentTarget.scrollTop;
-        React.startTransition(() => setScrollTop(top));
-      }}
+      onScroll={onScroll}
     >
       <div style={{ height: start * itemHeight }} aria-hidden="true" />
       {visible}

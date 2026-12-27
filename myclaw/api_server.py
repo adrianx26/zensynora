@@ -262,7 +262,8 @@ class APIServer:
             return {"status": "healthy", "timestamp": datetime.now().isoformat()}
         
         @app.get("/api/v1/agents")
-        async def list_agents(api_key: Optional[str] = Depends(lambda r: self._verify_api_key(r))):
+        async def list_agents(api_key: Optional[str] = Depends(self._verify_api_key)):
+            _require_auth(api_key)
             agents = []
             for name, agent in self._agent_registry.items():
                 agents.append({
@@ -276,8 +277,9 @@ class APIServer:
         async def execute_agent(
             agent_name: str,
             request: Request,
-            api_key: Optional[str] = Depends(lambda r: self._verify_api_key(r))
+            api_key: Optional[str] = Depends(self._verify_api_key)
         ):
+            _require_auth(api_key)
             body = await request.json()
             message = body.get("message", "")
             
@@ -335,7 +337,8 @@ class APIServer:
             return {"days": days, "rows": get_daily_timeline(days)}
 
         @app.get("/api/v1/tools")
-        async def list_tools(api_key: Optional[str] = Depends(lambda r: self._verify_api_key(r))):
+        async def list_tools(api_key: Optional[str] = Depends(self._verify_api_key)):
+            _require_auth(api_key)
             from myclaw.tools import TOOL_SCHEMAS, ensure_tool_schemas
             ensure_tool_schemas()
             return {"tools": TOOL_SCHEMAS, "count": len(TOOL_SCHEMAS)}
@@ -343,8 +346,9 @@ class APIServer:
         @app.post("/api/v1/tools/execute")
         async def execute_tool(
             request: Request,
-            api_key: Optional[str] = Depends(lambda r: self._verify_api_key(r))
+            api_key: Optional[str] = Depends(self._verify_api_key)
         ):
+            _require_auth(api_key)
             body = await request.json()
             tool_name = body.get("tool")
             params = body.get("params", {})
@@ -364,7 +368,8 @@ class APIServer:
         
         if self._swarm_orchestrator:
             @app.get("/api/v1/swarms")
-            async def list_swarms(api_key: Optional[str] = Depends(lambda r: self._verify_api_key(r))):
+            async def list_swarms(api_key: Optional[str] = Depends(self._verify_api_key)):
+                _require_auth(api_key)
                 swarms = self._swarm_orchestrator.list_swarms()
                 return {
                     "swarms": [
@@ -379,7 +384,8 @@ class APIServer:
                 }
             
             @app.post("/api/v1/swarms")
-            async def create_swarm(request: Request, api_key: Optional[str] = Depends(lambda r: self._verify_api_key(r))):
+            async def create_swarm(request: Request, api_key: Optional[str] = Depends(self._verify_api_key)):
+                _require_auth(api_key)
                 body = await request.json()
                 from myclaw.swarm.models import SwarmConfig, SwarmStrategy, AggregationMethod
                 
@@ -402,8 +408,9 @@ class APIServer:
             async def execute_swarm(
                 swarm_id: str,
                 request: Request,
-                api_key: Optional[str] = Depends(lambda r: self._verify_api_key(r))
+                api_key: Optional[str] = Depends(self._verify_api_key)
             ):
+                _require_auth(api_key)
                 body = await request.json()
                 result = await self._swarm_orchestrator.execute_task(
                     swarm_id,
@@ -422,8 +429,9 @@ class APIServer:
         @app.get("/api/v1/memory/history")
         async def get_memory_history(
             limit: int = 50,
-            api_key: Optional[str] = Depends(lambda r: self._verify_api_key(r))
+            api_key: Optional[str] = Depends(self._verify_api_key)
         ):
+            _require_auth(api_key)
             if self._memory:
                 history = await self._memory.get_history(limit)
                 return {"history": history}
@@ -432,8 +440,9 @@ class APIServer:
         @app.post("/api/v1/memory/add")
         async def add_memory(
             request: Request,
-            api_key: Optional[str] = Depends(lambda r: self._verify_api_key(r))
+            api_key: Optional[str] = Depends(self._verify_api_key)
         ):
+            _require_auth(api_key)
             body = await request.json()
             
             if self._memory:
@@ -445,8 +454,34 @@ class APIServer:
                 return {"status": "added"}
             return {"status": "error", "message": "Memory not configured"}
         
+        def _require_auth(api_key: Optional[str]) -> str:
+            """Raise 401 unless the caller is authenticated with a valid key."""
+            if not api_key:
+                raise HTTPException(status_code=401, detail="Authentication required")
+            return api_key
+
         @app.websocket("/ws")
         async def websocket_endpoint(websocket: WebSocket):
+            origin = websocket.headers.get("origin")
+            if origin and "*" not in self._cors_origins and origin not in self._cors_origins:
+                await websocket.close(code=1008)
+                return
+            auth_header = websocket.headers.get("authorization", "")
+            ws_key = auth_header[7:] if auth_header.startswith("Bearer ") else (
+                websocket.headers.get("x-api-key")
+                or websocket.query_params.get("api_key")
+                or websocket.query_params.get("token")
+                or ""
+            )
+            key_obj = self._api_keys.get(ws_key) if ws_key else None
+            if (
+                key_obj is None
+                or not key_obj.active
+                or (key_obj.expires_at and datetime.now() > key_obj.expires_at)
+                or not self._check_rate_limit(ws_key)
+            ):
+                await websocket.close(code=1008)
+                return
             await websocket.accept()
             self._websocket_connections.append(websocket)
             
@@ -457,15 +492,16 @@ class APIServer:
                     await self._handle_websocket_message(websocket, data)
                     
             except WebSocketDisconnect:
-                self._websocket_connections.remove(websocket)
+                if websocket in self._websocket_connections:
+                    self._websocket_connections.remove(websocket)
             except Exception as e:
                 logger.error(f"WebSocket error: {e}")
-                self._websocket_connections.remove(websocket)
+                if websocket in self._websocket_connections:
+                    self._websocket_connections.remove(websocket)
         
         def _require_admin(api_key: Optional[str]) -> None:
             """Raise 401/403 unless the caller is authenticated with admin permission."""
-            if not api_key:
-                raise HTTPException(status_code=401, detail="Authentication required")
+            _require_auth(api_key)
             key_obj = self._api_keys.get(api_key)
             if key_obj is None or "admin" not in key_obj.permissions:
                 raise HTTPException(status_code=403, detail="Admin permission required")

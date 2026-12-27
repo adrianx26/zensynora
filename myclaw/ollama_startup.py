@@ -133,6 +133,13 @@ def prepare(config: Any) -> None:
                             f"Ollama exited with code {process.returncode}; see {log_dir / 'ollama-server.log'}."
                         )
                     if time.monotonic() >= deadline:
+                        if process.poll() is None:
+                            process.terminate()
+                            try:
+                                process.wait(timeout=5)
+                            except subprocess.TimeoutExpired:
+                                process.kill()
+                                process.wait(timeout=5)
                         raise TimeoutError(f"Ollama did not start at {url}; see {log_dir / 'ollama-server.log'}.")
                     time.sleep(0.5)
             response = client.post(f"{url}/api/show", json={"model": model}, headers=headers)

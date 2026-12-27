@@ -31,7 +31,7 @@
     approve -- no --&gt; unchanged[&quot;No changes&quot;]
     approve -- yes --&gt; updater[&quot;Safe updater --force&quot;]
     updater --&gt; fetch[&quot;Fetch clean GitHub release&quot;]
-    fetch --&gt; safety[&quot;Data and full program backups&quot;]
+    fetch --&gt; safety[&quot;Data and code-only program backups&quot;]
     safety --&gt; clean[&quot;Build and verify clean release&quot;]
     clean --&gt; activate[&quot;Activate while preserving user data&quot;]
     activate --&gt; report[&quot;Colored step and recovery outcomes&quot;]

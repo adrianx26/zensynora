@@ -206,6 +206,8 @@ from myclaw.web import evolve_api as _evolve_api  # noqa: E402  (2026-11-03: Evo
 app.include_router(_evolve_api.router)
 from myclaw.web import customize_api as _customize_api  # noqa: E402  (2026-11-07: Customize page)
 app.include_router(_customize_api.router)
+from myclaw.web import startup_api as _startup_api  # noqa: E402  (Settings -> Startup page)
+app.include_router(_startup_api.router)
 from myclaw.knowledge import evaluate as _kb_evaluate  # noqa: E402  (2026-11-03: idle-time evaluation)
 app.router.add_event_handler("startup", _kb_evaluate.start_idle)
 app.router.add_event_handler("shutdown", _kb_evaluate.stop_idle)
@@ -254,11 +256,21 @@ app.router.add_event_handler("startup", _start_background_runner)
 
 async def _start_default_ollama() -> None:
     from myclaw.ollama_startup import start_background
+    from myclaw.startup import start_background as start_user_startup
 
-    start_background(load_config())
+    cfg = load_config()
+    start_background(cfg)
+    start_user_startup(cfg)
+
+
+async def _stop_startup_tasks() -> None:
+    from myclaw.startup import stop_startup_tasks
+
+    stop_startup_tasks()
 
 
 app.router.add_event_handler("startup", _start_default_ollama)
+app.router.add_event_handler("shutdown", _stop_startup_tasks)
 
 
 async def _start_semantic_scans() -> None:

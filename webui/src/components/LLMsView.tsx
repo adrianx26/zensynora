@@ -28,11 +28,23 @@ interface OllamaModel {
   modified: string;
 }
 
+interface RecommendedModel {
+  profile: string;
+  name: string;
+  url: string;
+  note: string;
+  state: 'downloaded' | 'downloading' | 'not_downloaded' | 'error';
+  size: number;
+  total: number | null;
+  error: string;
+}
+
 interface Overview {
   folder: string;
   writable: boolean;
   max_file_mb: number;
   files: ModelFile[];
+  recommended?: RecommendedModel[];
   llamacpp: LlamaState;
   ollama: { ok: boolean; url?: string; error?: string; models: OllamaModel[] };
   ollama_startup?: { state: string; message: string };
@@ -86,10 +98,11 @@ const LLMsView: React.FC = () => {
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
-    if (ov?.ollama_startup?.state !== 'starting') return;
-    const timer = window.setInterval(load, 3000);
+    const downloading = ov?.recommended?.some(m => m.state === 'downloading');
+    if (ov?.ollama_startup?.state !== 'starting' && !downloading) return;
+    const timer = window.setInterval(load, 2500);
     return () => window.clearInterval(timer);
-  }, [ov?.ollama_startup?.state, load]);
+  }, [ov?.ollama_startup?.state, ov?.recommended, load]);
 
   // While llama-server runs, follow its log.
   useEffect(() => {
@@ -135,6 +148,16 @@ const LLMsView: React.FC = () => {
       });
       setNotice({ kind: 'ok', text: `Downloaded ${r.name} (${humanSize(r.size)}).` });
       setDownloadUrl(''); setDownloadName('');
+      await load();
+    });
+  };
+
+  const downloadRecommended = async (m: RecommendedModel) => {
+    await run(`download:${m.name}`, async () => {
+      const r = await api<{ name: string; size: number }>('/api/llms/download', {
+        method: 'POST', body: JSON.stringify({ url: m.url, name: m.name }),
+      });
+      setNotice({ kind: 'ok', text: `Downloaded ${r.name} (${humanSize(r.size)}).` });
       await load();
     });
   };
@@ -244,6 +267,45 @@ const LLMsView: React.FC = () => {
             {busy === 'download' ? 'Downloading…' : 'Download'}
           </button>
         </div>
+
+        {ov.recommended && ov.recommended.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
+            <div className="small muted"><strong>Recommended Qwen GGUF downloads</strong></div>
+            {ov.recommended.map(m => {
+              const badgeClass = m.state === 'downloaded' ? 'badge ok' : m.state === 'error' ? 'badge err' : 'badge';
+              const stateText = m.state === 'downloaded'
+                ? `downloaded (${humanSize(m.size)})`
+                : m.state === 'downloading'
+                  ? `downloading (${humanSize(m.size)}${m.total ? ` / ${humanSize(m.total)}` : ''})`
+                  : m.state === 'error'
+                    ? 'error'
+                    : 'not downloaded';
+              return (
+                <div key={m.name} style={{ border: '1px solid var(--panel-border)', borderRadius: 8, padding: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ ...row, justifyContent: 'space-between' }}>
+                    <div style={row}>
+                      <span className="badge">{m.profile}</span>
+                      <strong>{m.name}</strong>
+                      <span className="muted small">{m.note}</span>
+                    </div>
+                    <div style={row}>
+                      <span className={badgeClass}>{stateText}</span>
+                      {m.state !== 'downloaded' && (
+                        <button type="button" className="ghost-btn small" disabled={!!busy || m.state === 'downloading'} onClick={() => void downloadRecommended(m)}>
+                          {busy === `download:${m.name}` || m.state === 'downloading' ? 'Downloading…' : 'Download'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div style={mono}>
+                    <a href={m.url} target="_blank" rel="noreferrer">{m.url}</a>
+                  </div>
+                  {m.state === 'error' && m.error && <div className="probe-err small">{m.error}</div>}
+                </div>
+              );
+            })}
+          </div>
+        )}
         <div className="muted small">Largest file: {ov.max_file_mb} MB (Settings → LLMs).</div>
 
         {ov.files.length === 0 ? (

@@ -242,3 +242,34 @@ def test_web_startup_dispatches_background_worker(monkeypatch):
     monkeypatch.setattr(startup, "start_background", calls.append)
     asyncio.run(api._start_default_ollama())
     assert calls == [config]
+
+
+def test_timeout_terminates_spawned_ollama_process(monkeypatch, tmp_path):
+    terminated = []
+
+    class FakeProc:
+        returncode = None
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            terminated.append("terminate")
+
+        def wait(self, timeout=None):
+            return 0
+
+    def offline(request):
+        raise httpx.ConnectError("not running", request=request)
+
+    _client(monkeypatch, offline)
+    monkeypatch.setattr(startup, "_binary", lambda: "ollama")
+    monkeypatch.setattr("myclaw.config.CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(startup.subprocess, "Popen", lambda *a, **kw: FakeProc())
+    ticks = iter([0.0, 31.0])
+    monkeypatch.setattr(startup.time, "monotonic", lambda: next(ticks, 31.0))
+
+    startup.prepare(AppConfig())
+    assert terminated == ["terminate"]
+    assert startup.startup_status()["state"] == "error"
+

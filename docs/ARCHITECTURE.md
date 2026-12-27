@@ -56,7 +56,7 @@ myclaw/
 ├── context_budget.py        # Per-agent context: estimate, model maximum, trimming, num_ctx [0.8.1]
 ├── gateway.py               # `zensynora gateway`: Telegram / WhatsApp without the Web UI
 ├── cost_tracker.py          # SQLite cost accumulator + dashboard queries
-├── defaults.py              # Single source of truth for tunable constants [Sprint 10]
+├── defaults.py              # Single source of truth for tunable constants (memory cache/retention, timeouts, workers) [Sprint 10]
 ├── doctor/                  # Health checks, integrity baseline, safe fixes [0.7.0]
 │                            #   + checks_more.py (restarts, custom tools, knowledge index, skills, MCP, chat),
 │                            #   logscan.py (log grouping, redaction), report.py (diagnostics report) [0.8.1]
@@ -69,7 +69,7 @@ myclaw/
 ├── rules.py                 # Rules every agent follows; agents propose, the user approves [0.8.1]
 ├── customize.py             # Customization profiles: style, structure, behaviour, tools off; per situation (chat/job/agent) and agent; proposals; AI review/adapt [0.8.1]
 ├── knowledge/               # scope.py: one shared knowledge base for internal ids [0.7.5]
-│   ├── db.py                # FTS5 notes + composite (role, timestamp) index
+│   ├── db.py                # FTS5 notes (bounded LRU-cached query sanitization) + composite (role, timestamp) index
 │   ├── quality.py           # fact sources, categories, conflicts, hub penalty, duplicates [0.8.0]
 │   ├── semantic.py          # required local-semantic recall stream; embeddings report readiness [0.8.0]
 │   ├── decision.py          # deterministic ranking + optional loopback-model decisions [KB evolution]
@@ -87,11 +87,11 @@ myclaw/
 │   └── ...
 ├── logging_config.py        # Structured logger + PII scrubber [Sprint 2]
 ├── marketplace/             # Multi-source plugin discovery + HMAC manifests [Sprint 9]
-├── memory.py                # Per-tenant SQLite memory (UserContext-aware)
+├── memory.py                # Per-tenant SQLite memory (UserContext-aware, LRU+TTL history cache, background cleanup, idle pool release)
 ├── messaging/               # AgentMessage envelope + InProcessBroker [Sprint 7]
 ├── observability/           # OpenTelemetry tracing — wired Sprint 10
 ├── prompts/                 # Versioned Jinja2 prompt registry [Sprint 3]
-├── provider.py              # LLM providers (+ your own, providers.custom; nvpair, freetoken [0.8.5]) + Message TypedDict
+├── provider.py              # LLM providers (+ cached filtered/fitted tool schemas; providers.custom; nvpair, freetoken [0.8.5]) + Message TypedDict
 ├── provider_keys.py         # Several API keys per provider: lookup, key fallback order, who uses which key [0.7.5]
 ├── resilience/              # Circuit breaker + fallback chain — wired Sprint 10
 ├── evolve.py                # Evolve: agent levels, agent fusion (+ agent trash), AI change requests as jobs [0.8.1]

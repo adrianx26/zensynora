@@ -126,6 +126,8 @@
         O_OVR[&quot;overview.py&lt;br/&gt;overview · 7/30-day change&quot;]
         O_OC[&quot;overview_cache.py&lt;br/&gt;sectioned payload · stale-while-revalidate&lt;br/&gt;3 s debounce · one worker/base&quot;]
         O_SCP[&quot;scope.py&lt;br/&gt;kb_user · for_turn · for_tool&lt;br/&gt;internal ids map to default&quot;]
+        O_WL[&quot;workloads.py&lt;br/&gt;estimate · admit · run · history&lt;br/&gt;UI idle · CPU/RAM · lifecycle DB&lt;br/&gt;Medic recommendations&quot;]
+        O_UI[&quot;activity.py / Web UI heartbeat&lt;br/&gt;coarse visible/hidden presence&lt;br/&gt;opaque tab id · no page content&quot;]
     end
 
     I_AG --&gt; R_VAL
@@ -202,7 +204,11 @@
     X_USG --&gt; O_USE
     O_USE --&gt; O_BEN --&gt; O_OVR --&gt; O_OC
     X_OVC --&gt; O_OC
-    O_SCP --&gt; C_PR</div>
+    O_SCP --&gt; C_PR
+    O_UI --&gt; O_WL
+    O_WL -. &quot;admit / defer / log&quot; .-&gt; R_SYN
+    O_WL -. &quot;admit / defer / log&quot; .-&gt; F_L1
+    O_WL -. &quot;record lifecycle&quot; .-&gt; O_DOC</div>
 </div>
 <div class="diagram-card">
   <h2 class="diagram-title">2. Assimilation URL depth</h2>
@@ -245,6 +251,7 @@
         P2[&quot;validation.py&quot;]
         P3[&quot;db.py&quot;]
         P4[&quot;budget.py&quot;]
+        P5[&quot;workloads.py&lt;br/&gt;admission + history&quot;]
     end
     subgraph L2[&quot;Layer 2 — storage&quot;]
         S1[&quot;storage.py&quot;]

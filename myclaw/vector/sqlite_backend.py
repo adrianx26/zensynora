@@ -11,6 +11,7 @@ We keep the file-IO sync (sqlite3 stdlib) and yield to the event loop via
 from __future__ import annotations
 
 import asyncio
+import heapq
 import json
 import logging
 import sqlite3
@@ -109,6 +110,40 @@ class SQLiteBackend(VectorBackend):
         finally:
             conn.close()
 
+    def _search_sync(
+        self,
+        query_vector: Sequence[float],
+        limit: int,
+        filter_metadata: Optional[Dict[str, Any]],
+    ) -> List[SearchHit]:
+        if limit <= 0:
+            return []
+        conn = self._connect()
+        top: List[tuple[float, int, SearchHit]] = []
+        try:
+            cur = conn.execute(f"SELECT id, vector_json, metadata_json FROM {self._table}")
+            for idx, row in enumerate(cur):
+                try:
+                    meta = json.loads(row["metadata_json"]) if row["metadata_json"] else {}
+                    if filter_metadata and not all(
+                        meta.get(k) == v for k, v in filter_metadata.items()
+                    ):
+                        continue
+                    vec = json.loads(row["vector_json"])
+                except Exception as e:
+                    logger.warning("Skipping malformed vector row %s: %s", row["id"], e)
+                    continue
+                score = cosine_similarity(query_vector, vec)
+                item = (score, -idx, SearchHit(id=row["id"], score=score, metadata=meta))
+                if len(top) < limit:
+                    heapq.heappush(top, item)
+                elif item[:2] > top[0][:2]:
+                    heapq.heapreplace(top, item)
+        finally:
+            conn.close()
+        top.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
+        return [entry[2] for entry in top]
+
     # ── Async API ──────────────────────────────────────────────────────
 
     async def upsert(self, records: Sequence[VectorRecord]) -> int:
@@ -122,21 +157,9 @@ class SQLiteBackend(VectorBackend):
         filter_metadata: Optional[Dict[str, Any]] = None,
     ) -> List[SearchHit]:
         async with self._lock:
-            records = await asyncio.to_thread(self._scan_sync)
-
-        if filter_metadata:
-            records = [
-                r for r in records
-                if all(r.metadata.get(k) == v for k, v in filter_metadata.items())
-            ]
-
-        # Brute-force cosine. Acceptable for the SQLite backend's target size.
-        hits = [
-            SearchHit(id=r.id, score=cosine_similarity(query_vector, r.vector), metadata=r.metadata)
-            for r in records
-        ]
-        hits.sort(key=lambda h: h.score, reverse=True)
-        return hits[:limit]
+            return await asyncio.to_thread(
+                self._search_sync, query_vector, limit, filter_metadata
+            )
 
     async def delete(self, ids: Sequence[str]) -> int:
         async with self._lock:

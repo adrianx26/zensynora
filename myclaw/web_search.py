@@ -149,16 +149,37 @@ class WebSearchResponse:
 
 async def _fetch_url(
     url: str,
-    timeout: int = HTTP_TIMEOUT
+    timeout: int = HTTP_TIMEOUT,
+    check_ssrf: bool = False,
 ) -> Optional[str]:
     """Fetch a URL using the shared aiohttp session for connection pooling."""
     import aiohttp
 
     try:
         session = get_aiohttp_session(timeout)
-        async with session.get(url, timeout=aiohttp.ClientTimeout(total=timeout)) as response:
-            if response.status == 200:
-                return await response.text()
+        current_url = url
+        for _ in range(6):
+            async with session.get(
+                current_url,
+                timeout=aiohttp.ClientTimeout(total=timeout),
+                allow_redirects=not check_ssrf,
+            ) as response:
+                if check_ssrf and response.status in (301, 302, 303, 307, 308):
+                    location = response.headers.get("Location")
+                    if not location:
+                        return None
+                    next_url = urllib.parse.urljoin(current_url, location)
+                    from .tools.web import _is_safe_url
+
+                    safe, reason = _is_safe_url(next_url)
+                    if not safe:
+                        logger.warning("SSRF blocked redirect from %s to %s: %s", current_url, next_url, reason)
+                        return None
+                    current_url = next_url
+                    continue
+                if response.status == 200:
+                    return await response.text()
+                return None
     except Exception as e:
         logger.error("Fetch error for %s: %s", url, e)
 
@@ -395,12 +416,15 @@ async def get_webpage_content(url: str) -> str:
         logger.warning("Rate limit exceeded for get_webpage_content (url: %s)", url[:80])
         return "Error: Rate limit exceeded for webpage fetching. Try again shortly."
 
-    # SECURITY: validate the URL is HTTP/HTTPS before fetching.
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        return f"Invalid URL scheme: {parsed.scheme}. Only http and https are allowed."
+    # SECURITY: validate scheme and block private/loopback SSRF targets.
+    from .tools.web import _is_safe_url
 
-    content = await _fetch_url(url)
+    safe, reason = _is_safe_url(url)
+    if not safe:
+        logger.warning("SSRF blocked get_webpage_content to %s: %s", url[:80], reason)
+        return f"Error: {reason}"
+
+    content = await _fetch_url(url, check_ssrf=True)
 
     if not content:
         return f"Could not fetch URL: {url}"

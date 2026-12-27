@@ -6120,7 +6120,7 @@ wheels = [
 
 [[package]]
 name = "zensynora"
-version = "0.8.9"
+version = "0.8.11a0"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },

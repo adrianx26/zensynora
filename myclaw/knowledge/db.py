@@ -12,6 +12,7 @@ import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Callable, Tuple, Iterable
 
@@ -65,6 +66,17 @@ def sanitize_fts_query(query: str, any_term: bool = False, boolean: bool = False
     """
     if not query or not query.strip():
         return "*"
+    if len(query) <= 512:
+        return _sanitize_fts_query_cached(query, bool(any_term), bool(boolean))
+    return _sanitize_fts_query_uncached(query, bool(any_term), bool(boolean))
+
+
+@lru_cache(maxsize=256)
+def _sanitize_fts_query_cached(query: str, any_term: bool, boolean: bool) -> str:
+    return _sanitize_fts_query_uncached(query, any_term, boolean)
+
+
+def _sanitize_fts_query_uncached(query: str, any_term: bool, boolean: bool) -> str:
     if boolean:
         return _sanitize_boolean_query(query)
     terms = []
@@ -75,6 +87,10 @@ def sanitize_fts_query(query: str, any_term: bool = False, boolean: bool = False
         terms.append(f'"{word}"' + ("*" if star else ""))
     terms = terms[:_FTS_MAX_TERMS]
     return (" OR " if any_term else " ").join(terms) if terms else "*"
+
+
+sanitize_fts_query.cache_info = _sanitize_fts_query_cached.cache_info  # type: ignore[attr-defined]
+sanitize_fts_query.cache_clear = _sanitize_fts_query_cached.cache_clear  # type: ignore[attr-defined]
 
 
 # Words = runs of letters/digits/underscore in any script; optional trailing *.

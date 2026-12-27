@@ -39,8 +39,8 @@ SECRET_PATTERNS = [
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{12,}"),
 ]
 _KV_SECRET = re.compile(
-    r"(?i)([\"']?\b(?:api[_-]?key|token|secret|password|passwd|authorization|access[_-]?key)[\"']?\s*[:=]\s*[\"']?)"
-    r"([^\s\"',;}{]{6,})")
+    r"(?i)([\"']?\b(?:api[_-]?key|token|secret|password|passwd|authorization|access[_-]?key|key)[\"']?\s*[:=]\s*[\"']?)"
+    r"([^\s\"',;&}{]{6,})")
 _URL_USERINFO = re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@")
 
 

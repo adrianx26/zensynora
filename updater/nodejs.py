@@ -122,6 +122,25 @@ def _safe_members(tar: tarfile.TarFile, dest: Path):
         yield m
 
 
+def _download_to_file(url: str, dest: Path, fetch: Callable[[str], bytes]) -> str:
+    """Download ``url`` into ``dest`` and return its hex SHA-256 digest."""
+    h = hashlib.sha256()
+    if fetch is _fetch:
+        req = urllib.request.Request(url, headers={"User-Agent": "zensynora-updater"})
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r, open(dest, "wb") as out:
+            while True:
+                chunk = r.read(65536)
+                if not chunk:
+                    break
+                h.update(chunk)
+                out.write(chunk)
+    else:
+        data = fetch(url)
+        h.update(data)
+        dest.write_bytes(data)
+    return h.hexdigest()
+
+
 def download(base: Path, fetch: Callable[[str], bytes] = _fetch) -> Path:
     """Download + verify + unpack Node 22 into BASE; point BASE/node at it. Returns BASE/node/bin."""
     tag = platform_tag()
@@ -132,13 +151,11 @@ def download(base: Path, fetch: Callable[[str], bytes] = _fetch) -> Path:
     folder = base / name.split(".tar.")[0]
     if not _usable(folder / "bin"):
         log.info("  downloading Node.js %s for %s (about 30 MB)…", version, tag)
-        data = fetch(f"{DIST}/latest-v{NODE_MAJOR}.x/{name}")
-        got = hashlib.sha256(data).hexdigest()
-        if got != digest:
-            raise RuntimeError(f"Node.js download is damaged (sha256 {got[:12]}… ≠ {digest[:12]}…)")
         with tempfile.TemporaryDirectory(dir=base) as tmp:
             archive = Path(tmp) / name
-            archive.write_bytes(data)
+            got = _download_to_file(f"{DIST}/latest-v{NODE_MAJOR}.x/{name}", archive, fetch)
+            if got != digest:
+                raise RuntimeError(f"Node.js download is damaged (sha256 {got[:12]}… ≠ {digest[:12]}…)")
             unpack = Path(tmp) / "x"
             unpack.mkdir()
             with tarfile.open(archive) as tar:

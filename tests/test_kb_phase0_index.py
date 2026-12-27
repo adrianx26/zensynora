@@ -338,6 +338,7 @@ def test_hidden_folders_and_bmignore(kb):
     kb.write("sub/deep/keep2.md", note_md("Keep2"))
     kb.write(".trash/deleted.md", note_md("Deleted"))
     kb.write(".git/x.md", note_md("Git"))
+
     kb.write(".obsidian/y.md", note_md("Obs"))
     kb.write("sub/.hidden/z.md", note_md("Hidden"))
     kb.write(".dotfile.md", note_md("Dot"))
@@ -923,3 +924,20 @@ def test_opening_a_new_index_while_another_sync_holds_it_does_not_fail(tmp_path,
     with KnowledgeDB(USER, db_path=tmp_path / "new.db") as db:
         assert db._get_connection().execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert len(tries) == 3
+
+
+def test_sanitize_fts_query_caches_bounded_queries():
+    from myclaw.knowledge.db import sanitize_fts_query
+
+    sanitize_fts_query.cache_clear()
+    q1 = sanitize_fts_query("write: a file")
+    q2 = sanitize_fts_query("write: a file")
+    assert q1 == q2 == '"write" "a" "file"'
+    info = sanitize_fts_query.cache_info()
+    assert info.hits >= 1
+
+    long_q = "word " * 150
+    before = sanitize_fts_query.cache_info().currsize
+    assert sanitize_fts_query(long_q) != "*"
+    assert sanitize_fts_query.cache_info().currsize == before
+
