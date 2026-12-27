@@ -28,12 +28,25 @@ interface OllamaModel {
   modified: string;
 }
 
+interface RecommendedFile {
+  name: string;
+  url: string;
+  state: 'downloaded' | 'downloading' | 'not_downloaded' | 'error';
+  size: number;
+  total?: number | null;
+  error?: string;
+}
+
 interface RecommendedModel {
   profile: string;
   name: string;
   url: string;
+  urls?: string[];
+  files?: RecommendedFile[];
+  downloaded_files?: number;
+  total_files?: number;
   note: string;
-  state: 'downloaded' | 'downloading' | 'not_downloaded' | 'error';
+  state: 'downloaded' | 'downloading' | 'partial' | 'not_downloaded' | 'error';
   size: number;
   total: number | null;
   error: string;
@@ -154,10 +167,12 @@ const LLMsView: React.FC = () => {
 
   const downloadRecommended = async (m: RecommendedModel) => {
     await run(`download:${m.name}`, async () => {
-      const r = await api<{ name: string; size: number }>('/api/llms/download', {
-        method: 'POST', body: JSON.stringify({ url: m.url, name: m.name }),
+      const payload = m.urls && m.urls.length > 0 ? { urls: m.urls } : { url: m.url, name: m.name };
+      const r = await api<{ name: string; size: number; files?: { name: string }[] }>('/api/llms/download', {
+        method: 'POST', body: JSON.stringify(payload),
       });
-      setNotice({ kind: 'ok', text: `Downloaded ${r.name} (${humanSize(r.size)}).` });
+      const count = r.files?.length || 1;
+      setNotice({ kind: 'ok', text: `Downloaded ${r.name}${count > 1 ? ` (${count} files)` : ''} (${humanSize(r.size)}).` });
       await load();
     });
   };
@@ -259,7 +274,7 @@ const LLMsView: React.FC = () => {
         </div>
 
         <div style={row}>
-          <input className="field-input" style={{ flex: 1, minWidth: 220 }} placeholder="https://…/model.gguf"
+          <input className="field-input" style={{ flex: 1, minWidth: 220 }} placeholder="https://…/model.gguf (or Hugging Face /blob/, /tree/, or -00001-of-0000N.gguf)"
             value={downloadUrl} onChange={e => setDownloadUrl(e.target.value)} />
           <input className="field-input" style={{ width: 180 }} placeholder="file name (optional)"
             value={downloadName} onChange={e => setDownloadName(e.target.value)} />
@@ -277,9 +292,12 @@ const LLMsView: React.FC = () => {
                 ? `downloaded (${humanSize(m.size)})`
                 : m.state === 'downloading'
                   ? `downloading (${humanSize(m.size)}${m.total ? ` / ${humanSize(m.total)}` : ''})`
-                  : m.state === 'error'
-                    ? 'error'
-                    : 'not downloaded';
+                  : m.state === 'partial'
+                    ? `partial (${m.downloaded_files ?? 0}/${m.total_files ?? 1} files)`
+                    : m.state === 'error'
+                      ? 'error'
+                      : 'not downloaded';
+              const files = m.files && m.files.length > 0 ? m.files : [{ name: m.name, url: m.url, state: m.state as RecommendedFile['state'], size: m.size }];
               return (
                 <div key={m.name} style={{ border: '1px solid var(--panel-border)', borderRadius: 8, padding: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <div style={{ ...row, justifyContent: 'space-between' }}>
@@ -292,14 +310,19 @@ const LLMsView: React.FC = () => {
                       <span className={badgeClass}>{stateText}</span>
                       {m.state !== 'downloaded' && (
                         <button type="button" className="ghost-btn small" disabled={!!busy || m.state === 'downloading'} onClick={() => void downloadRecommended(m)}>
-                          {busy === `download:${m.name}` || m.state === 'downloading' ? 'Downloading…' : 'Download'}
+                          {busy === `download:${m.name}` || m.state === 'downloading'
+                            ? 'Downloading…'
+                            : m.state === 'partial' ? 'Download remaining' : 'Download'}
                         </button>
                       )}
                     </div>
                   </div>
-                  <div style={mono}>
-                    <a href={m.url} target="_blank" rel="noreferrer">{m.url}</a>
-                  </div>
+                  {files.map(f => (
+                    <div key={f.url} style={{ ...mono, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <span className="small">{f.state === 'downloaded' ? '✓' : f.state === 'downloading' ? '⏳' : '•'}</span>
+                      <a href={f.url} target="_blank" rel="noreferrer">{f.url}</a>
+                    </div>
+                  ))}
                   {m.state === 'error' && m.error && <div className="probe-err small">{m.error}</div>}
                 </div>
               );

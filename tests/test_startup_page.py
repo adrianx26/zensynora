@@ -125,3 +125,40 @@ def test_recommended_models_state_reports_downloaded_downloading_and_not_downloa
     assert rows[RECOMMENDED_MODELS[2]["name"]]["state"] == "not_downloaded"
 
 
+def test_hf_blob_normalization_and_shard_expansion(tmp_path):
+    from myclaw.web.local_models_api import (
+        RECOMMENDED_MODELS,
+        _downloads,
+        _downloads_lock,
+        _expand_shard_urls,
+        _normalize_download_url,
+        _recommended_models_state,
+    )
+
+    blob = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/blob/main/UD-Q4_K_S/Qwen4-35B-A3B-UD-Q4_K_S-00001-of-00002.gguf"
+    res = _normalize_download_url(blob)
+    assert "/resolve/main/" in res
+
+    shards = _expand_shard_urls(blob)
+    assert shards == [
+        "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_S/Qwen4-35B-A3B-UD-Q4_K_S-00001-of-00002.gguf",
+        "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_S/Qwen4-35B-A3B-UD-Q4_K_S-00002-of-00002.gguf",
+    ]
+
+    with _downloads_lock:
+        _downloads.clear()
+    high = RECOMMENDED_MODELS[2]
+    shard1 = high["files"][0]["name"]
+    shard2 = high["files"][1]["name"]
+    (tmp_path / shard1).write_bytes(b"part1")
+    partial = {r["name"]: r for r in _recommended_models_state(tmp_path)}[high["name"]]
+    assert partial["state"] == "partial"
+    assert partial["downloaded_files"] == 1 and partial["total_files"] == 2
+
+    (tmp_path / shard2).write_bytes(b"part2")
+    complete = {r["name"]: r for r in _recommended_models_state(tmp_path)}[high["name"]]
+    assert complete["state"] == "downloaded"
+    assert complete["downloaded_files"] == 2 and complete["size"] == 10
+
+
+

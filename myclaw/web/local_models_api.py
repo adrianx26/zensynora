@@ -41,7 +41,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from myclaw.web.settings_api import guard
 
@@ -80,26 +80,109 @@ _proc_lock = threading.Lock()
 _downloads: Dict[str, Dict[str, Any]] = {}
 _downloads_lock = threading.Lock()
 
-RECOMMENDED_MODELS: List[Dict[str, str]] = [
+RECOMMENDED_MODELS: List[Dict[str, Any]] = [
     {
         "profile": "low",
         "name": "Qwen3.5-9B-Q4_K_M.gguf",
         "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
+        "files": [
+            {
+                "name": "Qwen3.5-9B-Q4_K_M.gguf",
+                "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
+            },
+        ],
         "note": "Low RAM (~6–8 GB RAM, 8K CPU)",
     },
     {
         "profile": "balance",
-        "name": "Qwen3.6-35B-A3B-Q4_K_M.gguf",
-        "url": "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-Q4_K_M.gguf",
+        "name": "Qwen3.6-35B-A3B-UD-Q4_K_S.gguf",
+        "url": "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-Q4_K_S.gguf",
+        "files": [
+            {
+                "name": "Qwen3.6-35B-A3B-UD-Q4_K_S.gguf",
+                "url": "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-Q4_K_S.gguf",
+            },
+        ],
         "note": "Balance (~20–22 GB RAM, 16K CPU, 3B active)",
     },
     {
         "profile": "high",
-        "name": "Qwen4-35B-A3B-UD-IQ4_XS.gguf",
-        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/Qwen4-35B-A3B-UD-IQ4_XS.gguf",
-        "note": "High (~23–33 GB RAM, 32K CPU + mmap, llama.cpp b12969+)",
+        "name": "Qwen4-35B-A3B-UD-Q4_K_S-00001-of-00002.gguf",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-Q4_K_S",
+        "files": [
+            {
+                "name": "Qwen4-35B-A3B-UD-Q4_K_S-00001-of-00002.gguf",
+                "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_S/Qwen4-35B-A3B-UD-Q4_K_S-00001-of-00002.gguf",
+            },
+            {
+                "name": "Qwen4-35B-A3B-UD-Q4_K_S-00002-of-00002.gguf",
+                "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_S/Qwen4-35B-A3B-UD-Q4_K_S-00002-of-00002.gguf",
+            },
+        ],
+        "note": "High (2-part GGUF, ~23–33 GB RAM, 32K CPU + mmap, llama.cpp b12969+)",
     },
 ]
+
+_HF_BLOB_RE = re.compile(r"^(https?://huggingface\.co/[^/]+/[^/]+)/blob/([^/]+/.+)$")
+_HF_TREE_RE = re.compile(r"^https?://huggingface\.co/([^/]+/[^/]+)/tree/([^/]+)(?:/(.+))?$")
+_SHARD_RE = re.compile(r"^(.*)-(\d{5})-of-(\d{5})(\.gguf)$", re.IGNORECASE)
+
+
+def _normalize_download_url(url: str) -> str:
+    """Convert Hugging Face /blob/ URLs to /resolve/ binary URLs."""
+    raw = (url or "").strip()
+    m = _HF_BLOB_RE.match(raw)
+    if m:
+        return f"{m.group(1)}/resolve/{m.group(2)}"
+    return raw
+
+
+def _expand_shard_urls(url: str) -> List[str]:
+    """If ``url`` points to one shard of a ``-00001-of-0000N.gguf`` split, return all shards."""
+    norm = _normalize_download_url(url)
+    parsed = urlsplit(norm)
+    m = _SHARD_RE.match(parsed.path)
+    if not m:
+        return [norm]
+    prefix, _idx, total_str, ext = m.groups()
+    total = int(total_str)
+    if total < 2 or total > 32:
+        return [norm]
+    return [
+        parsed._replace(path=f"{prefix}-{i:05d}-of-{total:05d}{ext}").geturl()
+        for i in range(1, total + 1)
+    ]
+
+
+async def _resolve_hf_tree_urls(url: str) -> Optional[List[str]]:
+    """Resolve a Hugging Face ``/tree/<rev>/<subdir>`` folder URL into ``.gguf`` file URLs."""
+    from myclaw.knowledge.ingest.sources import IngestError, check_url
+
+    m = _HF_TREE_RE.match((url or "").strip().rstrip("/"))
+    if not m:
+        return None
+    repo, rev, subpath = m.group(1), m.group(2), (m.group(3) or "").strip("/")
+    api_url = f"https://huggingface.co/api/models/{repo}/tree/{rev}"
+    if subpath:
+        api_url = f"{api_url}/{subpath}"
+    try:
+        check_url(api_url)
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20), follow_redirects=False, trust_env=False) as client:
+            r = await client.get(api_url)
+            r.raise_for_status()
+            entries = r.json()
+    except (IngestError, Exception) as exc:
+        raise HTTPException(status_code=400, detail=f"Could not list Hugging Face folder: {exc}") from exc
+    if not isinstance(entries, list):
+        raise HTTPException(status_code=400, detail="Unexpected response from Hugging Face folder API.")
+    ggufs = sorted(
+        str(item["path"])
+        for item in entries
+        if isinstance(item, dict) and item.get("type") == "file" and str(item.get("path", "")).lower().endswith(".gguf")
+    )
+    if not ggufs:
+        raise HTTPException(status_code=400, detail="No .gguf files found in that Hugging Face folder.")
+    return [f"https://huggingface.co/{repo}/resolve/{rev}/{path}" for path in ggufs]
 
 
 def _recommended_models_state(folder: Path) -> List[Dict[str, Any]]:
@@ -107,35 +190,77 @@ def _recommended_models_state(folder: Path) -> List[Dict[str, Any]]:
     with _downloads_lock:
         dl_snap = {k: dict(v) for k, v in _downloads.items()}
     for item in RECOMMENDED_MODELS:
-        name = item["name"]
-        target = folder / name
-        part = folder / f"{name}.part"
-        dl = dl_snap.get(name) or {}
-        if target.is_file():
-            try:
-                size = target.stat().st_size
-            except OSError:
-                size = 0
-            state, dl_bytes, total, err = "downloaded", size, size, ""
-        elif dl.get("state") == "downloading" or part.is_file():
-            try:
-                part_size = part.stat().st_size if part.is_file() else 0
-            except OSError:
-                part_size = 0
+        file_entries = item.get("files") or [{"name": item["name"], "url": item["url"]}]
+        files_state: List[Dict[str, Any]] = []
+        done_count = 0
+        any_downloading = False
+        err_msg = ""
+        total_bytes = 0
+        known_total = 0
+        all_totals_known = True
+
+        for f in file_entries:
+            fname = f["name"]
+            target = folder / fname
+            part = folder / f"{fname}.part"
+            dl = dl_snap.get(fname) or {}
+            if target.is_file():
+                try:
+                    fsize = target.stat().st_size
+                except OSError:
+                    fsize = 0
+                done_count += 1
+                total_bytes += fsize
+                known_total += fsize
+                files_state.append({**f, "state": "downloaded", "size": fsize})
+            elif dl.get("state") == "downloading" or part.is_file():
+                try:
+                    part_size = part.stat().st_size if part.is_file() else 0
+                except OSError:
+                    part_size = 0
+                any_downloading = True
+                fbytes = max(int(dl.get("bytes") or 0), part_size)
+                ftotal = dl.get("total")
+                total_bytes += fbytes
+                if isinstance(ftotal, int):
+                    known_total += ftotal
+                else:
+                    all_totals_known = False
+                files_state.append({**f, "state": "downloading", "size": fbytes, "total": ftotal})
+            elif dl.get("state") == "error":
+                if not err_msg:
+                    err_msg = str(dl.get("error") or "")
+                all_totals_known = False
+                files_state.append({**f, "state": "error", "size": 0, "error": str(dl.get("error") or "")})
+            else:
+                all_totals_known = False
+                files_state.append({**f, "state": "not_downloaded", "size": 0})
+
+        n_files = len(file_entries)
+        if done_count == n_files:
+            state = "downloaded"
+        elif any_downloading:
             state = "downloading"
-            dl_bytes = max(int(dl.get("bytes") or 0), part_size)
-            total = dl.get("total")
-            err = ""
-        elif dl.get("state") == "error":
-            state, dl_bytes, total, err = "error", 0, dl.get("total"), str(dl.get("error") or "")
+        elif err_msg:
+            state = "error"
+        elif done_count > 0:
+            state = "partial"
         else:
-            state, dl_bytes, total, err = "not_downloaded", 0, None, ""
+            state = "not_downloaded"
+
         out.append({
-            **item,
+            "profile": item["profile"],
+            "name": item["name"],
+            "url": item["url"],
+            "urls": [f["url"] for f in file_entries],
+            "files": files_state,
+            "downloaded_files": done_count,
+            "total_files": n_files,
+            "note": item["note"],
             "state": state,
-            "size": dl_bytes,
-            "total": total,
-            "error": err,
+            "size": total_bytes,
+            "total": known_total if (all_totals_known and known_total > 0) else None,
+            "error": err_msg,
         })
     return out
 
@@ -492,25 +617,23 @@ async def llms_upload(request: Request, name: str = "") -> Dict[str, Any]:
 
 
 class DownloadIn(BaseModel):
-    url: str
+    url: str = ""
+    urls: List[str] = Field(default_factory=list)
     name: str = ""
 
 
-@router.post("/api/llms/download", dependencies=guard)
-async def llms_download(body: DownloadIn) -> Dict[str, Any]:
-    """Download a model file from a public URL into the shared folder."""
+async def _download_one_file(url: str, explicit_name: str = "") -> Dict[str, Any]:
+    from urllib.parse import urljoin
     from myclaw.knowledge.ingest.sources import IngestError, check_url
 
-    url = (body.url or "").strip()
-    if not url:
-        raise HTTPException(status_code=400, detail="Give the address of the model file.")
+    url = _normalize_download_url(url)
     try:
         check_url(url)
     except IngestError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     folder = models_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    name = _safe_name(body.name or Path(urlsplit(url).path).name or "model.gguf")
+    name = _safe_name(explicit_name or Path(urlsplit(url).path).name or "model.gguf")
     target = _path_in_folder(name)
     limit = _max_bytes()
     tmp = target.with_name(target.name + ".part")
@@ -518,8 +641,6 @@ async def llms_download(body: DownloadIn) -> Dict[str, Any]:
     with _downloads_lock:
         _downloads[name] = {"state": "downloading", "bytes": 0, "total": None, "error": "", "url": url}
     try:
-        from urllib.parse import urljoin
-
         async with httpx.AsyncClient(timeout=httpx.Timeout(60, read=300), follow_redirects=False,
                                      trust_env=False) as client:
             current_url = url
@@ -569,7 +690,42 @@ async def llms_download(body: DownloadIn) -> Dict[str, Any]:
             _downloads[name] = {"state": "error", "bytes": size, "total": None, "error": str(e), "url": url}
         raise HTTPException(status_code=400, detail=f"Download failed: {e}") from e
     logger.info("Model file downloaded: %s (%d bytes) from %s", name, size, url)
-    return {"ok": True, "name": name, "size": size}
+    return {"name": name, "size": size}
+
+
+@router.post("/api/llms/download", dependencies=guard)
+async def llms_download(body: DownloadIn) -> Dict[str, Any]:
+    """Download one or more model files (auto-expanding HF /blob/, /tree/, and -00001-of-0000N shards)."""
+    raw_urls = [u.strip() for u in (body.urls or []) if u and u.strip()]
+    single_url = (body.url or "").strip()
+    if not raw_urls and not single_url:
+        raise HTTPException(status_code=400, detail="Give the address of the model file.")
+
+    resolved_urls: List[str] = []
+    if raw_urls:
+        for u in raw_urls:
+            resolved_urls.extend(_expand_shard_urls(u))
+    else:
+        tree_urls = await _resolve_hf_tree_urls(single_url)
+        if tree_urls is not None:
+            resolved_urls.extend(tree_urls)
+        else:
+            resolved_urls.extend(_expand_shard_urls(single_url))
+
+    # Deduplicate while preserving order
+    resolved_urls = list(dict.fromkeys(resolved_urls))
+    use_explicit_name = body.name.strip() if len(resolved_urls) == 1 else ""
+    downloaded: List[Dict[str, Any]] = []
+    for u in resolved_urls:
+        downloaded.append(await _download_one_file(u, use_explicit_name))
+
+    total_size = sum(int(d["size"]) for d in downloaded)
+    return {
+        "ok": True,
+        "name": downloaded[0]["name"],
+        "size": total_size,
+        "files": downloaded,
+    }
 
 
 @router.delete("/api/llms/file/{name}", dependencies=guard)
