@@ -988,6 +988,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#knowledge-workload-coordination" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Knowledge workload coordination
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#runtime-timing-and-reproducible-workloads" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1268,6 +1279,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#knowledge-workload-coordination" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Knowledge workload coordination
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#runtime-timing-and-reproducible-workloads" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1540,8 +1562,35 @@ state resets that retrigger lint errors.</p>
 <td>Graph disabled, frozen, hidden or settled</td>
 <td>Draw layout movement and interactions</td>
 </tr>
+<tr>
+<td>Workload admission</td>
+<td>Timer, event or request wants Knowledge work</td>
+<td>Allowed immediately or deferred/retried</td>
+<td>Estimate cost; check UI/agent activity, concurrent heavy work and CPU/RAM before starting</td>
+</tr>
+<tr>
+<td>Workload resource monitor</td>
+<td>High/very-high-cost workload admitted</td>
+<td>Workload ends</td>
+<td>Sample process CPU/RSS for history without sampling note contents</td>
+</tr>
 </tbody>
 </table>
+<h2 id="knowledge-workload-coordination">Knowledge workload coordination<a class="headerlink" href="#knowledge-workload-coordination" title="Permanent link">&para;</a></h2>
+<p>The SQLite write budget remains the final per-base writer lock, but the new
+workload controller handles the CPU, model, filesystem and UI contention that
+happens before a write. Startup semantic, distillation and snapshot jobs are
+staggered. Every run records <code>started</code>, <code>ok/error/cancelled</code>, duration, trigger,
+PID/thread, estimate, reason and process resource snapshots in
+<code>~/.myclaw/knowledge-workloads.db</code> and Doctor's activity log.</p>
+<pre class="mermaid"><code>flowchart LR
+    starts["Automatic or manual trigger"]
+    starts --&gt; estimate["Estimate duration / CPU / RAM / disk / network / model"]
+    estimate --&gt; gate{"UI idle? Agent idle? CPU/RAM OK? Heavy slot free?"}
+    gate -- "defer" --&gt; wait["Record reason and retry later"]
+    gate -- "admit" --&gt; lifecycle["Record started · run/cooperate with write budget"]
+    lifecycle --&gt; result["Record OK/error/cancelled + process CPU/RSS"]
+    result --&gt; medic["Medic recommendations and future estimates"]</code></pre>
 <h2 id="runtime-timing-and-reproducible-workloads">Runtime timing and reproducible workloads<a class="headerlink" href="#runtime-timing-and-reproducible-workloads" title="Permanent link">&para;</a></h2>
 <p>Doctor's existing activity log now includes <code>performance</code> rows with monotonic
 elapsed milliseconds for <code>kb.search</code> (including executor queue wait),

@@ -1667,7 +1667,7 @@ fit together. It complements <a href="../architecture_diagram/"><code>docs/archi
 ├── context_budget.py        # Per-agent context: estimate, model maximum, trimming, num_ctx [0.8.1]
 ├── gateway.py               # `zensynora gateway`: Telegram / WhatsApp without the Web UI
 ├── cost_tracker.py          # SQLite cost accumulator + dashboard queries
-├── defaults.py              # Single source of truth for tunable constants [Sprint 10]
+├── defaults.py              # Single source of truth for tunable constants (memory cache/retention, timeouts, workers) [Sprint 10]
 ├── doctor/                  # Health checks, integrity baseline, safe fixes [0.7.0]
 │                            #   + checks_more.py (restarts, custom tools, knowledge index, skills, MCP, chat),
 │                            #   logscan.py (log grouping, redaction), report.py (diagnostics report) [0.8.1]
@@ -1680,7 +1680,7 @@ fit together. It complements <a href="../architecture_diagram/"><code>docs/archi
 ├── rules.py                 # Rules every agent follows; agents propose, the user approves [0.8.1]
 ├── customize.py             # Customization profiles: style, structure, behaviour, tools off; per situation (chat/job/agent) and agent; proposals; AI review/adapt [0.8.1]
 ├── knowledge/               # scope.py: one shared knowledge base for internal ids [0.7.5]
-│   ├── db.py                # FTS5 notes + composite (role, timestamp) index
+│   ├── db.py                # FTS5 notes (bounded LRU-cached query sanitization) + composite (role, timestamp) index
 │   ├── quality.py           # fact sources, categories, conflicts, hub penalty, duplicates [0.8.0]
 │   ├── semantic.py          # required local-semantic recall stream; embeddings report readiness [0.8.0]
 │   ├── decision.py          # deterministic ranking + optional loopback-model decisions [KB evolution]
@@ -1698,11 +1698,11 @@ fit together. It complements <a href="../architecture_diagram/"><code>docs/archi
 │   └── ...
 ├── logging_config.py        # Structured logger + PII scrubber [Sprint 2]
 ├── marketplace/             # Multi-source plugin discovery + HMAC manifests [Sprint 9]
-├── memory.py                # Per-tenant SQLite memory (UserContext-aware)
+├── memory.py                # Per-tenant SQLite memory (UserContext-aware, LRU+TTL history cache, background cleanup, idle pool release)
 ├── messaging/               # AgentMessage envelope + InProcessBroker [Sprint 7]
 ├── observability/           # OpenTelemetry tracing — wired Sprint 10
 ├── prompts/                 # Versioned Jinja2 prompt registry [Sprint 3]
-├── provider.py              # LLM providers (+ your own, providers.custom; nvpair, freetoken [0.8.5]) + Message TypedDict
+├── provider.py              # LLM providers (+ cached filtered/fitted tool schemas; providers.custom; nvpair, freetoken [0.8.5]) + Message TypedDict
 ├── provider_keys.py         # Several API keys per provider: lookup, key fallback order, who uses which key [0.7.5]
 ├── resilience/              # Circuit breaker + fallback chain — wired Sprint 10
 ├── evolve.py                # Evolve: agent levels, agent fusion (+ agent trash), AI change requests as jobs [0.8.1]
@@ -1744,10 +1744,18 @@ fit together. It complements <a href="../architecture_diagram/"><code>docs/archi
 
 updater/                     # Safe updates: side-by-side releases, backups,
                              # migrations, rollback (stdlib only) [0.6.0];
-                             # app_backup.py: full program-folder archive [0.7.1];
+                             # app_backup.py: code-only archive by default,
+                             # full/none available explicitly [0.7.1];
                              # nodejs.py: finds Node.js 20.19+ or installs Node 22
                              # into BASE/node for the web UI build [0.8.1]
                              # progress.py: structured step events; protocol 6 (CLI no-backup override)
+
+Knowledge workload control: `myclaw/knowledge/workloads.py` sits beside the
+SQLite write budget and coordinates read/CPU/model/filesystem work before it
+can contend with foreground UI requests. It records estimates and lifecycle
+outcomes in `~/.myclaw/knowledge-workloads.db`, receives a coarse Web UI
+presence signal through `activity.py`, and feeds Doctor/Medic recommendations.
+See [Knowledge workload policy](knowledge_workload_policy.md).
 
 webui/src/
 ├── App.tsx                  # Lazy-loaded views, crash-reporting boundary, sidebar + health

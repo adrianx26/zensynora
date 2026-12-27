@@ -1538,7 +1538,13 @@ output is colored when connected to a terminal; redirected output retains
 structured <code>PROCESS</code> JSON events. Existing updater logs remain available.</p>
 <p>In <strong>Updates</strong>, choose <strong>Program backup: Full / Code only / Skip program
 backup</strong>. This affects only the program-folder archive, never the user-data
-backup. Skipping it reduces program-file rollback protection.</p>
+backup. Code only is the fast default because the existing release remains
+side-by-side and its <code>venv/</code> can be rebuilt. Choose Full when you explicitly
+need a byte-for-byte archive of installed packages. Skipping it reduces
+program-file rollback protection. If disk space cannot cover a full archive
+the updater falls back to code only; if even that cannot fit, it records and
+skips the optional program archive rather than aborting the mandatory data
+backup and update.</p>
 <p>Enable <strong>Pause before optional steps</strong> to decide at the program-folder
 backup: <strong>Continue step</strong>, <strong>Skip optional step</strong>, or <strong>Abort and roll back</strong>.
 An interactive Web UI update stays paused if the page closes; reopen Updates
@@ -1583,8 +1589,8 @@ GitHub must contain the new option before the download script can use it.</p>
 normal updater with <code>--force</code>: it stages and builds a clean copy even when
 the version number is unchanged, verifies it, then switches the installation.
 Settings, credentials, knowledge, conversations and release-local user files
-are preserved; mandatory data backup and the default full program archive
-remain enabled. Progress and rollback outcomes appear on the repair screen.</p>
+are preserved; mandatory data backup and the faster code-only program
+archive remain enabled. Progress and rollback outcomes appear on the repair screen.</p>
 <p>This replaces application code; it does not let an agent rewrite user data
 or bypass backup failures. It needs a managed installation. Docker copies
 must be repaired by rebuilding their image; ordinary git checkouts use
@@ -1606,7 +1612,7 @@ zensynora<span class="w"> </span>update<span class="w"> </span>rollback<span cla
 <tbody>
 <tr>
 <td><code>update</code> <em>(default)</em></td>
-<td>Update to the latest <code>main</code>. <code>--ref v0.7.1</code> for a tag/branch, <code>--from-dir PATH</code> / <code>--from-archive FILE</code> for offline updates, <code>--run-tests</code> to run the test suite before switching, <code>--force</code> to reinstall the same version, <code>--app-backup full\|code\|none</code> for the program-folder backup (default <code>full</code>; <code>code</code> skips <code>venv/</code>).</td>
+<td>Update to the latest <code>main</code>. <code>--ref v0.7.1</code> for a tag/branch, <code>--from-dir PATH</code> / <code>--from-archive FILE</code> for offline updates, <code>--run-tests</code> to run the test suite before switching, <code>--force</code> to reinstall the same version, <code>--app-backup full\|code\|none</code> for the program-folder backup (default <code>code</code>; <code>full</code> includes <code>venv/</code>).</td>
 </tr>
 <tr>
 <td><code>rollback</code></td>
@@ -1673,8 +1679,9 @@ online installer once — it detects the existing install and runs the updater:<
  2 fetch            download/copy new source → releases/&lt;version&gt;-&lt;time&gt;/
  3 handoff          if the new version ships a newer updater, it takes over
  4 backup data      ~/.myclaw + .env + data/ → backups/&lt;time&gt;-&lt;from&gt;-to-&lt;to&gt;/  (mode 700)
- 5 backup program   the whole running release folder (code, venv, web UI, .env,
-                    your own files) → app-folder.tar.gz + an inventory of every file
+ 5 backup program   program code/web UI/.env and release-local files by default
+                    (the rebuildable venv is omitted; full backup is opt-in)
+                    → app-folder.tar.gz + an inventory of archived files
  6 carry-over       copy .env and data/ into the new release
  7 build            new venv, hash-locked core, `pip install --no-deps -e`,
                     your extra packages, reassert core lock, `pip check`, web UI

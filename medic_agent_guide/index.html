@@ -1583,8 +1583,9 @@
 
 <h1 id="medic-doctor-guide">Medic &amp; Doctor Guide<a class="headerlink" href="#medic-doctor-guide" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p><strong>Release information:</strong> <a href="../">documentation index</a>. <strong>Updated:</strong> 2026-11-29. Approved GitHub
-reinstall, reviewed per-action investigation exports and detailed recovery.
+<p><strong>Release information:</strong> <a href="../">documentation index</a>. <strong>Updated:</strong> 2026-12-23. Approved GitHub
+reinstall, reviewed per-action investigation exports, hardware-aware
+Knowledge workload decisions and detailed recovery.
 Before 0.7.0 most medic tools described here did not exist in the code
 (two "health" tools returned fixed text). Everything below is implemented
 and covered by <code>tests/test_doctor_medic.py</code>.</p>
@@ -1636,8 +1637,8 @@ against runaway loops.</p>
 explicit confirmation before invoking the safe updater with <code>--force</code>.
 Application code is replaced from a clean release folder even at the same
 version. Settings, credentials, notes, conversations and release-local user
-files are preserved; mandatory user-data backup and the default full program
-archive remain enabled. The repair screen shows the same detailed step and
+files are preserved; mandatory user-data backup and the default code-only
+program archive remain enabled. The repair screen shows the same detailed step and
 rollback outcomes as Updates. This needs a managed installation; Docker
 repairs use an image rebuild, and ordinary checkouts use git/install commands.</p>
 <pre class="mermaid"><code>flowchart LR
@@ -1645,7 +1646,7 @@ repairs use an image rebuild, and ordinary checkouts use git/install commands.</
     approve -- no --&gt; unchanged["No changes"]
     approve -- yes --&gt; updater["Safe updater --force"]
     updater --&gt; fetch["Fetch clean GitHub release"]
-    fetch --&gt; safety["Data and full program backups"]
+    fetch --&gt; safety["Data and code-only program backups"]
     safety --&gt; clean["Build and verify clean release"]
     clean --&gt; activate["Activate while preserving user data"]
     activate --&gt; report["Colored step and recovery outcomes"]
@@ -1864,6 +1865,14 @@ failure instead of breaking the report.</p>
 <h2 id="2-medic-tools-for-agents">2. Medic tools (for agents)<a class="headerlink" href="#2-medic-tools-for-agents" title="Permanent link">&para;</a></h2>
 <p>All tools are registered in <code>myclaw/tools/__init__.py</code> and implemented in
 <code>myclaw/agents/medic_agent.py</code>.</p>
+<p><code>analyze_knowledge_workloads(hours=24)</code> is a read-only Medic tool for current
+CPU/RAM, UI presence, active processes, deferred reasons, failures, observed
+p95 duration and process RSS history. <code>tune_knowledge_workloads()</code> applies only
+conservative in-process schedule thresholds when CPU or memory is under
+pressure: it increases idle/startup delays and does not change code, config,
+notes, providers or user data. The next restart recalculates its thresholds.
+Doctor's report and <code>GET /api/knowledge/workloads</code> expose the same evidence.
+See <a href="../knowledge_workload_policy/">Knowledge workload policy</a>.</p>
 <table>
 <thead>
 <tr>
@@ -1887,6 +1896,14 @@ failure instead of breaking the report.</p>
 <tr>
 <td><code>check_memory_usage(threshold_percent=85)</code></td>
 <td>RAM usage, warns above the threshold</td>
+</tr>
+<tr>
+<td><code>analyze_knowledge_workloads(hours=24)</code></td>
+<td>Explain active/deferred/failed Knowledge work from hardware, UI activity and lifecycle history</td>
+</tr>
+<tr>
+<td><code>tune_knowledge_workloads()</code></td>
+<td>Apply conservative in-process idle/startup delays under CPU/RAM pressure; no config or data changes</td>
 </tr>
 <tr>
 <td><code>scan_files(file_paths="")</code></td>
@@ -1971,7 +1988,9 @@ failure instead of breaking the report.</p>
 <code>zensynora update --force</code> is the better tool (<a href="../UPDATING/">UPDATING.md</a>).</p>
 <h3 id="diagnosis-after-an-unexpected-error">Diagnosis after an unexpected error<a class="headerlink" href="#diagnosis-after-an-unexpected-error" title="Permanent link">&para;</a></h3>
 <p>When an agent turn fails with an error ZenSynora does not know, the agent
-runs <code>check_system_health</code>, <code>check_memory_usage</code> and <code>get_health_report</code> and
+runs <code>check_system_health</code>, <code>check_memory_usage</code>, <code>get_health_report</code>,
+<code>analyze_knowledge_workloads</code> and the conservative
+<code>tune_knowledge_workloads</code> action, and
 writes the result to the log ("Medic Agent Diagnosis"); the chat answer gets
 a short note. Errors that come from the model server — rate limits,
 timeouts, refused keys, unknown models — are expected and only logged as one

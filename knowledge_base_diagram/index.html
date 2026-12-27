@@ -1305,7 +1305,7 @@
 
 <h1 id="knowledge-base-module-and-function-map">Knowledge base — module and function map<a class="headerlink" href="#knowledge-base-module-and-function-map" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p><strong>Release information:</strong> <a href="../">documentation index</a>. <strong>Updated 2026-12-17.</strong>
+<p><strong>Release information:</strong> <a href="../">documentation index</a>. <strong>Updated 2026-12-23.</strong>
 Companion to the <a href="../knowledge_base_guide/">knowledge base guide</a>. Every box
 names the source module and the functions it exposes, so you can jump from
 the picture to the code. Package root: <code>myclaw/knowledge/</code>.</p>
@@ -1424,6 +1424,8 @@ rebuilt from <strong>② Retain</strong> — the Markdown files remain the only 
         O_OVR["overview.py&lt;br/&gt;overview · 7/30-day change"]
         O_OC["overview_cache.py&lt;br/&gt;sectioned payload · stale-while-revalidate&lt;br/&gt;3 s debounce · one worker/base"]
         O_SCP["scope.py&lt;br/&gt;kb_user · for_turn · for_tool&lt;br/&gt;internal ids map to default"]
+        O_WL["workloads.py&lt;br/&gt;estimate · admit · run · history&lt;br/&gt;UI idle · CPU/RAM · lifecycle DB&lt;br/&gt;Medic recommendations"]
+        O_UI["activity.py / Web UI heartbeat&lt;br/&gt;coarse visible/hidden presence&lt;br/&gt;opaque tab id · no page content"]
     end
 
     I_AG --&gt; R_VAL
@@ -1500,7 +1502,11 @@ rebuilt from <strong>② Retain</strong> — the Markdown files remain the only 
     X_USG --&gt; O_USE
     O_USE --&gt; O_BEN --&gt; O_OVR --&gt; O_OC
     X_OVC --&gt; O_OC
-    O_SCP --&gt; C_PR</code></pre>
+    O_SCP --&gt; C_PR
+    O_UI --&gt; O_WL
+    O_WL -. "admit / defer / log" .-&gt; R_SYN
+    O_WL -. "admit / defer / log" .-&gt; F_L1
+    O_WL -. "record lifecycle" .-&gt; O_DOC</code></pre>
 <hr />
 <h2 id="2-assimilation-url-depth">2. Assimilation URL depth<a class="headerlink" href="#2-assimilation-url-depth" title="Permanent link">&para;</a></h2>
 <p>The Web UI sends one <code>crawl_depth</code> for the Assimilation run. A supplied URL or
@@ -1546,6 +1552,7 @@ files authoritative and the derived data rebuildable.</p>
         P2["validation.py"]
         P3["db.py"]
         P4["budget.py"]
+        P5["workloads.py&lt;br/&gt;admission + history"]
     end
     subgraph L2["Layer 2 — storage"]
         S1["storage.py"]
@@ -1616,6 +1623,10 @@ files authoritative and the derived data rebuildable.</p>
 <tr>
 <td><code>budget.py</code></td>
 <td><code>background</code>, <code>foreground</code>, <code>acquire</code>, <code>release</code>, <code>checkpoint</code>, <code>retry_locked</code></td>
+</tr>
+<tr>
+<td><code>workloads.py</code></td>
+<td><code>estimate</code>, <code>admit</code>, <code>run</code>, <code>startup_delay</code>, <code>status</code>, <code>history</code>, <code>recommendations</code>, <code>tune_from_resources</code></td>
 </tr>
 <tr>
 <td><code>recall.py</code></td>
@@ -1761,6 +1772,11 @@ files authoritative and the derived data rebuildable.</p>
 <td>Merge snapshots and journal</td>
 <td><code>~/.myclaw/knowledge/&lt;base&gt;/.merge-journal/</code></td>
 <td>no (kept until purged)</td>
+</tr>
+<tr>
+<td>Workload lifecycle and resource history</td>
+<td><code>~/.myclaw/knowledge-workloads.db</code></td>
+<td>yes (31-day operational evidence)</td>
 </tr>
 <tr>
 <td>Search index (FTS, facts, links, dates)</td>
