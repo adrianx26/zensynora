@@ -11,6 +11,30 @@ interface ModelFile {
   size: number;
   modified: number;
   model: boolean;
+  runnable?: boolean;
+  shard_index?: number;
+  shard_total?: number;
+}
+
+const SHARD_RE = /-(\d{5})-of-(\d{5})\.gguf$/i;
+
+function getShardInfo(f: ModelFile): { index: number; total: number } | null {
+  if (f.shard_index && f.shard_total) {
+    return { index: f.shard_index, total: f.shard_total };
+  }
+  const m = SHARD_RE.exec(f.name);
+  if (!m) return null;
+  const index = Number(m[1]);
+  const total = Number(m[2]);
+  if (total < 2 || index < 1 || index > total) return null;
+  return { index, total };
+}
+
+function isRunnableModel(f: ModelFile): boolean {
+  if (typeof f.runnable === 'boolean') return f.runnable;
+  if (!f.model) return false;
+  const shard = getShardInfo(f);
+  return shard === null || shard.index === 1;
 }
 
 interface LlamaState {
@@ -19,7 +43,17 @@ interface LlamaState {
   pid: number | null;
   started: number;
   url: string;
+  port?: number;
   binary: string;
+  source?: string;
+  installed?: boolean;
+  ok?: boolean;
+  version?: string;
+  error?: string;
+  profile?: string;
+  effective_args?: string;
+  auto_start?: boolean;
+  auto_model?: string;
 }
 
 interface OllamaModel {
@@ -59,7 +93,19 @@ interface Overview {
   files: ModelFile[];
   recommended?: RecommendedModel[];
   llamacpp: LlamaState;
-  ollama: { ok: boolean; url?: string; error?: string; models: OllamaModel[] };
+  ollama: {
+    ok: boolean;
+    url?: string;
+    error?: string;
+    binary?: string;
+    installed?: boolean;
+    version?: string;
+    binary_error?: string;
+    models_dir?: string;
+    auto_start?: boolean;
+    cpu_only?: boolean;
+    models: OllamaModel[];
+  };
   ollama_startup?: { state: string; message: string };
 }
 
@@ -238,6 +284,37 @@ const LLMsView: React.FC = () => {
     }
   };
 
+  const findBinary = async (target: 'llamacpp' | 'ollama') => {
+    await run(`find:${target}`, async () => {
+      const r = await api<{
+        llamacpp?: { found: boolean; binary: string; version: string; error: string; saved: boolean };
+        ollama?: { found: boolean; binary: string; version: string; error: string };
+      }>('/api/llms/find', {
+        method: 'POST', body: JSON.stringify({ target, save: true }),
+      });
+      const res = target === 'llamacpp' ? r.llamacpp : r.ollama;
+      if (res?.found) {
+        setNotice({
+          kind: 'ok',
+          text: `${target === 'llamacpp' ? 'llama.cpp' : 'Ollama'} found: ${res.binary}${res.version ? ` (${res.version})` : ''}.`,
+        });
+      } else {
+        setError(res?.error || `${target === 'llamacpp' ? 'llama.cpp' : 'Ollama'} was not found on this system.`);
+      }
+      await load();
+    });
+  };
+
+  const installRuntime = async (target: 'llamacpp' | 'ollama') => {
+    await run(`install:${target}`, async () => {
+      const r = await api<{ ok: boolean; message: string }>('/api/llms/install', {
+        method: 'POST', body: JSON.stringify({ target }),
+      });
+      setNotice({ kind: 'ok', text: r.message || `${target} installed.` });
+      await load();
+    });
+  };
+
   const testLine = (key: string) => {
     const r = tests[key];
     if (!r) return null;
@@ -250,7 +327,7 @@ const LLMsView: React.FC = () => {
     return <div className="settings-card">{error ? <div className="notice error">{error}</div> : <p className="muted">Loading…</p>}</div>;
   }
 
-  const gguf = ov.files.filter(f => f.model);
+  const gguf = ov.files.filter(isRunnableModel);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -339,21 +416,34 @@ const LLMsView: React.FC = () => {
               <tr><th style={{ textAlign: 'left' }}>File</th><th style={{ textAlign: 'right' }}>Size</th><th /></tr>
             </thead>
             <tbody>
-              {ov.files.map(f => (
-                <tr key={f.name}>
-                  <td style={mono}>{f.name}{!f.model && <span className="muted"> (not a model)</span>}</td>
-                  <td style={{ textAlign: 'right' }}>{humanSize(f.size)}</td>
-                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {f.model && (
-                      <button type="button" className="ghost-btn small" disabled={!!busy || ov.llamacpp.running}
-                        title="Start llama-server with this model"
-                        onClick={() => startLlama(f.name)}>▶ Run</button>
-                    )}{' '}
-                    <button type="button" className="ghost-btn small" disabled={!!busy}
-                      onClick={() => remove(f.name)}>Delete</button>
-                  </td>
-                </tr>
-              ))}
+              {ov.files.map(f => {
+                const shard = f.model ? getShardInfo(f) : null;
+                const canRun = isRunnableModel(f);
+                return (
+                  <tr key={f.name}>
+                    <td style={mono}>
+                      {f.name}
+                      {!f.model && <span className="muted"> (not a model)</span>}
+                      {shard && (
+                        <span className="muted">
+                          {' '}
+                          (part {shard.index} of {shard.total}{shard.index === 1 ? ' — run this part' : ''})
+                        </span>
+                      )}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>{humanSize(f.size)}</td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      {canRun && (
+                        <button type="button" className="ghost-btn small" disabled={!!busy || ov.llamacpp.running}
+                          title="Start llama-server with this model"
+                          onClick={() => startLlama(f.name)}>▶ Run</button>
+                      )}{' '}
+                      <button type="button" className="ghost-btn small" disabled={!!busy}
+                        onClick={() => remove(f.name)}>Delete</button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
@@ -361,10 +451,35 @@ const LLMsView: React.FC = () => {
 
       {/* ── llama.cpp ── */}
       <div className="settings-card" style={card}>
-        <h3 style={{ margin: 0 }}>llama.cpp</h3>
+        <div style={{ ...row, justifyContent: 'space-between' }}>
+          <div style={row}>
+            <h3 style={{ margin: 0 }}>llama.cpp</h3>
+            <span className={ov.llamacpp.ok ? 'badge ok' : ov.llamacpp.error ? 'badge err' : 'badge'}>
+              {ov.llamacpp.ok ? 'installed' : ov.llamacpp.error ? 'error' : 'not found'}
+            </span>
+            {ov.llamacpp.version && <span className="muted small">{ov.llamacpp.version}</span>}
+          </div>
+          <div style={row}>
+            <button type="button" className="ghost-btn small" disabled={!!busy}
+              onClick={() => void findBinary('llamacpp')}>
+              {busy === 'find:llamacpp' ? 'Finding…' : 'Find'}
+            </button>
+            <button type="button" className="ghost-btn small" disabled={!!busy}
+              onClick={() => void installRuntime('llamacpp')}>
+              {busy === 'install:llamacpp' ? 'Installing…' : ov.llamacpp.ok ? 'Re-check / Install' : 'Install llama.cpp'}
+            </button>
+          </div>
+        </div>
         <div className="small">
-          Program: <code>{ov.llamacpp.binary || 'not found — set it in Settings → LLMs'}</code>
+          Program: <code>{ov.llamacpp.binary || 'not found — click Find / Install or set it above'}</code>
+          {ov.llamacpp.source ? <span className="muted"> ({ov.llamacpp.source})</span> : null}
           {' · '}URL: <code>{ov.llamacpp.url}</code>
+        </div>
+        {ov.llamacpp.error && <div className="probe-err small">{ov.llamacpp.error}</div>}
+        <div className="small muted">
+          Profile: <code>{ov.llamacpp.profile || 'balance'}</code>
+          {ov.llamacpp.effective_args ? <> · Default args: <code>{ov.llamacpp.effective_args}</code></> : null}
+          {' · '}Auto-start: <code>{ov.llamacpp.auto_start ? `on (${ov.llamacpp.auto_model || 'first runnable'})` : 'off'}</code>
         </div>
         <div className="small">
           {ov.llamacpp.running
@@ -392,7 +507,32 @@ const LLMsView: React.FC = () => {
 
       {/* ── Ollama ── */}
       <div className="settings-card" style={card}>
-        <h3 style={{ margin: 0 }}>Ollama</h3>
+        <div style={{ ...row, justifyContent: 'space-between' }}>
+          <div style={row}>
+            <h3 style={{ margin: 0 }}>Ollama</h3>
+            <span className={ov.ollama.ok || ov.ollama.installed ? 'badge ok' : 'badge'}>
+              {ov.ollama.ok ? 'running' : ov.ollama.installed ? 'installed' : 'not found'}
+            </span>
+            {ov.ollama.version && <span className="muted small">v{ov.ollama.version}</span>}
+          </div>
+          <div style={row}>
+            <button type="button" className="ghost-btn small" disabled={!!busy}
+              onClick={() => void findBinary('ollama')}>
+              {busy === 'find:ollama' ? 'Finding…' : 'Find'}
+            </button>
+            <button type="button" className="ghost-btn small" disabled={!!busy}
+              onClick={() => void installRuntime('ollama')}>
+              {busy === 'install:ollama' ? 'Installing…' : ov.ollama.installed ? 'Re-check / Install' : 'Install Ollama'}
+            </button>
+          </div>
+        </div>
+        <div className="small">
+          Program: <code>{ov.ollama.binary || 'not found on PATH or standard folders'}</code>
+          {ov.ollama.models_dir ? <> · Store: <code>{ov.ollama.models_dir}</code></> : null}
+          {' · '}Auto-start: <code>{ov.ollama.auto_start ? 'on' : 'off'}</code>
+          {' · '}Mode: <code>{ov.ollama.cpu_only ? 'CPU only' : 'GPU allowed'}</code>
+        </div>
+        {ov.ollama.binary_error && <div className="probe-err small">{ov.ollama.binary_error}</div>}
         <div className="small">
           {ov.ollama.ok
             ? <>Reachable at <code>{ov.ollama.url}</code> · {ov.ollama.models.length} model(s)</>

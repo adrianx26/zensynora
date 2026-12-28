@@ -36,7 +36,7 @@ def _pick_llamacpp_model(config: Any) -> str:
     if configured:
         return configured
     for entry in _files():
-        if entry.get("model"):
+        if entry.get("runnable", entry.get("model")):
             return str(entry["name"])
     return ""
 
@@ -209,7 +209,7 @@ def startup_summary(config: Any) -> Dict[str, Any]:
     from myclaw.web import local_models_api
 
     lm = config.local_models
-    models = [f["name"] for f in local_models_api._files() if f.get("model")]
+    models = [f["name"] for f in local_models_api._files() if f.get("runnable", f.get("model"))]
     llama_state = local_models_api._llamacpp_state()
 
     tg = config.channels.telegram

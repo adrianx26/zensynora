@@ -942,6 +942,11 @@ const SettingsView: React.FC<Props> = ({ onSaved, only }) => {
                 help: 'low = 8K CPU (--jinja -ngl 0 -c 8192 --parallel 1); balance = 16K CPU (60 GB RAM sweet spot); high = 32K CPU + mmap/lazy-mode (Qwen4); custom = use Extra arguments below.' })}
               {renderField({ path: 'local_models.llamacpp_extra_args', label: 'llama.cpp extra arguments', kind: 'text',
                 placeholder: '--jinja -ngl 0 -c 16384 --parallel 1', help: 'Optional override added to every start; when empty, the CPU / RAM profile above is used.' })}
+              {renderField({ path: 'local_models.llamacpp_auto_start', label: 'Start llama.cpp on app startup', kind: 'bool',
+                help: 'At app startup, start llama-server automatically with the selected model below.' })}
+              {renderField({ path: 'local_models.llamacpp_auto_model', label: 'llama.cpp startup model', kind: 'text',
+                placeholder: 'Empty = first runnable .gguf in the model folder',
+                help: 'File name in the model folder (for split GGUFs, use -00001-of-0000N.gguf). Empty = first runnable model.' })}
               {renderField({ path: 'local_models.ollama_models_dir', label: 'Ollama model store (optional)', kind: 'text',
                 help: 'Only for reference: Ollama manages its own files. Empty = ~/.ollama/models.' })}
               {renderField({ path: 'local_models.ollama_auto_start', label: 'Start local Ollama with the default model', kind: 'bool',

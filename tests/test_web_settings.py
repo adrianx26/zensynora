@@ -170,6 +170,29 @@ def test_llms_llamacpp_start_needs_a_program(llms, monkeypatch):
     assert c.post("/api/llms/llamacpp/start", json={"model": "missing.gguf"}).status_code == 404
 
 
+def test_llms_split_gguf_only_first_shard_is_runnable(llms):
+    c, folder = llms
+    folder.mkdir()
+    part1 = "Qwen4-35B-A3B-UD-Q4_K_S-00001-of-00002.gguf"
+    part2 = "Qwen4-35B-A3B-UD-Q4_K_S-00002-of-00002.gguf"
+    (folder / part1).write_bytes(b"x")
+    (folder / part2).write_bytes(b"y")
+
+    files = {f["name"]: f for f in c.get("/api/llms").json()["files"]}
+    assert files[part1]["model"] is True
+    assert files[part1]["runnable"] is True
+    assert files[part1]["shard_index"] == 1
+    assert files[part1]["shard_total"] == 2
+    assert files[part2]["model"] is True
+    assert files[part2]["runnable"] is False
+    assert files[part2]["shard_index"] == 2
+    assert files[part2]["shard_total"] == 2
+
+    r = c.post("/api/llms/llamacpp/start", json={"model": part2})
+    assert r.status_code == 400
+    assert part1 in r.json()["detail"]
+
+
 def test_llms_finds_per_user_llamacpp_installation(llms, tmp_path, monkeypatch):
     from myclaw.web import local_models_api
 
@@ -291,6 +314,123 @@ def test_llms_test_reports_a_missing_server(llms):
     assert r.status_code == 200 and r.json()["ok"] is False
     assert "not running" in r.json()["error"]
     assert c.post("/api/llms/test", json={"target": "nope"}).status_code == 400
+
+
+def test_llms_find_and_overview_diagnostics(llms, tmp_path, monkeypatch):
+    import myclaw.config as cfg_mod
+    from myclaw.web import local_models_api
+
+    c, _ = llms
+    config = cfg_mod.AppConfig()
+    saved = []
+    monkeypatch.setattr(cfg_mod, "load_config", lambda: config)
+    monkeypatch.setattr(cfg_mod, "save_config", lambda cfg: saved.append(cfg.local_models.llamacpp_binary))
+
+    fake_llama = str(tmp_path / "llama-server.exe")
+    fake_ollama = str(tmp_path / "ollama.exe")
+    monkeypatch.setattr(local_models_api.shutil, "which", lambda name: fake_llama if "llama-server" in name else fake_ollama)
+    monkeypatch.setattr(
+        local_models_api,
+        "_probe_binary",
+        lambda binary, parser: (True, "1.1.1-dev (build 12997)" if "llama-server" in binary else "0.40.21", ""),
+    )
+
+    r = c.post("/api/llms/find", json={"target": "all", "save": True})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["llamacpp"]["found"] is True
+    assert body["llamacpp"]["binary"] == fake_llama
+    assert body["llamacpp"]["version"] == "1.1.1-dev (build 12997)"
+    assert body["llamacpp"]["saved"] is True
+    assert saved == [fake_llama]
+    assert body["ollama"]["found"] is True
+    assert body["ollama"]["version"] == "0.40.21"
+
+    ov = c.get("/api/llms").json()
+    assert ov["llamacpp"]["ok"] is True
+    assert ov["llamacpp"]["profile"] == "balance"
+    assert "--jinja" in ov["llamacpp"]["effective_args"]
+    assert ov["llamacpp"]["auto_start"] is False
+
+
+def test_llms_install_llamacpp_downloads_and_verifies(llms, tmp_path, monkeypatch):
+    import io
+    import zipfile
+    import httpx
+    import myclaw.config as cfg_mod
+    from myclaw.web import local_models_api
+
+    c, _ = llms
+    config = cfg_mod.AppConfig()
+    monkeypatch.setattr(cfg_mod, "load_config", lambda: config)
+    monkeypatch.setattr(cfg_mod, "save_config", lambda cfg: None)
+    monkeypatch.setattr(local_models_api, "_find_llamacpp_working", lambda: ("", "", ""))
+    install_dir = tmp_path / "bin" / "llama.cpp"
+    monkeypatch.setattr(local_models_api, "_llamacpp_install_dir", lambda: install_dir)
+    monkeypatch.setattr(local_models_api.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(local_models_api.platform, "machine", lambda: "AMD64")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("llama-server.exe", b"MZ-fake")
+    archive_bytes = buf.getvalue()
+
+    class FakeReleaseResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "tag_name": "b12997",
+                "assets": [{
+                    "name": "llama-b12997-bin-win-cpu-x64.zip",
+                    "browser_download_url": "https://example.invalid/llama.zip",
+                }],
+            }
+
+    class FakeDownloadStream:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def raise_for_status(self):
+            return None
+
+        async def aiter_bytes(self, _chunk):
+            yield archive_bytes
+
+    class FakeClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, url, **kw):
+            return FakeReleaseResp()
+
+        def stream(self, method, url, **kw):
+            return FakeDownloadStream()
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(
+        local_models_api,
+        "_probe_binary",
+        lambda binary, parser: (True, "1.1.1-dev (build 12997)", ""),
+    )
+
+    r = c.post("/api/llms/install", json={"target": "llamacpp"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["ok"] is True
+    assert body["already_installed"] is False
+    assert (install_dir / "llama-server.exe").is_file()
+    assert config.local_models.llamacpp_binary == str(install_dir / "llama-server.exe")
 
 
 def test_get_settings_masks_secrets(client):

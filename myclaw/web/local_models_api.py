@@ -29,12 +29,15 @@ import asyncio
 import json
 import logging
 import os
+import platform
 import re
 import shlex
 import shutil
 import subprocess
+import tarfile
 import threading
 import time
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
@@ -126,6 +129,17 @@ RECOMMENDED_MODELS: List[Dict[str, Any]] = [
 _HF_BLOB_RE = re.compile(r"^(https?://huggingface\.co/[^/]+/[^/]+)/blob/([^/]+/.+)$")
 _HF_TREE_RE = re.compile(r"^https?://huggingface\.co/([^/]+/[^/]+)/tree/([^/]+)(?:/(.+))?$")
 _SHARD_RE = re.compile(r"^(.*)-(\d{5})-of-(\d{5})(\.gguf)$", re.IGNORECASE)
+
+
+def _shard_info(filename: str) -> Optional[tuple[int, int]]:
+    """Return ``(part_index, total_parts)`` for a split ``-00001-of-0000N.gguf`` file."""
+    m = _SHARD_RE.match(filename)
+    if not m:
+        return None
+    idx, total = int(m.group(2)), int(m.group(3))
+    if total < 2 or idx < 1 or idx > total:
+        return None
+    return (idx, total)
 
 
 def _normalize_download_url(url: str) -> str:
@@ -325,12 +339,19 @@ def _files() -> List[Dict[str, Any]]:
             st = p.stat()
         except OSError:
             continue
-        out.append({
+        is_model = p.suffix.casefold() in MODEL_SUFFIXES
+        shard = _shard_info(p.name) if is_model else None
+        entry: Dict[str, Any] = {
             "name": p.name,
             "size": st.st_size,
             "modified": int(st.st_mtime),
-            "model": p.suffix.casefold() in MODEL_SUFFIXES,
-        })
+            "model": is_model,
+            "runnable": is_model and (shard is None or shard[0] == 1),
+        }
+        if shard is not None:
+            entry["shard_index"] = shard[0]
+            entry["shard_total"] = shard[1]
+        out.append(entry)
     return out
 
 
@@ -345,8 +366,36 @@ def _llamacpp_url() -> str:
     return f"http://127.0.0.1:{port}"
 
 
-def _llamacpp_binary() -> str:
-    """Find the configured program, PATH entry, or per-user installation."""
+def _llamacpp_install_dir() -> Path:
+    return Path.home() / ".myclaw" / "bin" / "llama.cpp"
+
+
+def _llamacpp_search_candidates() -> List[Path]:
+    """Return common per-user and system locations for ``llama-server``."""
+    exe = "llama-server.exe" if os.name == "nt" else "llama-server"
+    candidates: List[Path] = [
+        _llamacpp_install_dir() / exe,
+        _llamacpp_install_dir() / "build" / "bin" / exe,
+    ]
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        candidates.append(Path(local) / "Programs" / "llama.cpp" / "llama-server.exe")
+    candidates.extend([
+        Path.home() / "llama.cpp" / exe,
+        Path.home() / "llama.cpp" / "build" / "bin" / exe,
+        Path.home() / ".local" / "bin" / exe,
+    ])
+    if os.name != "nt":
+        candidates.extend([
+            Path("/usr/local/bin/llama-server"),
+            Path("/opt/homebrew/bin/llama-server"),
+            Path("/usr/bin/llama-server"),
+        ])
+    return candidates
+
+
+def _llamacpp_binary_with_source() -> tuple[str, str]:
+    """Return ``(binary_path, source)`` where source is configured/path/local/empty."""
     from myclaw.config import load_config
 
     try:
@@ -354,16 +403,83 @@ def _llamacpp_binary() -> str:
     except Exception:
         configured = ""
     if configured:
-        return configured
+        return configured, "configured"
     for name in ("llama-server", "llama-server.exe", "server.exe"):
         found = shutil.which(name)
         if found:
-            return found
-    candidates = []
+            return found, "path"
+    for path in _llamacpp_search_candidates():
+        if path.is_file():
+            return str(path), "local"
+    return "", ""
+
+
+def _llamacpp_binary() -> str:
+    """Find the configured program, PATH entry, or per-user installation."""
+    binary, _ = _llamacpp_binary_with_source()
+    return binary
+
+
+def _parse_llamacpp_version(output: str) -> str:
+    text = (output or "").strip()
+    if not text:
+        return ""
+    for line in text.splitlines():
+        line = line.strip()
+        if line.lower().startswith("version:"):
+            return line.split(":", 1)[1].strip()
+    return text.splitlines()[0].strip()[:120]
+
+
+def _parse_ollama_version(output: str) -> str:
+    text = (output or "").strip()
+    if not text:
+        return ""
+    for line in text.splitlines():
+        m = re.search(r"version is\s+([^\s]+)", line, re.IGNORECASE)
+        if m:
+            return m.group(1).strip()
+    return text.splitlines()[0].strip()[:120]
+
+
+def _probe_binary(binary: str, parser: Any) -> tuple[bool, str, str]:
+    """Run ``<binary> --version`` to verify the binary executes cleanly."""
+    if not binary:
+        return False, "", ""
+    try:
+        proc = subprocess.run(
+            [binary, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, TypeError) as e:
+        return False, "", f"Cannot execute '{binary}': {e}"
+    except subprocess.TimeoutExpired:
+        return False, "", f"'{binary} --version' timed out."
+    combined = "\n".join(p for p in (proc.stdout, proc.stderr) if p).strip()
+    if proc.returncode != 0:
+        detail = combined.splitlines()[0][:200] if combined else f"exit code {proc.returncode}"
+        return False, "", f"'{binary}' failed (--version: {detail})."
+    return True, parser(combined), ""
+
+
+def _ollama_binary() -> str:
+    found = shutil.which("ollama")
+    if found:
+        return found
+    candidates: List[Path] = []
     local = os.environ.get("LOCALAPPDATA")
     if local:
-        candidates.append(Path(local) / "Programs" / "llama.cpp" / "llama-server.exe")
-    candidates.append(Path.home() / "llama.cpp" / "llama-server.exe")
+        candidates.append(Path(local) / "Programs" / "Ollama" / "ollama.exe")
+    if os.name != "nt":
+        candidates.extend([
+            Path.home() / ".local" / "bin" / "ollama",
+            Path("/usr/local/bin/ollama"),
+            Path("/opt/homebrew/bin/ollama"),
+            Path("/usr/bin/ollama"),
+        ])
     for path in candidates:
         if path.is_file():
             return str(path)
@@ -393,13 +509,45 @@ def _pump(proc: subprocess.Popen) -> None:
 
 
 def _llamacpp_state() -> Dict[str, Any]:
+    from myclaw.config import load_config
+
+    binary = _llamacpp_binary()
+    _, source = _llamacpp_binary_with_source()
+    if binary and not source:
+        source = "configured"
+    running = _proc_alive()
+    if running:
+        ok, version, err = True, "", ""
+    elif binary:
+        ok, version, err = _probe_binary(binary, _parse_llamacpp_version)
+    else:
+        ok, version, err = False, "", ""
+    try:
+        lm = load_config().local_models
+        profile = str(getattr(lm, "llamacpp_profile", "balance") or "balance")
+        eff_args = effective_llamacpp_args(lm)
+        auto_start = bool(getattr(lm, "llamacpp_auto_start", False))
+        auto_model = str(getattr(lm, "llamacpp_auto_model", "") or "")
+        port = int(getattr(lm, "llamacpp_port", 8080) or 8080)
+    except Exception:
+        profile, eff_args, auto_start, auto_model, port = "balance", "", False, "", 8080
     return {
-        "running": _proc_alive(),
-        "model": _proc_model if _proc_alive() else "",
-        "pid": _proc.pid if _proc_alive() and _proc else None,
-        "started": _proc_started if _proc_alive() else 0,
+        "running": running,
+        "model": _proc_model if running else "",
+        "pid": _proc.pid if running and _proc else None,
+        "started": _proc_started if running else 0,
         "url": _llamacpp_url(),
-        "binary": _llamacpp_binary(),
+        "port": port,
+        "binary": binary,
+        "source": source,
+        "installed": bool(binary),
+        "ok": ok,
+        "version": version,
+        "error": err,
+        "profile": profile,
+        "effective_args": eff_args,
+        "auto_start": auto_start,
+        "auto_model": auto_model,
     }
 
 
@@ -419,6 +567,19 @@ async def llamacpp_start(body: LlamaStart) -> Dict[str, Any]:
     path = _path_in_folder(body.model)
     if not path.exists():
         raise HTTPException(status_code=404, detail=f"There is no file '{path.name}' in the model folder.")
+    shard = _shard_info(path.name)
+    if shard is not None and shard[0] > 1:
+        first_name = _SHARD_RE.sub(
+            lambda m: f"{m.group(1)}-00001-of-{m.group(3)}{m.group(4)}",
+            path.name,
+        )
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Cannot start llama-server with part {shard[0]} of {shard[1]} ('{path.name}'). "
+                f"Start with '{first_name}' instead."
+            ),
+        )
     binary = _llamacpp_binary()
     if not binary:
         raise HTTPException(status_code=400, detail=(
@@ -485,15 +646,50 @@ def _ollama_headers() -> Dict[str, str]:
     return {"Authorization": f"Bearer {ep['key']}"} if ep["key"] else {}
 
 
+def _ollama_local_meta() -> Dict[str, Any]:
+    binary = _ollama_binary()
+    installed_ok, version, bin_error = _probe_binary(binary, _parse_ollama_version) if binary else (False, "", "")
+    try:
+        lm = _config().local_models
+        models_dir_cfg = str(getattr(lm, "ollama_models_dir", "") or "").strip()
+        auto_start = bool(getattr(lm, "ollama_auto_start", True))
+        cpu_only = bool(getattr(lm, "ollama_cpu_only", True))
+    except Exception:
+        models_dir_cfg, auto_start, cpu_only = "", True, True
+    return {
+        "binary": binary,
+        "installed": bool(binary) and installed_ok,
+        "version": version,
+        "binary_error": bin_error,
+        "models_dir": models_dir_cfg or str(Path.home() / ".ollama" / "models"),
+        "auto_start": auto_start,
+        "cpu_only": cpu_only,
+    }
+
+
 async def _ollama_models() -> Dict[str, Any]:
     ep = _ollama_endpoint()
+    meta = _ollama_local_meta()
+    api_version = ""
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(10), trust_env=False) as client:
             r = await client.get(f"{ep['url']}/api/tags", headers=_ollama_headers())
             r.raise_for_status()
             body = r.json()
+            try:
+                vr = await client.get(f"{ep['url']}/api/version", headers=_ollama_headers(), timeout=3)
+                if vr.is_success:
+                    api_version = str(vr.json().get("version") or "")
+            except Exception:
+                pass
     except Exception as e:
-        return {"ok": False, "error": f"Cannot reach Ollama at {ep['url']}: {e}", "models": []}
+        return {
+            **meta,
+            "ok": False,
+            "url": ep["url"],
+            "error": f"Cannot reach Ollama at {ep['url']}: {e}",
+            "models": [],
+        }
     models = []
     for m in body.get("models") or []:
         models.append({
@@ -501,7 +697,13 @@ async def _ollama_models() -> Dict[str, Any]:
             "size": int(m.get("size") or 0),
             "modified": str(m.get("modified_at") or ""),
         })
-    return {"ok": True, "url": ep["url"], "models": models}
+    return {
+        **meta,
+        "version": api_version or meta["version"],
+        "ok": True,
+        "url": ep["url"],
+        "models": models,
+    }
 
 
 class OllamaPull(BaseModel):
@@ -784,3 +986,271 @@ async def llms_test(body: TestIn) -> Dict[str, Any]:
     if not (text or "").strip():
         return {"ok": False, "ms": ms, "error": "The server answered with nothing; the model may still be loading."}
     return {"ok": True, "reply": text.strip()[:200], "ms": ms, "model": model}
+
+
+class FindIn(BaseModel):
+    target: str = "all"   # "llamacpp", "ollama", or "all"
+    save: bool = True
+
+
+class InstallIn(BaseModel):
+    target: str = "llamacpp"  # "llamacpp" or "ollama"
+
+
+def _find_llamacpp_working() -> tuple[str, str, str]:
+    """Search configured path, PATH, and common folders for a working llama-server."""
+    checked: List[str] = []
+    seen: set[str] = set()
+    raw_candidates: List[tuple[str, str]] = []
+    cfg = _config()
+    configured = str(getattr(cfg.local_models, "llamacpp_binary", "") or "").strip()
+    if configured:
+        raw_candidates.append((configured, "configured"))
+    for name in ("llama-server", "llama-server.exe", "server.exe"):
+        found = shutil.which(name)
+        if found:
+            raw_candidates.append((found, "path"))
+    for path in _llamacpp_search_candidates():
+        if path.is_file():
+            raw_candidates.append((str(path), "local"))
+    for cand, src in raw_candidates:
+        norm = os.path.normcase(os.path.abspath(cand))
+        if norm in seen:
+            continue
+        seen.add(norm)
+        ok, version, err = _probe_binary(cand, _parse_llamacpp_version)
+        if ok:
+            return cand, src, version
+        if err:
+            checked.append(err)
+    return "", "", checked[0] if checked else ""
+
+
+@router.post("/api/llms/find", dependencies=guard)
+async def llms_find(body: FindIn) -> Dict[str, Any]:
+    """Discover installed llama.cpp and/or Ollama binaries and verify them."""
+    from myclaw.config import save_config
+
+    target = (body.target or "all").strip().lower()
+    if target not in ("llamacpp", "ollama", "all"):
+        raise HTTPException(status_code=400, detail="Target must be llamacpp, ollama, or all.")
+
+    out: Dict[str, Any] = {"ok": True}
+    if target in ("llamacpp", "all"):
+        binary, source, info = _find_llamacpp_working()
+        saved = False
+        if binary and body.save:
+            cfg = _config()
+            if (cfg.local_models.llamacpp_binary or "").strip() != binary:
+                cfg.local_models.llamacpp_binary = binary
+                save_config(cfg)
+                saved = True
+        out["llamacpp"] = {
+            "found": bool(binary),
+            "binary": binary,
+            "source": source,
+            "version": info if binary else "",
+            "error": "" if binary else (info or "llama-server not found on PATH or standard install folders."),
+            "saved": saved,
+        }
+    if target in ("ollama", "all"):
+        binary = _ollama_binary()
+        ok, version, err = _probe_binary(binary, _parse_ollama_version) if binary else (False, "", "")
+        out["ollama"] = {
+            "found": bool(binary) and ok,
+            "binary": binary,
+            "version": version if ok else "",
+            "error": "" if (binary and ok) else (err or "ollama binary not found on PATH or standard install folders."),
+        }
+    return out
+
+
+def _select_llamacpp_asset(assets: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Pick the best prebuilt llama.cpp release archive for the current OS/arch."""
+    sys_name = platform.system().lower()
+    arch = platform.machine().lower()
+    is_arm = arch in ("arm64", "aarch64")
+    if sys_name == "windows":
+        patterns = ["win-cpu-arm64.zip"] if is_arm else ["win-cpu-x64.zip", "win-vulkan-x64.zip"]
+    elif sys_name == "darwin":
+        patterns = ["macos-arm64.tar.gz", "macos-arm64.zip"] if is_arm else ["macos-x64.tar.gz", "macos-x64.zip"]
+    else:
+        patterns = ["ubuntu-arm64.tar.gz"] if is_arm else ["ubuntu-x64.tar.gz", "ubuntu-vulkan-x64.tar.gz"]
+    for pat in patterns:
+        for asset in assets:
+            name = str(asset.get("name") or "").lower()
+            if pat in name and asset.get("browser_download_url"):
+                return asset
+    return None
+
+
+def _safe_extract_archive(archive_path: Path, dest_dir: Path) -> None:
+    """Safely extract .zip or .tar.gz into ``dest_dir`` without path traversal."""
+    dest_root = dest_dir.resolve()
+    dest_root.mkdir(parents=True, exist_ok=True)
+    lname = archive_path.name.lower()
+    if lname.endswith(".zip"):
+        with zipfile.ZipFile(archive_path) as zf:
+            for member in zf.infolist():
+                target = (dest_root / member.filename).resolve()
+                if not str(target).startswith(str(dest_root) + os.sep) and target != dest_root:
+                    raise ValueError(f"Unsafe zip entry: {member.filename}")
+            zf.extractall(dest_root)
+        return
+    if lname.endswith((".tar.gz", ".tgz")):
+        with tarfile.open(archive_path, "r:gz") as tf:
+            for member in tf.getmembers():
+                target = (dest_root / member.name).resolve()
+                if not str(target).startswith(str(dest_root) + os.sep) and target != dest_root:
+                    raise ValueError(f"Unsafe tar entry: {member.name}")
+            tf.extractall(dest_root)
+        return
+    raise ValueError(f"Unsupported archive format: {archive_path.name}")
+
+
+def _find_extracted_server(dest_dir: Path) -> Optional[Path]:
+    exe = "llama-server.exe" if os.name == "nt" else "llama-server"
+    for p in dest_dir.rglob(exe):
+        if p.is_file():
+            return p
+    return None
+
+
+async def _install_llamacpp() -> Dict[str, Any]:
+    from myclaw.config import save_config
+
+    existing, src, ver = _find_llamacpp_working()
+    if existing:
+        cfg = _config()
+        if not (cfg.local_models.llamacpp_binary or "").strip():
+            cfg.local_models.llamacpp_binary = existing
+            save_config(cfg)
+        return {
+            "ok": True,
+            "target": "llamacpp",
+            "already_installed": True,
+            "binary": existing,
+            "source": src,
+            "version": ver,
+            "message": f"llama.cpp is already installed ({ver or existing}).",
+        }
+
+    release_api = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"
+    async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=20), follow_redirects=True) as client:
+        rel_resp = await client.get(release_api, headers={"Accept": "application/vnd.github+json"})
+        rel_resp.raise_for_status()
+        release = rel_resp.json()
+        asset = _select_llamacpp_asset(release.get("assets") or [])
+        if not asset:
+            raise RuntimeError(
+                f"No prebuilt llama.cpp archive found for {platform.system()} {platform.machine()}."
+            )
+        install_dir = _llamacpp_install_dir()
+        install_dir.mkdir(parents=True, exist_ok=True)
+        archive_path = install_dir / _safe_name(str(asset["name"]))
+        async with client.stream("GET", str(asset["browser_download_url"])) as dl:
+            dl.raise_for_status()
+            with archive_path.open("wb") as fh:
+                async for chunk in dl.aiter_bytes(CHUNK):
+                    fh.write(chunk)
+    try:
+        _safe_extract_archive(archive_path, install_dir)
+    finally:
+        try:
+            archive_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    server_path = _find_extracted_server(install_dir)
+    if not server_path:
+        raise RuntimeError("llama.cpp archive extracted, but llama-server was not found inside it.")
+    if os.name != "nt":
+        server_path.chmod(server_path.stat().st_mode | 0o111)
+    ok, version, err = _probe_binary(str(server_path), _parse_llamacpp_version)
+    if not ok:
+        raise RuntimeError(err or "Installed llama-server failed its --version check.")
+
+    cfg = _config()
+    cfg.local_models.llamacpp_binary = str(server_path)
+    save_config(cfg)
+    tag = str(release.get("tag_name") or "")
+    return {
+        "ok": True,
+        "target": "llamacpp",
+        "already_installed": False,
+        "binary": str(server_path),
+        "version": version or tag,
+        "message": f"Installed llama.cpp {tag or version} to {server_path}.",
+    }
+
+
+def _install_ollama_sync() -> Dict[str, Any]:
+    existing = _ollama_binary()
+    if existing:
+        ok, ver, _ = _probe_binary(existing, _parse_ollama_version)
+        if ok:
+            return {
+                "ok": True,
+                "target": "ollama",
+                "already_installed": True,
+                "binary": existing,
+                "version": ver,
+                "message": f"Ollama is already installed ({ver or existing}).",
+            }
+
+    sys_name = platform.system().lower()
+    if sys_name == "windows":
+        winget = shutil.which("winget")
+        if not winget:
+            raise RuntimeError("winget was not found. Install Ollama manually from https://ollama.com/download.")
+        cmd = [
+            winget, "install", "--id", "Ollama.Ollama", "--exact",
+            "--accept-source-agreements", "--accept-package-agreements",
+        ]
+    elif sys_name == "darwin":
+        brew = shutil.which("brew")
+        if not brew:
+            raise RuntimeError("Homebrew was not found. Install Ollama manually from https://ollama.com/download.")
+        cmd = [brew, "install", "ollama"]
+    else:
+        curl = shutil.which("curl")
+        if not curl:
+            raise RuntimeError("curl was not found. Install Ollama manually from https://ollama.com/download.")
+        cmd = ["sh", "-c", "curl -fsSL https://ollama.com/install.sh | sh"]
+
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or f"exit code {proc.returncode}").strip().splitlines()[-1][:200]
+        raise RuntimeError(f"Ollama installer failed: {detail}")
+
+    binary = _ollama_binary()
+    if not binary:
+        raise RuntimeError("Ollama installer finished, but 'ollama' was not found on PATH yet (restart may be required).")
+    ok, ver, err = _probe_binary(binary, _parse_ollama_version)
+    if not ok:
+        raise RuntimeError(err or "Ollama installed but failed its --version check.")
+    return {
+        "ok": True,
+        "target": "ollama",
+        "already_installed": False,
+        "binary": binary,
+        "version": ver,
+        "message": f"Installed Ollama {ver} at {binary}.",
+    }
+
+
+@router.post("/api/llms/install", dependencies=guard)
+async def llms_install(body: InstallIn) -> Dict[str, Any]:
+    """Install llama.cpp (from official GitHub releases) or Ollama on this system."""
+    target = (body.target or "llamacpp").strip().lower()
+    if target not in ("llamacpp", "ollama"):
+        raise HTTPException(status_code=400, detail="Target must be llamacpp or ollama.")
+    try:
+        if target == "llamacpp":
+            return await _install_llamacpp()
+        return await asyncio.to_thread(_install_ollama_sync)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+

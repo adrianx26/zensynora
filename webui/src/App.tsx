@@ -4,7 +4,7 @@
 // several agents (#general, …) and direct messages with one agent — plus the
 // Models, Jobs and Backups pages. Agent-to-agent activity (delegations, tool
 // calls, job runs) is shown inside each channel.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import './index.css';
 import ChatView from './components/ChatView';
 import { agentColor } from './colors';
@@ -12,6 +12,7 @@ import { restartServer } from './updates';
 import { ADMIN_KEY_EVENT, api, type AgentInfo, type Channel, type SystemHealth } from './api';
 import { restartApp } from './updates';
 import { reportCrash } from './crashReport';
+import { attachIframeAutoResize } from './iframeResize';
 
 const KnowledgeView = React.lazy(() => import('./components/KnowledgeView'));
 const SettingsView = React.lazy(() => import('./components/SettingsView'));
@@ -46,6 +47,7 @@ const VIEWS: View[] = ['chat', 'channels', 'models', 'jobs', 'skills', 'rules', 
 const VIEW_KEY = 'zensynora_view';
 const CHANNEL_KEY = 'zensynora_channel';
 const THEME_KEY = 'zensynora_theme';
+const SIDEBAR_COLLAPSED_KEY = 'zensynora_sidebar_collapsed';
 const VIEW_TITLES: Record<View, string> = {
   chat: 'Chat', channels: 'Channels', models: 'Models', jobs: 'Jobs', skills: 'Skills', rules: 'Rules', knowledge: 'Knowledge base', evolve: 'Evolve', customize: 'Customize', backups: 'Backups', updates: 'Updates', settings: 'Settings',
   costs: 'Costs & usage', tools: 'Tools', doctor: 'Doctor',
@@ -100,6 +102,10 @@ function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => load(THEME_KEY, ['dark', 'light'] as const, 'dark'));
   const [view, setView] = useState<View>(() => load(VIEW_KEY, VIEWS, 'chat'));
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try { return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'; } catch { return false; }
+  });
+  const mainPanelRef = useRef<HTMLDivElement>(null);
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [restarting, setRestarting] = useState<string | null>(null);
   const [healthError, setHealthError] = useState(false);
@@ -121,6 +127,33 @@ function App() {
   }, []);
   useEffect(() => { store(VIEW_KEY, view); }, [view]);
   useEffect(() => { store(CHANNEL_KEY, channelId); }, [channelId]);
+  useEffect(() => {
+    try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed ? '1' : '0'); } catch { /* ignore */ }
+  }, [sidebarCollapsed]);
+
+  const toggleSidebar = useCallback(() => {
+    if (window.innerWidth <= 768) {
+      setSidebarOpen(p => !p);
+    } else {
+      setSidebarCollapsed(p => !p);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleSidebar();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggleSidebar]);
+
+  useEffect(() => {
+    if (!mainPanelRef.current) return;
+    return attachIframeAutoResize(mainPanelRef.current);
+  }, []);
 
   useEffect(() => {
     const tab = uiTabId;
@@ -300,14 +333,37 @@ function App() {
   const llm = health?.llm;
 
   return (
-    <div className="app-container">
-      <button className="mobile-sidebar-toggle" onClick={() => setSidebarOpen(p => !p)} aria-label="Toggle sidebar">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" />
+    <div className={`app-container ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      {sidebarOpen && (
+        <div className="sidebar-overlay-backdrop" aria-hidden onClick={() => setSidebarOpen(false)} />
+      )}
+      <button
+        type="button"
+        className={`sidebar-toggle-btn ${sidebarCollapsed ? 'collapsed' : ''}`}
+        onClick={toggleSidebar}
+        aria-label={sidebarCollapsed ? 'Show sidebar' : 'Toggle sidebar'}
+        aria-expanded={!sidebarCollapsed}
+        title="Toggle sidebar (Ctrl+B)"
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <line x1="9" y1="4" x2="9" y2="20" />
         </svg>
       </button>
 
       <div className={`sidebar glass-panel ${sidebarOpen ? 'open' : ''}`}>
+        <div className="sidebar-top-bar">
+          <span className="sidebar-brand text-gradient">ZenSynora</span>
+          <button
+            type="button"
+            className="icon-btn sidebar-collapse-btn"
+            onClick={toggleSidebar}
+            aria-label="Hide sidebar"
+            title="Hide sidebar (Ctrl+B)"
+          >
+            «
+          </button>
+        </div>
         <div className="sidebar-section">
           <div className="sidebar-title">
             <span>Channels</span>
@@ -430,9 +486,18 @@ function App() {
       </div>
 
       <div className="main-content">
-        <div className="glass-panel main-panel">
+        <div ref={mainPanelRef} className="glass-panel main-panel">
           {view !== 'chat' && (
             <div className="main-header">
+              <button
+                type="button"
+                className="ghost-btn small header-sidebar-toggle"
+                onClick={toggleSidebar}
+                aria-label="Toggle sidebar"
+                title="Toggle sidebar (Ctrl+B)"
+              >
+                ☰
+              </button>
               <h2 className="text-gradient">ZenSynora</h2>
               <span className="view-title">{VIEW_TITLES[view]}</span>
               <div className="header-actions"><button className="ghost-btn" onClick={() => go('chat')}>← Back to chat</button></div>
