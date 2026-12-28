@@ -995,6 +995,7 @@ class FindIn(BaseModel):
 
 class InstallIn(BaseModel):
     target: str = "llamacpp"  # "llamacpp" or "ollama"
+    force: bool = False
 
 
 def _find_llamacpp_working() -> tuple[str, str, str]:
@@ -1079,7 +1080,7 @@ def _select_llamacpp_asset(assets: List[Dict[str, Any]]) -> Optional[Dict[str, A
     for pat in patterns:
         for asset in assets:
             name = str(asset.get("name") or "").lower()
-            if pat in name and asset.get("browser_download_url"):
+            if name.startswith("llama-") and pat in name and asset.get("browser_download_url"):
                 return asset
     return None
 
@@ -1116,32 +1117,42 @@ def _find_extracted_server(dest_dir: Path) -> Optional[Path]:
     return None
 
 
-async def _install_llamacpp() -> Dict[str, Any]:
+async def _install_llamacpp(force: bool = False) -> Dict[str, Any]:
     from myclaw.config import save_config
 
-    existing, src, ver = _find_llamacpp_working()
-    if existing:
-        cfg = _config()
-        if not (cfg.local_models.llamacpp_binary or "").strip():
-            cfg.local_models.llamacpp_binary = existing
-            save_config(cfg)
-        return {
-            "ok": True,
-            "target": "llamacpp",
-            "already_installed": True,
-            "binary": existing,
-            "source": src,
-            "version": ver,
-            "message": f"llama.cpp is already installed ({ver or existing}).",
-        }
+    if not force:
+        existing, src, ver = _find_llamacpp_working()
+        if existing:
+            cfg = _config()
+            if not (cfg.local_models.llamacpp_binary or "").strip():
+                cfg.local_models.llamacpp_binary = existing
+                save_config(cfg)
+            return {
+                "ok": True,
+                "target": "llamacpp",
+                "already_installed": True,
+                "binary": existing,
+                "source": src,
+                "version": ver,
+                "message": f"llama.cpp is already installed ({ver or existing}).",
+            }
 
-    release_api = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"
+    releases_api = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10"
     async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=20), follow_redirects=True) as client:
-        rel_resp = await client.get(release_api, headers={"Accept": "application/vnd.github+json"})
+        rel_resp = await client.get(releases_api, headers={"Accept": "application/vnd.github+json"})
         rel_resp.raise_for_status()
-        release = rel_resp.json()
-        asset = _select_llamacpp_asset(release.get("assets") or [])
-        if not asset:
+        payload = rel_resp.json()
+        releases = payload if isinstance(payload, list) else [payload]
+        release: Optional[Dict[str, Any]] = None
+        asset: Optional[Dict[str, Any]] = None
+        for rel in releases:
+            if not isinstance(rel, dict):
+                continue
+            cand = _select_llamacpp_asset(rel.get("assets") or [])
+            if cand:
+                release, asset = rel, cand
+                break
+        if not release or not asset:
             raise RuntimeError(
                 f"No prebuilt llama.cpp archive found for {platform.system()} {platform.machine()}."
             )
@@ -1247,7 +1258,7 @@ async def llms_install(body: InstallIn) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail="Target must be llamacpp or ollama.")
     try:
         if target == "llamacpp":
-            return await _install_llamacpp()
+            return await _install_llamacpp(force=body.force)
         return await asyncio.to_thread(_install_ollama_sync)
     except HTTPException:
         raise

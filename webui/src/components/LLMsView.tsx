@@ -163,9 +163,9 @@ const LLMsView: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [ov?.ollama_startup?.state, ov?.recommended, load]);
 
-  // While llama-server runs, follow its log.
+  // Keep llama-server output visible (and follow it while running).
   useEffect(() => {
-    if (!ov?.llamacpp.running) { setLog([]); return; }
+    if (!ov) return;
     let stopped = false;
     const tick = async () => {
       try {
@@ -174,9 +174,10 @@ const LLMsView: React.FC = () => {
       } catch { /* the page shows the state */ }
     };
     tick();
+    if (!ov.llamacpp.running) return () => { stopped = true; };
     const iv = window.setInterval(tick, 3000);
     return () => { stopped = true; window.clearInterval(iv); };
-  }, [ov?.llamacpp.running]);
+  }, [ov?.llamacpp.running, ov]);
 
   const run = async (label: string, fn: () => Promise<void>) => {
     setBusy(label); setError(''); setNotice(null);
@@ -305,10 +306,10 @@ const LLMsView: React.FC = () => {
     });
   };
 
-  const installRuntime = async (target: 'llamacpp' | 'ollama') => {
+  const installRuntime = async (target: 'llamacpp' | 'ollama', force = false) => {
     await run(`install:${target}`, async () => {
       const r = await api<{ ok: boolean; message: string }>('/api/llms/install', {
-        method: 'POST', body: JSON.stringify({ target }),
+        method: 'POST', body: JSON.stringify({ target, force }),
       });
       setNotice({ kind: 'ok', text: r.message || `${target} installed.` });
       await load();
@@ -465,8 +466,8 @@ const LLMsView: React.FC = () => {
               {busy === 'find:llamacpp' ? 'Finding…' : 'Find'}
             </button>
             <button type="button" className="ghost-btn small" disabled={!!busy}
-              onClick={() => void installRuntime('llamacpp')}>
-              {busy === 'install:llamacpp' ? 'Installing…' : ov.llamacpp.ok ? 'Re-check / Install' : 'Install llama.cpp'}
+              onClick={() => void installRuntime('llamacpp', !!ov.llamacpp.ok)}>
+              {busy === 'install:llamacpp' ? 'Installing…' : ov.llamacpp.ok ? 'Update llama.cpp' : 'Install llama.cpp'}
             </button>
           </div>
         </div>
@@ -476,6 +477,12 @@ const LLMsView: React.FC = () => {
           {' · '}URL: <code>{ov.llamacpp.url}</code>
         </div>
         {ov.llamacpp.error && <div className="probe-err small">{ov.llamacpp.error}</div>}
+        {!ov.llamacpp.running && log.some(l => /unknown model architecture/i.test(l)) && (
+          <div className="notice error small">
+            This <code>llama.cpp</code> build does not support the model architecture (e.g. <code>qwen4exp</code>).
+            Click <b>Update llama.cpp</b> above to install the latest build.
+          </div>
+        )}
         <div className="small muted">
           Profile: <code>{ov.llamacpp.profile || 'balance'}</code>
           {ov.llamacpp.effective_args ? <> · Default args: <code>{ov.llamacpp.effective_args}</code></> : null}
