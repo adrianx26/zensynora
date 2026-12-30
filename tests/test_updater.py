@@ -581,3 +581,91 @@ def test_no_backup_script_downloads_main_and_refuses_unsupported_updater(tmp_pat
     else:
         assert result.returncode != 0 and "does not yet support --no-backup" in result.stderr
         assert not args_file.exists()
+
+
+def test_backup_excludes_models_and_bin_and_preserves_on_restore(tmp_path):
+    lay = _layout(tmp_path)
+    (lay.data_dir / "models").mkdir(parents=True)
+    (lay.data_dir / "models" / "big.gguf").write_bytes(b"weights")
+    (lay.data_dir / "bin" / "llama.cpp").mkdir(parents=True)
+    (lay.data_dir / "bin" / "llama.cpp" / "llama-server").write_bytes(b"bin")
+    (lay.data_dir / "config.json").write_text('{"ok": true}', encoding="utf-8")
+
+    bdir = create_backup(lay, "exclude-models-bin")
+    with tarfile.open(bdir / "user-data.tar.gz", "r:gz") as tar:
+        names = tar.getnames()
+    assert any(n.endswith("/config.json") for n in names)
+    assert not any("/models" in n or "/bin" in n for n in names)
+
+    (lay.data_dir / "config.json").write_text('{"ok": false}', encoding="utf-8")
+    restore_backup(lay, bdir, take_safety_copy=False)
+    assert (lay.data_dir / "config.json").read_text(encoding="utf-8") == '{"ok": true}'
+    assert (lay.data_dir / "models" / "big.gguf").read_bytes() == b"weights"
+    assert (lay.data_dir / "bin" / "llama.cpp" / "llama-server").read_bytes() == b"bin"
+
+
+def test_backup_sqlite_cache_reuses_unchanged_db(tmp_path):
+    import sqlite3
+
+    lay = _layout(tmp_path)
+    lay.data_dir.mkdir(parents=True, exist_ok=True)
+    db_path = lay.data_dir / "knowledge_default.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT)")
+    conn.execute("INSERT INTO notes (title) VALUES ('hello')")
+    conn.commit()
+    conn.close()
+
+    b1 = create_backup(lay, "first")
+    m1 = json.loads((b1 / "manifest.json").read_text(encoding="utf-8"))
+    assert m1["files"]["user-data.tar.gz"]["sqlite_cache_hits"] == 0
+
+    b2 = create_backup(lay, "second")
+    m2 = json.loads((b2 / "manifest.json").read_text(encoding="utf-8"))
+    assert m2["files"]["user-data.tar.gz"]["sqlite_cache_hits"] == 1
+
+
+def test_parallel_backup_and_build_runs_both_branches_and_rolls_back(tmp_path, monkeypatch):
+    lay = _layout(tmp_path)
+    lay.data_dir.mkdir(parents=True, exist_ok=True)
+    old = _release(lay.releases / "old", "0.8.5")
+    new = _release(lay.releases / "new", "0.8.6")
+    (lay.data_dir / "config.json").write_text("{}", encoding="utf-8")
+    ctx = _ctx(lay, skip_webui=True)
+    ctx.current_dir = old
+    ctx.new_dir = new
+    ctx.current_version = "0.8.5"
+    ctx.new_version = "0.8.6"
+    ctx.extra["build_python"] = "build-python"
+
+    seen = []
+    monkeypatch.setattr(steps.BuildRelease, "run", lambda self, c: seen.append("build"))
+
+    def fake_backup(self, c):
+        c.backup_dir = lay.backups / "mock"
+        seen.append("backup")
+
+    monkeypatch.setattr(steps.BackupUserData, "run", fake_backup)
+    monkeypatch.setattr(steps.BackupAppFolder, "run", lambda self, c: seen.append("app-backup"))
+    monkeypatch.setattr(steps.CarryOverUserFiles, "run", lambda self, c: seen.append("carry"))
+
+    steps.ParallelBackupAndBuild().run(ctx)
+    assert set(seen) == {"backup", "app-backup", "carry", "build"}
+
+
+def test_build_webui_reuses_dist_when_sources_unchanged(tmp_path):
+    lay = _layout(tmp_path)
+    old = _release(lay.releases / "old", "0.8.5")
+    new = _release(lay.releases / "new", "0.8.6")
+    for rel in (old, new):
+        (rel / "webui" / "src").mkdir(parents=True)
+        (rel / "webui" / "package.json").write_text('{"name":"webui"}', encoding="utf-8")
+        (rel / "webui" / "src" / "App.tsx").write_text("export default () => null;", encoding="utf-8")
+    (old / "webui" / "dist").mkdir(parents=True)
+    (old / "webui" / "dist" / "index.html").write_text("<html>cached</html>", encoding="utf-8")
+
+    ctx = _ctx(lay)
+    ctx.current_dir = old
+    ctx.new_dir = new
+    steps.BuildRelease()._build_webui(ctx)
+    assert (new / "webui" / "dist" / "index.html").read_text(encoding="utf-8") == "<html>cached</html>"

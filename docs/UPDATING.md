@@ -211,14 +211,17 @@ flowchart TD
                     find current version, service running?
  2 fetch            download/copy new source → releases/<version>-<time>/
  3 handoff          if the new version ships a newer updater, it takes over
- 4 backup data      ~/.myclaw + .env + data/ → backups/<time>-<from>-to-<to>/  (mode 700)
- 5 backup program   program code/web UI/.env and release-local files by default
+ 4–7 backup & build (in parallel when non-interactive)
+   - backup data    ~/.myclaw + .env + data/ → backups/<time>-<from>-to-<to>/  (mode 700)
+                    excludes models/ and bin/ (preserved in-place across restores)
+   - backup program program code/web UI/.env and release-local files by default
                     (the rebuildable venv is omitted; full backup is opt-in)
                     → app-folder.tar.gz + an inventory of archived files
- 6 carry-over       copy .env and data/ into the new release
- 7 build            new venv, hash-locked core, `pip install --no-deps -e`,
-                    your extra packages, reassert core lock, `pip check`, web UI
-                    (Node.js ^20.19.0, ^22.13.0 or >=24.0.0; downloads Node 22 if missing)
+   - carry-over     copy .env and data/ into the new release
+   - build          new venv (`uv` when available, else `pip`), hash-locked core,
+                    `pip install --no-deps -e`, extra packages, `pip check`,
+                    concurrently with web UI (reuses `dist/` if sources unchanged,
+                    or builds with Node.js ^20.19.0, ^22.13.0 or >=24.0.0)
  8 verify           imports, load YOUR config with the new code, `zensynora --help`
  9 stop service     systemd `myclaw` (only if it was running)
 10 migrate          versioned data migrations (see below)
@@ -243,17 +246,30 @@ compressed), so they are kept for the last two updates; data backups follow
 `zensynora backup`, the Web UI) are never pruned automatically.
 
 **How the data backup works (updater protocol 7).** ZenSynora may still be
-running while step 4 copies `~/.myclaw`, so databases are copied with
+running while the backup copies `~/.myclaw`, so databases are copied with
 SQLite's online-backup API (a consistent copy that already includes the
 `-wal` file) and files that change or disappear meanwhile don't stop the
-update. Only the regenerable folders at the top of `~/.myclaw` (`logs`,
-`task_logs`, `semantic_cache`, `sandbox`, `benchmarks`) are left out; a
-folder with one of those names inside your knowledge base is backed up. The
-backup is written to `<name>.partial` and renamed only after it has been
-verified, so a failed or interrupted backup never looks usable; the next
-update removes such leftovers. The data is compressed faster (gzip level 3)
-and its checksum is computed while writing, which makes this step several
-times faster on large knowledge bases.
+update. Regenerable or bulky folders at the top of `~/.myclaw` (`logs`,
+`task_logs`, `semantic_cache`, `sandbox`, `benchmarks`, `models`, `bin`) are
+excluded from the archive and preserved in-place across restores; a folder
+with one of those names inside your knowledge base is still backed up.
+
+To keep updates fast on both Linux and Windows:
+- **Multi-core compression**: uses `pigz` when available on `PATH`, falling back
+  to Python `gzip` (`COMPRESS_LEVEL = 1`).
+- **Incremental SQLite snapshot cache**: unchanged SQLite databases without
+  active `-wal`/`-journal` sidecars reuse cached snapshots in `<base>/cache/sqlite`
+  (hardlinked via `os.link` with `shutil.copy2` fallback) instead of re-running
+  `sqlite3.backup()`.
+- **Single-pass hashing + O(1) verification**: the SHA-256 checksum is computed
+  while writing, followed by `fsync` and a byte-size verification check
+  (avoiding a second multi-GB disk read); full SHA-256 verification still runs
+  before any `restore`.
+- **Parallel backup & build**: non-interactive updates run data/app backups
+  concurrently with `CarryOverUserFiles` and `BuildRelease` (which itself runs
+  Python `venv`/`uv` installation and the Web UI build in parallel).
+- The backup is written to `<name>.partial` and renamed only after completion,
+  so a failed or interrupted backup never looks usable.
 
 ## Requirements checked by the update (2026-10-21)
 

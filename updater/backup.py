@@ -9,6 +9,7 @@ import logging
 import os
 import shutil
 import sqlite3
+import subprocess
 import tarfile
 import time
 from pathlib import Path
@@ -21,7 +22,12 @@ log = logging.getLogger("zensynora.updater")
 # Regenerable or bulky folders that do not need to survive an update. Only
 # skipped at the top of the data folder: a restore replaces the whole folder,
 # so a user's own "logs" folder inside knowledge/ must stay in the backup.
-EXCLUDE_DIRS = {"semantic_cache", "task_logs", "logs", "sandbox", "__pycache__", "benchmarks"}
+# ``models`` and ``bin`` hold multi-GB local LLMs / fastembed / llama.cpp
+# binaries and are preserved in-place across restores.
+EXCLUDE_DIRS = {
+    "semantic_cache", "task_logs", "logs", "sandbox", "__pycache__", "benchmarks",
+    "models", "bin",
+}
 _SKIP_EVERYWHERE = {"__pycache__"}
 # SQLite side files: the database is copied with SQLite's online-backup API
 # (a consistent copy that already contains them).
@@ -84,14 +90,45 @@ def _snapshot_sqlite(src: Path, dst: Path) -> None:
         s.close()
 
 
+def _link_or_copy(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists():
+        dst.unlink()
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+
+
 class _Archiver:
     """Writes one tree into a tar, tolerating a live data folder."""
 
-    def __init__(self, tar: tarfile.TarFile, scratch: Path):
+    def __init__(self, tar: tarfile.TarFile, scratch: Path, sqlite_cache_dir: Optional[Path] = None):
         self.tar = tar
         self.scratch = scratch
+        self.sqlite_cache_dir = sqlite_cache_dir
         self.files = 0
         self.vanished = 0
+        self.sqlite_cache_hits = 0
+        self._cache_index: Dict[str, List[int]] = {}
+        self._cache_dirty = False
+        if self.sqlite_cache_dir is not None:
+            self.sqlite_cache_dir.mkdir(parents=True, exist_ok=True)
+            idx = self.sqlite_cache_dir / "index.json"
+            try:
+                raw = json.loads(idx.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    self._cache_index = raw
+            except (OSError, ValueError):
+                self._cache_index = {}
+
+    def save_cache_index(self) -> None:
+        if self.sqlite_cache_dir is None or not self._cache_dirty:
+            return
+        idx = self.sqlite_cache_dir / "index.json"
+        tmp = idx.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self._cache_index), encoding="utf-8")
+        os.replace(tmp, idx)
 
     def add_tree(self, root: Path, arc_root: str, top_level_skip: frozenset = frozenset()) -> None:
         self.add_path(root, arc_root)
@@ -147,6 +184,31 @@ class _Archiver:
 
     def _add_sqlite(self, path: Path, arcname: str) -> bool:
         snap = self.scratch / f"db-{self.files}.sqlite"
+        cached_file: Optional[Path] = None
+        cache_key = arcname
+        st: Optional[os.stat_result] = None
+        has_active_sidecar = any(
+            (path.with_name(path.name + s)).exists() and (path.with_name(path.name + s)).stat().st_size > 0
+            for s in _SQLITE_SIDE
+        )
+        if self.sqlite_cache_dir is not None and not has_active_sidecar:
+            digest = hashlib.sha256(cache_key.encode("utf-8")).hexdigest()[:16]
+            cached_file = self.sqlite_cache_dir / f"{digest}.sqlite"
+            try:
+                st = path.stat()
+                prev = self._cache_index.get(cache_key)
+                if prev == [st.st_size, st.st_mtime_ns] and cached_file.is_file():
+                    self.sqlite_cache_hits += 1
+                    info = self.tar.gettarinfo(str(cached_file), arcname)
+                    info.mode, info.mtime = st.st_mode & 0o7777, st.st_mtime
+                    info.uid, info.gid = st.st_uid, st.st_gid
+                    with open(cached_file, "rb") as f:
+                        self.tar.addfile(info, f)
+                    self.files += 1
+                    return True
+            except OSError:
+                st = None
+
         try:
             _snapshot_sqlite(path, snap)
             st = path.stat()
@@ -155,6 +217,13 @@ class _Archiver:
             snap.unlink(missing_ok=True)
             return False
         try:
+            if cached_file is not None and not has_active_sidecar:
+                try:
+                    _link_or_copy(snap, cached_file)
+                    self._cache_index[cache_key] = [st.st_size, st.st_mtime_ns]
+                    self._cache_dirty = True
+                except OSError:
+                    pass
             info = self.tar.gettarinfo(str(snap), arcname)
             info.mode, info.mtime = st.st_mode & 0o7777, st.st_mtime
             info.uid, info.gid = st.st_uid, st.st_gid
@@ -166,19 +235,64 @@ class _Archiver:
         return True
 
 
-def _write_archive(archive: Path, scratch: Path, fill) -> Dict:
-    """Write ``archive`` via ``fill(_Archiver)``; returns sha256/bytes of the file."""
+def _write_archive(
+    archive: Path,
+    scratch: Path,
+    fill,
+    sqlite_cache_dir: Optional[Path] = None,
+) -> Dict:
+    """Write ``archive`` via ``fill(_Archiver)``; returns sha256/bytes/entries/compression."""
+    pigz = shutil.which("pigz")
+    compression = "gzip"
     with open(archive, "wb") as raw:
         with _HashingWriter(raw) as out:
-            with tarfile.open(fileobj=out, mode="w:gz", compresslevel=COMPRESS_LEVEL) as tar:
-                arch = _Archiver(tar, scratch)
-                fill(arch)
+            if pigz:
+                compression = "pigz"
+                proc = subprocess.Popen(
+                    [pigz, f"-{COMPRESS_LEVEL}", "-c"],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                )
+                assert proc.stdin is not None and proc.stdout is not None
+                import threading
+
+                def _pump() -> None:
+                    while True:
+                        chunk = proc.stdout.read(1 << 16)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+
+                t = threading.Thread(target=_pump, daemon=True)
+                t.start()
+                try:
+                    with tarfile.open(fileobj=proc.stdin, mode="w|") as tar:
+                        arch = _Archiver(tar, scratch, sqlite_cache_dir=sqlite_cache_dir)
+                        fill(arch)
+                        arch.save_cache_index()
+                finally:
+                    proc.stdin.close()
+                    t.join()
+                    rc = proc.wait()
+                if rc != 0:
+                    raise RuntimeError(f"pigz exited with status {rc}")
+            else:
+                with tarfile.open(fileobj=out, mode="w:gz", compresslevel=COMPRESS_LEVEL) as tar:
+                    arch = _Archiver(tar, scratch, sqlite_cache_dir=sqlite_cache_dir)
+                    fill(arch)
+                    arch.save_cache_index()
         raw.flush()
         os.fsync(raw.fileno())
     os.chmod(archive, 0o600)
     if arch.vanished:
         log.info("  %d file(s) disappeared while backing up (temporary files) — skipped", arch.vanished)
-    return {"sha256": out.sha.hexdigest(), "bytes": out.size, "entries": arch.files}
+    return {
+        "sha256": out.sha.hexdigest(),
+        "bytes": out.size,
+        "entries": arch.files,
+        "compression": compression,
+        "sqlite_cache_hits": arch.sqlite_cache_hits,
+    }
 
 
 def _unique_dir(parent: Path, name: str) -> Path:
@@ -215,12 +329,17 @@ def create_backup(
         manifest.update(extra_manifest)
     scratch = work / ".scratch"
     scratch.mkdir()
+    sqlite_cache = layout.base / "cache" / "sqlite"
     try:
         if layout.data_dir.exists():
             name = "user-data.tar.gz"
-            info = _write_archive(work / name, scratch, lambda a: a.add_tree(
-                layout.data_dir, layout.data_dir.name, frozenset(EXCLUDE_DIRS)))
-            _verify_archive(work / name, info["sha256"])
+            info = _write_archive(
+                work / name,
+                scratch,
+                lambda a: a.add_tree(layout.data_dir, layout.data_dir.name, frozenset(EXCLUDE_DIRS)),
+                sqlite_cache_dir=sqlite_cache,
+            )
+            _verify_archive(work / name, expected_bytes=info["bytes"])
             manifest["files"][name] = info
         else:
             log.info("  no user data at %s yet — nothing to back up", layout.data_dir)
@@ -251,8 +370,14 @@ def create_backup(
     return bdir
 
 
-def _verify_archive(archive: Path, expected_sha256: Optional[str] = None) -> None:
-    """Verify the bytes written and flushed to disk without decompressing again."""
+def _verify_archive(
+    archive: Path,
+    expected_sha256: Optional[str] = None,
+    expected_bytes: Optional[int] = None,
+) -> None:
+    """Verify the flushed archive size in O(1), or full SHA-256 when ``expected_sha256`` is given."""
+    if expected_bytes is not None and archive.stat().st_size != expected_bytes:
+        raise RuntimeError(f"Backup archive {archive} failed verification (size mismatch)")
     if expected_sha256 and _sha256(archive) != expected_sha256:
         raise RuntimeError(f"Backup archive {archive} failed verification (checksum mismatch)")
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import concurrent.futures
+import hashlib
 import json
 import logging
 import os
@@ -14,12 +16,12 @@ import time
 import urllib.request
 import zipfile
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from . import UPDATER_PROTOCOL, app_backup
 from .backup import RELEASE_USER_FILES, _safe_extract, create_backup, ensure_user_data, restore_backup
 from .layout import read_version, version_tuple
-from .pipeline import Context, Handoff, NothingToDo, Step, UpdateError, clean_env, sh
+from .pipeline import Context, Handoff, NothingToDo, Step, UpdateError, _safe_rollback, clean_env, sh
 
 log = logging.getLogger("zensynora.updater")
 
@@ -40,15 +42,27 @@ def build_python() -> str:
     return getattr(sys, "_base_executable", sys.executable)
 
 
-def check_venv_support(py: str, ver: str) -> None:
+def _venv_bin(release: Path, name: str) -> Path:
+    sub = "Scripts" if os.name == "nt" else "bin"
+    exe = f"{name}.exe" if os.name == "nt" and not name.endswith(".exe") else name
+    return release / "venv" / sub / exe
+
+
+def check_venv_support(py: str, ver: str, fast: bool = False) -> None:
     """Fail early (before any download) when Python cannot make a venv with pip.
 
     Debian/Ubuntu ship venv/ensurepip as a separate package (python3.X-venv);
     without it the build step failed half-way with a long pip/ensurepip error.
     """
+    if fast:
+        r = sh([py, "-c", "import venv, ensurepip"], check=False, timeout=30)
+        if r.returncode == 0:
+            return
     with tempfile.TemporaryDirectory() as tmp:
-        r = sh([py, "-m", "venv", Path(tmp) / "v"], check=False, timeout=300)
-        pip_ok = r.returncode == 0 and (Path(tmp) / "v" / "bin" / "pip").exists()
+        vdir = Path(tmp) / "v"
+        r = sh([py, "-m", "venv", vdir], check=False, timeout=300)
+        pip_bin = vdir / ("Scripts" if os.name == "nt" else "bin") / ("pip.exe" if os.name == "nt" else "pip")
+        pip_ok = r.returncode == 0 and pip_bin.exists()
     if not pip_ok:
         raise UpdateError(
             f"Python {ver} cannot create virtual environments with pip. Install the venv package "
@@ -57,7 +71,7 @@ def check_venv_support(py: str, ver: str) -> None:
 
 
 def venv_python(release: Path) -> Path:
-    return release / "venv" / "bin" / "python"
+    return _venv_bin(release, "python")
 
 
 # ── 1. Preflight ─────────────────────────────────────────────────────────────
@@ -86,7 +100,7 @@ class Preflight(Step):
         ver = sh([py, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"]).stdout.strip()
         if version_tuple(ver) < version_tuple("3.11.5"):
             raise UpdateError(f"Python {ver} found; ZenSynora needs 3.11.5 or newer.")
-        check_venv_support(py, ver)
+        check_venv_support(py, ver, fast=venv_python(cur).exists())
         ctx.extra["build_python"] = py
 
         free = shutil.disk_usage(lay.base).free
@@ -345,34 +359,66 @@ def optional_specs(release_dir: Path) -> Dict[str, str]:
     return out
 
 
+def _tree_digest(root: Path, names: tuple[str, ...]) -> str:
+    """Fast content digest of selected files/dirs under *root*."""
+    h = hashlib.sha256()
+    for name in names:
+        p = root / name
+        if p.is_file():
+            h.update(name.encode("utf-8"))
+            h.update(p.read_bytes())
+        elif p.is_dir():
+            for dp, dns, fns in os.walk(p):
+                dns[:] = sorted(d for d in dns if d not in ("node_modules", "dist", ".git"))
+                for fn in sorted(fns):
+                    fp = Path(dp) / fn
+                    h.update(fp.relative_to(root).as_posix().encode("utf-8"))
+                    h.update(fp.read_bytes())
+    return h.hexdigest()
+
+
 # ── 5. Build: venv, Python packages, web UI ──────────────────────────────────
 class BuildRelease(Step):
     name = "build"
     description = "Installing the new version side by side (old one keeps working)"
 
     def run(self, ctx: Context) -> None:
+        if ctx.opts.skip_webui:
+            self._build_python(ctx)
+            return
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            py_fut = pool.submit(self._build_python, ctx)
+            ui_fut = pool.submit(self._build_webui, ctx)
+            py_fut.result()
+            ui_fut.result()
+
+    def _build_python(self, ctx: Context) -> None:
         new = ctx.new_dir
         py = ctx.extra.get("build_python") or build_python()
-        sh([py, "-m", "venv", new / "venv"])
+        uv = shutil.which("uv") if os.environ.get("ZENSYNORA_NO_UV") != "1" else None
+        if uv:
+            sh([uv, "venv", "--python", py, new / "venv"])
+        else:
+            sh([py, "-m", "venv", new / "venv"])
         vpy = venv_python(new)
         pip = [vpy, "-m", "pip", "--disable-pip-version-check"]
-        sh(pip + ["install", "--quiet", "--upgrade", "pip", "setuptools", "wheel"])
+        if not uv:
+            sh(pip + ["install", "--quiet", "--upgrade", "pip", "setuptools", "wheel"])
         log.info("  installing Python packages (can take a few minutes)…")
         lock = new / "requirements-lock.txt"
-        locked_install = pip + ["install", "--quiet", "--require-hashes", "-r", lock]
+        installer = [uv, "pip", "install", "--python", vpy, "--quiet"] if uv else pip + ["install", "--quiet"]
+        locked_install = installer + ["--require-hashes", "-r", lock]
         if lock.is_file():
             sh(locked_install, timeout=3600)
-            sh(pip + ["install", "--quiet", "--no-deps", "-e", new], timeout=3600)
+            sh(installer + ["--no-deps", "-e", new], timeout=3600)
         else:
             log.info("  this older release has no core lock; resolving its declared dependencies")
-            sh(pip + ["install", "--quiet", "-r", new / "requirements.txt", "-e", new], timeout=3600)
+            sh(installer + ["-r", new / "requirements.txt", "-e", new], timeout=3600)
         restored = self._keep_optional_packages(ctx, pip)
         if lock.is_file() and restored:
             # Restoring extras may resolve different core versions.
             sh(locked_install, timeout=3600)
         sh(pip + ["check"])
-        if not ctx.opts.skip_webui:
-            self._build_webui(ctx)
 
     def _keep_optional_packages(self, ctx: Context, pip: List) -> bool:
         """Re-install extras the user added to the old venv (anthropic, playwright…)."""
@@ -413,16 +459,33 @@ class BuildRelease(Step):
         webui = ctx.new_dir / "webui"
         if not (webui / "package.json").exists():
             return
+        old_webui = ctx.current_dir / "webui"
+        old_dist = old_webui / "dist"
+        ui_inputs = ("package.json", "package-lock.json", "index.html", "tsconfig.json",
+                     "tsconfig.app.json", "tsconfig.node.json", "vite.config.ts", "src", "public")
+        if (old_dist / "index.html").exists() and (old_webui / "package.json").exists():
+            try:
+                if _tree_digest(old_webui, ui_inputs) == _tree_digest(webui, ui_inputs):
+                    log.info("  web UI sources unchanged — reusing previous build")
+                    if (webui / "dist").exists():
+                        shutil.rmtree(webui / "dist")
+                    shutil.copytree(old_dist, webui / "dist")
+                    return
+            except OSError:
+                pass
         # Find Node.js accepted by the locked dependencies, or download
         # Node 22 into BASE/node (no sudo); never silently reuse the old Web UI.
         bin_dir, why = ensure_node(ctx.layout.base,
                                    allow_download=os.environ.get("ZENSYNORA_NO_NODE_DOWNLOAD") != "1")
         if bin_dir is not None:
-            npm = str(bin_dir / "npm")
+            npm = str(bin_dir / ("npm.cmd" if os.name == "nt" else "npm"))
             env = node_env(bin_dir, clean_env())
+            npm_cache = ctx.layout.base / "cache" / "npm"
+            npm_cache.mkdir(parents=True, exist_ok=True)
             log.info("  building the web UI with Node.js from %s…", bin_dir)
             install = [npm, "ci"] if (webui / "package-lock.json").exists() else [npm, "install"]
-            r = sh(install + ["--no-fund", "--no-audit"], cwd=webui, env=env, check=False, timeout=1800)
+            r = sh(install + ["--prefer-offline", "--cache", str(npm_cache), "--no-fund", "--no-audit"],
+                   cwd=webui, env=env, check=False, timeout=1800)
             if r.returncode == 0:
                 r = sh([npm, "run", "build"], cwd=webui, env=env, check=False, timeout=900)
             if r.returncode == 0 and (webui / "dist" / "index.html").exists():
@@ -433,7 +496,6 @@ class BuildRelease(Step):
         else:
             ctx.note(f"{why}; reusing the previous web UI build. "
                      "Install Node.js 22 (https://nodejs.org) and update again.")
-        old_dist = ctx.current_dir / "webui" / "dist"
         if old_dist.exists() and not (webui / "dist").exists():
             shutil.copytree(old_dist, webui / "dist")
 
@@ -474,8 +536,8 @@ class VerifyRelease(Step):
             raise UpdateError(f"Self-check imported code from the wrong place:\n{out[-300:]}")
         if f"VERSION {ctx.new_version}" not in out:
             raise UpdateError(f"New release reports an unexpected version:\n{out[-300:]}")
-        cli = ctx.new_dir / "venv" / "bin" / "zensynora"
-        sh([cli, "--help"], cwd=Path("/"), timeout=120)
+        cli = _venv_bin(ctx.new_dir, "zensynora")
+        sh([cli, "--help"], cwd=ctx.new_dir, timeout=120)
         log.info("  imports, config and CLI OK")
         if ctx.opts.run_tests:
             if sh([vpy, "-c", "import pytest"], check=False).returncode != 0:
@@ -697,15 +759,58 @@ def _is_update_backup(path: Path) -> bool:
     return "-to-" in label
 
 
+class ParallelBackupAndBuild(Step):
+    """Run data/app backups concurrently with CarryOverUserFiles + BuildRelease."""
+
+    name = "backup-and-build"
+    description = "Backing up your data and building the new version in parallel"
+
+    def __init__(self) -> None:
+        self._done: List[Step] = []
+
+    def run(self, ctx: Context) -> None:
+        self._done = []
+        backup_branch = [BackupUserData(), BackupAppFolder()]
+        build_branch = [CarryOverUserFiles(), BuildRelease()]
+
+        def _run_branch(branch: List[Step]) -> List[Step]:
+            ran: List[Step] = []
+            for s in branch:
+                if s.should_run(ctx):
+                    s.run(ctx)
+                    ran.append(s)
+            return ran
+
+        if ctx.opts.interactive:
+            for s in backup_branch + build_branch:
+                if s.should_run(ctx):
+                    s.run(ctx)
+                    self._done.append(s)
+            return
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            f_bak = pool.submit(_run_branch, backup_branch)
+            f_bld = pool.submit(_run_branch, build_branch)
+            errs: List[BaseException] = []
+            for fut in (f_bak, f_bld):
+                try:
+                    self._done.extend(fut.result())
+                except BaseException as exc:
+                    errs.append(exc)
+            if errs:
+                raise errs[0]
+
+    def rollback(self, ctx: Context) -> None:
+        for s in reversed(self._done):
+            _safe_rollback(s, ctx)
+
+
 def default_pipeline() -> List[Step]:
     return [
         Preflight(),
         FetchRelease(),
         HandoffIfNewer(),
-        BackupUserData(),
-        BackupAppFolder(),  # v0.7.1: full program-folder backup, restored on failure
-        CarryOverUserFiles(),
-        BuildRelease(),
+        ParallelBackupAndBuild(),
         VerifyRelease(),
         StopService(),      # stop before touching data so nothing writes during migration
         MigrateUserData(),

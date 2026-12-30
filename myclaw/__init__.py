@@ -21,7 +21,7 @@ Configuration:
 - Thresholds are configurable via TaskThresholdConfig
 - Status updates are printed to console with color coding
 """
-__version__ = "0.8.11a0"
+__version__ = "0.8.12a0"
 __release_stage__ = "ALFA"
 
 import logging

@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.12a0] - 2026-12-30 — ALFA
+
+> **Note:** **ALFA** release.
+
+### Added
+
+- Add **Knowledge Base → Settings** (`KnowledgeSettings.tsx`, gear-and-wrench
+  tab in `KnowledgeView.tsx`, `GET /api/knowledge/settings`,
+  `POST /api/knowledge/settings/ai-select`): view and edit all `KnowledgeConfig`
+  settings with current values, **Load default (safe options)**, and
+  **AI select**.
+
+### Performance
+
+- Speed up managed updates and `~/.myclaw` backups (`updater/backup.py`,
+  `updater/steps.py`, `docs/UPDATING.md`):
+  - Exclude `models/` and `bin/` from `EXCLUDE_DIRS` (preserved in-place on
+    restore).
+  - Replace full-file SHA-256 re-read after `fsync` with O(1) byte-size
+    verification in `create_backup`.
+  - Use multi-core `pigz` when available on `PATH` (falling back to Python
+    `gzip`).
+  - Add an incremental SQLite snapshot cache in `<base>/cache/sqlite`
+    (`os.link` with `shutil.copy2` fallback).
+  - Run `BackupUserData` + `BackupAppFolder` in parallel with
+    `CarryOverUserFiles` + `BuildRelease` (and parallelize Python `venv`/`uv`
+    + Web UI builds, with unchanged `webui/dist` reuse and cross-platform
+    Linux/Windows `venv` support).
+
 ## [0.8.11a0] - 2026-12-27 — ALFA
 
 > **Note:** **ALFA** release.
@@ -3371,7 +3400,8 @@ A comprehensive code optimization initiative implementing 21 performance, reliab
 
 ---
 
-[Unreleased]: https://github.com/adrianx26/zensynora/compare/v0.8.11a0...HEAD
+[Unreleased]: https://github.com/adrianx26/zensynora/compare/v0.8.12a0...HEAD
+[0.8.12a0]: https://github.com/adrianx26/zensynora/compare/v0.8.11a0...v0.8.12a0
 [0.8.11a0]: https://github.com/adrianx26/zensynora/compare/v0.8.10...v0.8.11a0
 [0.8.10]: https://github.com/adrianx26/zensynora/compare/v0.8.9...v0.8.10
 [0.8.9]: https://github.com/adrianx26/zensynora/compare/v0.8.8...v0.8.9
