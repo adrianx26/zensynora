@@ -33,7 +33,8 @@ itself, so a failure at any point leaves the previous working release active.
 #   that change or vanish), written atomically (.partial) and pruned when
 #   interrupted; user folders named like caches kept; faster (gzip 3, one read);
 #   one program-folder walk; one pip run for requirements + package.
-UPDATER_PROTOCOL = 7
+# 8: parallel backup & build, pigz/sqlite-cache/O(1) backup verify, uv venv --seed.
+UPDATER_PROTOCOL = 8
 
 DEFAULT_REPO = "adrianx26/zensynora"
 DEFAULT_REF = "main"

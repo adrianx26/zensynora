@@ -397,7 +397,7 @@ class BuildRelease(Step):
         py = ctx.extra.get("build_python") or build_python()
         uv = shutil.which("uv") if os.environ.get("ZENSYNORA_NO_UV") != "1" else None
         if uv:
-            sh([uv, "venv", "--python", py, new / "venv"])
+            sh([uv, "venv", "--seed", "--python", py, new / "venv"])
         else:
             sh([py, "-m", "venv", new / "venv"])
         vpy = venv_python(new)

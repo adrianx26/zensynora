@@ -669,3 +669,24 @@ def test_build_webui_reuses_dist_when_sources_unchanged(tmp_path):
     ctx.new_dir = new
     steps.BuildRelease()._build_webui(ctx)
     assert (new / "webui" / "dist" / "index.html").read_text(encoding="utf-8") == "<html>cached</html>"
+
+
+def test_build_python_uses_seed_with_uv(tmp_path, monkeypatch):
+    lay = _layout(tmp_path)
+    ctx = _ctx(lay, skip_webui=True)
+    ctx.current_dir = _release(lay.releases / "old", "0.8.11a0")
+    ctx.new_dir = _release(lay.releases / "new", "0.8.12a0")
+    (ctx.new_dir / "requirements-lock.txt").write_text("locked\n", encoding="utf-8")
+    ctx.extra["build_python"] = "build-python"
+
+    calls = []
+    monkeypatch.setattr(steps.shutil, "which", lambda name: "/usr/bin/uv" if name == "uv" else None)
+    monkeypatch.delenv("ZENSYNORA_NO_UV", raising=False)
+    monkeypatch.setattr(steps, "sh", lambda cmd, **kw: (
+        calls.append([str(c) for c in cmd]),
+        subprocess.CompletedProcess(cmd, 0, stdout="", stderr=""),
+    )[1])
+    monkeypatch.setattr(steps.BuildRelease, "_keep_optional_packages", lambda *args: False)
+
+    steps.BuildRelease().run(ctx)
+    assert calls[0][:3] == ["/usr/bin/uv", "venv", "--seed"]
