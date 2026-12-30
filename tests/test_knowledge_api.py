@@ -258,3 +258,42 @@ def test_paginated_graph_uses_index_without_reparsing_markdown(client, monkeypat
     assert {node["id"] for node in data["nodes"]} >= {"python", "pip", "lonely"}
     assert data["stats"]["notes"] == 3
     assert data["facets_partial"] is True
+
+
+def test_knowledge_settings_get_and_ai_select(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    kdir = tmp_path / ".myclaw" / "knowledge" / "default"
+    kdir.mkdir(parents=True)
+
+    from myclaw.web import knowledge_tuning_api
+
+    app = FastAPI()
+    app.include_router(knowledge_tuning_api.router)
+    c = TestClient(app)
+
+    res = c.get("/api/knowledge/settings")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert "settings" in body and "defaults" in body and "providers" in body
+    assert body["defaults"]["hub_degree"] == 25
+    assert body["defaults"]["decision_mode"] == "rules"
+
+    async def fake_complete(_config, _messages):
+        return (
+            '{"summary": "Small base; keep decay off and raise hub_degree.", '
+            '"settings": {"hub_degree": 40, "knowledge_dir": "/tmp/evil", '
+            '"decision_mode": "cloud", "evaluate_batch": 9999}, '
+            '"why": {"hub_degree": "Allow slightly larger hubs."}}',
+            None,
+            None,
+        )
+
+    monkeypatch.setattr("myclaw.provider.complete_with_fallback", fake_complete)
+    ai_res = c.post("/api/knowledge/settings/ai-select", headers={"X-ZenSynora-UI": "1"})
+    assert ai_res.status_code == 200, ai_res.text
+    ai_body = ai_res.json()
+    assert ai_body["settings"] == {"hub_degree": 40}
+    assert ai_body["why"] == {"hub_degree": "Allow slightly larger hubs."}
+    assert "decision_mode" in ai_body["rejected"]
+    assert "evaluate_batch" in ai_body["rejected"]
+    assert "knowledge_dir" not in ai_body["settings"]

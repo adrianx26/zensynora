@@ -299,3 +299,31 @@ async def duplicates_merge_identical(req: DryRun, base: str | None = None):
     from myclaw.knowledge.quality import merge_identical
 
     return await asyncio.to_thread(merge_identical, _base(base), req.dry_run)
+
+
+# ── knowledge base settings (all KnowledgeConfig fields) ────────────────────
+@router.get("/api/knowledge/settings", dependencies=guard)
+async def knowledge_settings_get():
+    from myclaw.config import KnowledgeConfig, load_config
+    from myclaw.provider import provider_names
+
+    def run() -> Dict[str, Any]:
+        cfg = load_config(force_reload=True)
+        return {
+            "settings": cfg.knowledge.model_dump(mode="json"),
+            "defaults": KnowledgeConfig().model_dump(mode="json"),
+            "providers": provider_names(cfg),
+        }
+
+    return await asyncio.to_thread(run)
+
+
+@router.post("/api/knowledge/settings/ai-select", dependencies=guard)
+async def knowledge_settings_ai_select(base: str | None = None):
+    from myclaw.config import load_config
+    from myclaw.knowledge import tuning
+
+    try:
+        return await tuning.ai_select_settings(load_config(), _base(base))
+    except tuning.AIUnavailable as e:
+        raise _bad(e, 503) from e

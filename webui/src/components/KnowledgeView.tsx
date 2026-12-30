@@ -11,12 +11,22 @@ import { SemanticCard } from './KnowledgeSemantic';
 import { useSemanticStatus } from '../knowledgeSemantic';
 import { useAutoClear } from '../notice';
 
+const GearWrenchIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+    <circle cx="9" cy="14" r="2.6" />
+    <path d="M9 9.2v1.2M9 17.6v1.2M4.2 14h1.2M12.6 14h1.2M5.6 10.6l.9.9M11.5 16.5l.9.9M12.4 10.6l-.9.9M6.5 16.5l-.9.9" />
+    <path d="M14.7 6.3a4 4 0 0 0 5 5l-6.2 6.2a1.4 1.4 0 1 1-2-2l6.2-6.2a4 4 0 0 0-3-3Z" />
+  </svg>
+);
+
 const KnowledgeGraph = React.lazy(() => import('./KnowledgeGraph'));
 const KnowledgeImport = React.lazy(() => import('./KnowledgeImport'));
 const KnowledgeDistilled = React.lazy(() => import('./KnowledgeDistilled'));
 const KnowledgeOverview = React.lazy(() => import('./KnowledgeOverview'));
 const KnowledgeUsage = React.lazy(() => import('./KnowledgeUsage'));
 const KnowledgeTune = React.lazy(() => import('./KnowledgeTune'));
+const KnowledgeSettings = React.lazy(() => import('./KnowledgeSettings'));
 const KnowledgeAIResolve = React.lazy(() => import('./KnowledgeAIResolve'));
 const KnowledgeEvaluate = React.lazy(() => import('./KnowledgeEvaluate'));
 const NoteUsageLine = React.lazy(() =>
@@ -52,7 +62,7 @@ interface NoteDetail {
   conflicts?: Conflict[]; // 2026-10-24 (KB phase 2)
 }
 
-type Tab = 'overview' | 'graph' | 'notes' | 'tags' | 'distilled' | 'usage' | 'tune';
+type Tab = 'overview' | 'graph' | 'notes' | 'tags' | 'distilled' | 'usage' | 'tune' | 'settings';
 type ColorBy = 'group' | 'tag' | 'links' | 'none';
 
 // Categorical palette (works on the dark and light themes).
@@ -582,9 +592,13 @@ const KnowledgeView: React.FC = () => {
         </span>
         {query.trim() && searchNote && <span className="muted small" role="status">{searchNote}</span>}
         <div className="kb-tabs" role="tablist">
-          {(['overview', 'graph', 'notes', 'tags', 'distilled', 'usage', 'tune'] as Tab[]).map(t => (
-            <button key={t} role="tab" aria-selected={tab === t} className={`settings-tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>
-              {t === 'overview' ? 'Overview' : t === 'graph' ? 'Graph' : t === 'notes' ? 'Notes' : t === 'tags' ? 'Tags & types' : t === 'distilled' ? 'Distilled' : t === 'usage' ? 'Usage' : 'Tune'}
+          {(['overview', 'graph', 'notes', 'tags', 'distilled', 'usage', 'tune', 'settings'] as Tab[]).map(t => (
+            <button key={t} role="tab" aria-selected={tab === t} className={`settings-tab ${tab === t ? 'active' : ''}`}
+              onClick={() => setTab(t)}
+              title={t === 'settings' ? 'Knowledge base settings' : undefined}
+              style={t === 'settings' ? { display: 'inline-flex', alignItems: 'center', gap: '6px' } : undefined}>
+              {t === 'settings' && <GearWrenchIcon size={14} />}
+              {t === 'overview' ? 'Overview' : t === 'graph' ? 'Graph' : t === 'notes' ? 'Notes' : t === 'tags' ? 'Tags & types' : t === 'distilled' ? 'Distilled' : t === 'usage' ? 'Usage' : t === 'tune' ? 'Tune' : 'Settings'}
             </button>
           ))}
         </div>
@@ -838,6 +852,10 @@ const KnowledgeView: React.FC = () => {
             // 2026-11-11: thresholds, decay, embedding model, relevance test, relations
             <KnowledgeTune key={base} base={base} onChanged={() => { void refreshVisibleGraphData(); semantic.refresh(); }}
               onOpenNote={p => { setCreating(null); setSide(null); select(p); }} />
+          )}
+
+          {tab === 'settings' && (
+            <KnowledgeSettings key={base} base={base} onChanged={() => { void refreshVisibleGraphData(); semantic.refresh(); }} />
           )}
 
           {tab === 'tags' && data && (
