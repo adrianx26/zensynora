@@ -80,7 +80,7 @@ def normalize_note_input(
     observations: Sequence[Any] = (),
     relations: Sequence[Any] = (),
     strict: bool,
-    max_facts: int = MAX_FACTS,
+    max_facts: int | None = None,
     max_relations: int = MAX_RELATIONS,
 ) -> NormalizedNote:
     """Validate or safely normalize a note before it reaches storage.
@@ -89,6 +89,12 @@ def normalize_note_input(
     discarded. Non-strict mode preserves the established extraction behavior:
     model output is normalized and capped, rather than failing the extraction.
     """
+    if max_facts is None:
+        try:
+            from ..config import load_config
+            max_facts = int(getattr(load_config().knowledge, "max_facts_per_note", MAX_FACTS) or MAX_FACTS)
+        except Exception:
+            max_facts = MAX_FACTS
     clean_title = _bounded("title", title, MAX_TITLE_CHARS, strict=strict)
     clean_content = _bounded("content", content, MAX_CONTENT_BYTES, strict=strict, unit="bytes")
     if not clean_title:

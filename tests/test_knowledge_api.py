@@ -274,9 +274,13 @@ def test_knowledge_settings_get_and_ai_select(tmp_path, monkeypatch):
     res = c.get("/api/knowledge/settings")
     assert res.status_code == 200, res.text
     body = res.json()
-    assert "settings" in body and "defaults" in body and "providers" in body
+    assert "settings" in body and "defaults" in body and "providers" in body and "stats" in body
+    assert set(body["stats"]) == {"notes", "facts", "distilled_facts"}
     assert body["defaults"]["hub_degree"] == 25
     assert body["defaults"]["decision_mode"] == "rules"
+    assert body["defaults"]["max_facts_total"] == 50_000
+    assert body["defaults"]["max_notes_per_run"] == 5_000
+    assert body["defaults"]["max_facts_per_note"] == 10
 
     async def fake_complete(_config, _messages):
         return (

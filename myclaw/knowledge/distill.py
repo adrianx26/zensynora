@@ -1281,11 +1281,16 @@ def _finalise_facts(conn: sqlite3.Connection, now: datetime, emb: Any,
     if rows:
         _write(conn, save)
     # bounded: keep the most confident facts (ties: by key — the same however built)
+    try:
+        from ..config import load_config
+        max_facts_total = int(getattr(load_config().knowledge, "max_facts_total", MAX_FACTS_TOTAL) or MAX_FACTS_TOTAL)
+    except Exception:
+        max_facts_total = MAX_FACTS_TOTAL
     n = conn.execute("SELECT COUNT(*) FROM distilled_facts").fetchone()[0]
-    if n > MAX_FACTS_TOTAL:
+    if n > max_facts_total:
         extra = [r[0] for r in conn.execute(
             "SELECT id FROM distilled_facts ORDER BY confidence ASC, fact_key DESC LIMIT ?",
-            (n - MAX_FACTS_TOTAL,))]
+            (n - max_facts_total,))]
 
         def trim() -> None:
             for part in _chunks(extra):
@@ -1737,7 +1742,7 @@ def pending_notes(conn: sqlite3.Connection) -> Tuple[List[int], List[str]]:
 
 
 def distill(base: str = "default", db_path: Optional[Path] = None, full: bool = False,
-            budget_seconds: Optional[float] = None, max_notes: int = MAX_NOTES_PER_RUN,
+            budget_seconds: Optional[float] = None, max_notes: Optional[int] = None,
             stop: Optional[Callable[[], bool]] = None, wait_lock: float = 30.0,
             progress: Optional[Callable[[int, int], None]] = None) -> Dict[str, Any]:
     """Distil one knowledge base: L1 for changed notes, then L1 totals, L2 and L3.
@@ -1746,6 +1751,12 @@ def distill(base: str = "default", db_path: Optional[Path] = None, full: bool = 
     step-by-step runs). Bounded by ``max_notes`` per run and ``budget_seconds``
     (the next run continues). Blocking — call it off the event loop.
     """
+    if max_notes is None:
+        try:
+            from ..config import load_config
+            max_notes = int(getattr(load_config().knowledge, "max_notes_per_run", MAX_NOTES_PER_RUN) or MAX_NOTES_PER_RUN)
+        except Exception:
+            max_notes = MAX_NOTES_PER_RUN
     t0 = time.time()
     path = db_path_for(base, db_path, create=True)
     assert path is not None

@@ -1569,6 +1569,50 @@ textarea:focus-visible {
   align-items: center;
   gap: 6px;
 }
+
+/* ── Status Semaphore (STOP / RUN / PROBLEM) ──────────────────────────────── */
+.semaphore {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-border);
+  background: rgba(128, 128, 128, 0.08);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+
+.sem-lights {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.sem-light {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  opacity: 0.22;
+  transition: opacity 0.2s ease, box-shadow 0.2s ease;
+}
+
+.sem-light.red { background: #f85149; }
+.sem-light.amber { background: #d29922; }
+.sem-light.green { background: #3fb950; }
+
+.sem-light.on { opacity: 1; }
+.sem-light.red.on { box-shadow: 0 0 8px #f85149; }
+.sem-light.amber.on { box-shadow: 0 0 8px #d29922; }
+.sem-light.green.on { box-shadow: 0 0 8px #3fb950; }
+
+.semaphore.run { border-color: rgba(63, 185, 80, 0.45); color: #3fb950; }
+.semaphore.stop { border-color: rgba(210, 153, 34, 0.45); color: #d29922; }
+.semaphore.problem { border-color: rgba(248, 81, 73, 0.5); color: #f85149; }
 .ai-resolve .ai-fix { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; line-height: 1.45; }
 
 /* 2026-11-04: AI in the Doctor */
@@ -1634,8 +1678,13 @@ textarea:focus-visible {
 
 /* 2026-11-11: Knowledge → Tune (thresholds, decay, relevance test, relations) */
 .kt { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; padding-right: 4px; min-height: 0; flex: 1; }
+.kt > * { flex-shrink: 0; }
 .kt .settings-card { max-width: none; }
 .kt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; align-items: start; }
+.kbs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; align-items: start; }
+.kbs-grid .field-row { flex-wrap: wrap; }
+.kbs-grid .field-row .field-input { min-width: 0; max-width: 100%; }
+.kbs-grid .link-btn { white-space: nowrap; }
 .kt-field input[type="range"] { flex: 1; min-width: 80px; accent-color: var(--accent-color); }
 .kt-mode { max-width: 460px; }
 .kt-warn { color: #d29922; border-color: #d29922; }

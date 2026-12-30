@@ -653,6 +653,9 @@ class KnowledgeConfig(BaseModel):
     distill: bool = True
     distill_every: int = Field(20, ge=1, le=100000)          # changed notes per background run
     distill_idle_minutes: float = Field(10.0, ge=0.0, le=10080.0)  # … or this long after the last change
+    max_facts_total: int = Field(50_000, ge=100, le=10_000_000)    # distilled facts kept per base
+    max_notes_per_run: int = Field(5_000, ge=10, le=1_000_000)     # max notes processed per distillation run
+    max_facts_per_note: int = Field(10, ge=1, le=1000)             # max facts per note in validation
     # 2026-10-25 (KB phase 6): the Web UI re-indexes note files changed by hand
     # (editor, Obsidian, git pull) within about a second. Off by default.
     watch_files: bool = False

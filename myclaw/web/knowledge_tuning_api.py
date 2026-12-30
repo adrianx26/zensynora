@@ -303,16 +303,34 @@ async def duplicates_merge_identical(req: DryRun, base: str | None = None):
 
 # ── knowledge base settings (all KnowledgeConfig fields) ────────────────────
 @router.get("/api/knowledge/settings", dependencies=guard)
-async def knowledge_settings_get():
+async def knowledge_settings_get(base: str | None = None):
     from myclaw.config import KnowledgeConfig, load_config
+    from myclaw.knowledge.db import KnowledgeDB
     from myclaw.provider import provider_names
+
+    b = _base(base)
 
     def run() -> Dict[str, Any]:
         cfg = load_config(force_reload=True)
+        stats: Dict[str, int] = {"notes": 0, "facts": 0, "distilled_facts": 0}
+        try:
+            with KnowledgeDB(b) as db:
+                stats["notes"] = int(db.conn.execute("SELECT COUNT(*) FROM entities").fetchone()[0])
+                stats["facts"] = int(db.conn.execute("SELECT COUNT(*) FROM observations").fetchone()[0])
+                has_distilled = db.conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='distilled_facts'"
+                ).fetchone()
+                if has_distilled:
+                    stats["distilled_facts"] = int(
+                        db.conn.execute("SELECT COUNT(*) FROM distilled_facts").fetchone()[0]
+                    )
+        except Exception:
+            pass
         return {
             "settings": cfg.knowledge.model_dump(mode="json"),
             "defaults": KnowledgeConfig().model_dump(mode="json"),
             "providers": provider_names(cfg),
+            "stats": stats,
         }
 
     return await asyncio.to_thread(run)

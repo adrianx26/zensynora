@@ -6,10 +6,17 @@ import { useAutoClear } from '../notice';
 
 type KBSettingsMap = Record<string, unknown>;
 
+interface KBStats {
+  notes: number;
+  facts: number;
+  distilled_facts: number;
+}
+
 interface SettingsPayload {
   settings: KBSettingsMap;
   defaults: KBSettingsMap;
   providers: string[];
+  stats?: KBStats;
 }
 
 interface AiSelectResponse {
@@ -61,6 +68,7 @@ const GROUPS: GroupSpec[] = [
       { key: 'detect_conflicts', label: 'Flag contradicting facts', kind: 'bool', help: 'Highlight conflicting facts on notes without altering text.' },
       { key: 'hub_penalty', label: 'Rank hub notes lower in context', kind: 'bool', help: 'Keep heavily linked hub notes ranked lower so specific notes surface first.' },
       { key: 'hub_degree', label: 'Hub link threshold', kind: 'number', min: 1, max: 10000, step: 1, int: true, help: 'A note is treated as a hub above this many links.' },
+      { key: 'max_facts_per_note', label: 'Max facts per note', kind: 'number', min: 1, max: 1000, step: 1, int: true, help: 'Maximum facts allowed per note during strict note validation.' },
     ],
   },
   {
@@ -105,6 +113,8 @@ const GROUPS: GroupSpec[] = [
       { key: 'distill', label: 'Distil facts, scenarios & persona', kind: 'bool', help: 'Local deterministic distillation into facts, scenarios, and profile.' },
       { key: 'distill_every', label: 'Distil after N changed notes', kind: 'number', min: 1, max: 100000, step: 1, int: true },
       { key: 'distill_idle_minutes', label: 'Distil after idle minutes', kind: 'number', min: 0, max: 10080, step: 1, help: '0 = only trigger by changed note count.' },
+      { key: 'max_facts_total', label: 'Max distilled facts per base', kind: 'number', min: 100, max: 10000000, step: 1000, int: true, help: 'Maximum distilled facts kept per knowledge base (lowest confidence trimmed first).' },
+      { key: 'max_notes_per_run', label: 'Max notes per distillation run', kind: 'number', min: 10, max: 1000000, step: 100, int: true, help: 'Notes processed per distillation batch before continuing in the next run.' },
     ],
   },
   {
@@ -184,6 +194,7 @@ const KnowledgeSettings: React.FC<{ base: string; onChanged?: () => void }> = ({
   const [current, setCurrent] = useState<KBSettingsMap | null>(null);
   const [defaults, setDefaults] = useState<KBSettingsMap>({});
   const [providers, setProviders] = useState<string[]>([]);
+  const [stats, setStats] = useState<KBStats | null>(null);
   const [draft, setDraft] = useState<KBSettingsMap>({});
   const [jsonText, setJsonText] = useState<Record<string, string>>({});
   const [jsonErr, setJsonErr] = useState<Record<string, string>>({});
@@ -201,15 +212,16 @@ const KnowledgeSettings: React.FC<{ base: string; onChanged?: () => void }> = ({
 
   const load = useCallback(async () => {
     try {
-      const r = await api<SettingsPayload>('/api/knowledge/settings');
+      const r = await api<SettingsPayload>(`/api/knowledge/settings?base=${encodeURIComponent(base)}`);
       setCurrent(r.settings);
       setDefaults(r.defaults);
       setProviders(r.providers || []);
+      setStats(r.stats || null);
       applyDraft(r.settings);
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
     }
-  }, [applyDraft]);
+  }, [applyDraft, base]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -328,6 +340,19 @@ const KnowledgeSettings: React.FC<{ base: string; onChanged?: () => void }> = ({
         <p className="muted small">
           View and change every Knowledge Base setting. Changes are staged here until you click <b>Save</b>.
         </p>
+        {stats && (
+          <div className="kb-stats">
+            <span>Notes: <b>{stats.notes.toLocaleString()}</b></span>
+            <span>Facts: <b>{stats.facts.toLocaleString()}</b></span>
+            <span>
+              Distilled facts: <b>{stats.distilled_facts.toLocaleString()}</b>
+              {' / '}
+              <b>{Number(current.max_facts_total ?? 50000).toLocaleString()}</b> max
+            </span>
+            <span>Max notes/run: <b>{Number(current.max_notes_per_run ?? 5000).toLocaleString()}</b></span>
+            <span>Max facts/note: <b>{Number(current.max_facts_per_note ?? 10).toLocaleString()}</b></span>
+          </div>
+        )}
         {msg && <div className={`notice ${msg.ok ? '' : 'error'}`} role="status">{msg.text}</div>}
         {aiSummary && (
           <div className="notice">
@@ -346,7 +371,7 @@ const KnowledgeSettings: React.FC<{ base: string; onChanged?: () => void }> = ({
         </div>
       </div>
 
-      <div className="kt-grid">
+      <div className="kbs-grid">
         {GROUPS.map(g => (
           <div className="settings-card" key={g.id}>
             <h4>{g.title}</h4>
